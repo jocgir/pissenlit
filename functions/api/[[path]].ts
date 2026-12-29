@@ -81,6 +81,8 @@ const decoded = (v: string): string => {
 
 /** A JSON body: an account image is about 70 KB, a dream far less. */
 const MAX_JSON = 200_000;
+/** A garden's: its index and an entry, encrypted, in base64. */
+const MAX_GARDEN = 500_000;
 
 export async function onRequest(context: EventContext<Env, 'path', unknown>): Promise<Response> {
   const { request, env, params } = context;
@@ -94,7 +96,7 @@ export async function onRequest(context: EventContext<Env, 'path', unknown>): Pr
       let body: Body = {};
       if (!r.raw && request.method !== 'GET' && request.method !== 'DELETE') {
         const text = await request.text();
-        if (text.length > MAX_JSON) fail(413, 'request.tooBig');
+        if (text.length > (path.startsWith('/garden') ? MAX_GARDEN : MAX_JSON)) fail(413, 'request.tooBig');
         try {
           body = text ? JSON.parse(text) : {};
         } catch {

@@ -13,7 +13,7 @@ import {
   attempt,
   backLink,
   codeBox,
-  draw,
+  refresh,
   newPass,
   newPassFields,
   passField,
@@ -57,7 +57,7 @@ export function drawManage(g: Garden, page: (inner: string) => void): void {
         try {
           await g.restore(b.dataset.restore!);
         } finally {
-          draw();
+          refresh();
         }
         toast(tx('garden.back2'));
       });
@@ -82,7 +82,7 @@ export function drawManage(g: Garden, page: (inner: string) => void): void {
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
         const r = await restoreBackup(g, b, say);
-        draw();
+        refresh();
         toast(
           tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : ''),
           8000,
@@ -100,9 +100,10 @@ export function drawManage(g: Garden, page: (inner: string) => void): void {
       async () => {
         // The passphrase is tried before the code is shown.
         await tryPass(g, passphrase);
+        if (!$('#gCodeCard')) return;
         askCode($('#gCodeCard'), code, 'garden.codeUse', async () => {
           await changeKeys(wire, g.id, { passphrase }, { code });
-          draw();
+          refresh();
           toast(tx('garden.codeChanged'));
         });
       },

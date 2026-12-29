@@ -11,6 +11,7 @@ const page = {
   documentElement: {
     classList: {
       toggle: (c, yes) => void (yes ? veil.add(c) : veil.delete(c)),
+      add: c => void veil.add(c),
       remove: c => void veil.delete(c),
     },
   },
@@ -84,4 +85,16 @@ test('something short under way changes nothing', async () => {
   after(4.5);
   tick();
   assert.equal(closed, 1);
+});
+test('asleep with the page visible, during a request: veiled too', async () => {
+  start();
+  let end = () => {};
+  const work = during(() => new Promise(r => (end = r)));
+  after(480);
+  tick();
+  on.pointerdown();
+  assert.deepEqual([closed, veil.has('veil')], [0, true]);
+  end();
+  await work;
+  assert.deepEqual([closed, veil.size], [1, 0]);
 });

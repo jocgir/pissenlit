@@ -138,6 +138,8 @@ export interface Master {
 }
 export const useMaster = async (raw: Bytes): Promise<Master> => ({ key: await aesKey(raw), token: b64(await hkdf(raw, 'token')) });
 export const useDataKey = aesKey;
+/** From the data key: what the guest shows to set their passphrase. */
+export const guestToken = async (raw: Bytes): Promise<string> => b64(await hkdf(raw, 'guest-token'));
 export const checkId = (id: string): string => {
   if (!isGardenId(id)) throw new Unopened();
   return id;

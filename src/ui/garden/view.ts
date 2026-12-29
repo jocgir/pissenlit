@@ -36,6 +36,8 @@ type Screen = { at: 'list' | 'manage' } | { at: 'entry'; id: string } | { at: 'f
 /** A form as it stands: what is typed, the photos it keeps and those it adds. */
 interface Form {
   id: string | null;
+  /** Which form: another one of the same entry is another draft. */
+  key: string;
   /** The entry's id, or the one a new entry will have: saved twice (an answer lost), it is there once. */
   at: string;
   /** The same for « keep both ». */
@@ -44,16 +46,24 @@ interface Form {
   content: Omit<Content, 'photos' | 'updated'>;
   photos: PhotoItem[];
 }
+interface OpenForm extends Form {
+  touched: boolean;
+  saving: boolean;
+  /** Photos chosen, being made smaller. */
+  adding: Promise<void>;
+  /** Why some could not be added while it was being saved: it is then not saved without them. */
+  refused?: unknown;
+}
 
 let open: Garden | null = null,
   owner = '',
   screens: Screen[] = [{ at: 'list' }],
   /** The form on screen; `touched`: it holds something not saved. */
-  form: (Form & { touched: boolean }) | null = null,
-  /** Those not saved when their page or the garden closed: encrypted, in memory only. `at`: their form's. */
-  drafts: { garden: string; at: string; sealed: Promise<Bytes[]> }[] = [];
+  form: OpenForm | null = null,
+  /** Those not saved when their page or the garden closed: encrypted, in memory only. `key`: their form's. */
+  drafts: { garden: string; key: string; sealed: Promise<Bytes[]> }[] = [];
 const draftsOf = (garden: string): typeof drafts => drafts.filter(d => d.garden === garden);
-const dropDraft = (at: string): void => void (drafts = drafts.filter(d => d.at !== at));
+const dropDraft = (key: string): void => void (drafts = drafts.filter(d => d.key !== key));
 /** The photos already decrypted, by id: addresses that mean something to this page only. */
 const pictures = new Map<string, string>();
 
@@ -81,6 +91,8 @@ export function closeGarden(say = false): void {
   // A message may name an entry.
   $('#toast').classList.remove('on');
   $('#toast').textContent = '';
+  // Nothing stays on screen while the next page comes, unless it is there already.
+  $('main.garden')?.remove();
   if (here() === null) return;
   app.replaceChildren();
   void redraw();
@@ -90,15 +102,17 @@ export function closeGarden(say = false): void {
 function putAside(): void {
   if (!open?.owner || !form?.touched) return;
   readForm();
-  const { id, at, copy, base, content, photos } = form;
-  dropDraft(at);
-  // Begun with the key in hand, before it is forgotten.
+  const f = form,
+    { id, key, at, copy, base, content } = f;
+  // Begun with the garden's key in hand, before it is forgotten.
   drafts.push({
     garden: open.id,
-    at,
+    key,
     sealed: open.sealDraft(
-      { id, at, copy, base, content, photos: photos.map(p => (typeof p === 'string' ? p : null)) },
-      photos.filter(p => typeof p !== 'string'),
+      f.adding.then(() => ({
+        x: { id, key, at, copy, base, content, photos: f.photos.map(p => (typeof p === 'string' ? p : null)) },
+        photos: f.photos.filter(p => typeof p !== 'string'),
+      })),
     ),
   });
   form = null;
@@ -374,8 +388,14 @@ const lines = (s: string): string => (s ? `<p class="text mt">${esc(s)}</p>` : '
 /** « En cours · J'en rêve depuis environ 10 ans » */
 const small = (c: Content): string => [tx(`status.${c.status}`), sinceText(c.since)].filter(Boolean).join(' · ');
 
+/** Draws again after something that took time: a form begun meanwhile is left alone. */
+export function refresh(): void {
+  if (screens.at(-1)!.at !== 'form') draw();
+}
 export function draw(): void {
   if (!open) return;
+  // What is typed goes with the page: it is taken first.
+  readForm();
   const g = open,
     s = screens.at(-1)!,
     title = g.owner ? h('garden.title') : h('garden.of', { name: owner });
@@ -409,7 +429,7 @@ function drawList(g: Garden, page: (inner: string) => void): void {
     `${bad.map(t => `<div class="notice mt" role="alert">${t}</div>`).join('')}${draftsOf(g.id)
       .map(
         d =>
-          `<div class="notice mt">${h('garden.draft')}<div class="row"><button type="button" class="btn sm" data-resume="${esc(d.at)}">${h('garden.draftResume')}</button><button type="button" class="btn ghost sm" data-drop="${esc(d.at)}">${h('garden.draftDrop')}</button></div></div>`,
+          `<div class="notice mt">${h('garden.draft')}<div class="row"><button type="button" class="btn sm" data-resume="${esc(d.key)}">${h('garden.draftResume')}</button><button type="button" class="btn ghost sm" data-drop="${esc(d.key)}">${h('garden.draftDrop')}</button></div></div>`,
       )
       .join(
         '',
@@ -425,13 +445,22 @@ function drawList(g: Garden, page: (inner: string) => void): void {
   for (const b of $$<HTMLButtonElement>('[data-resume]'))
     b.onclick = () =>
       attempt(b, async () => {
-        const at = b.dataset.resume!,
-          sealed = drafts.find(d => d.at === at)?.sealed;
+        const key = b.dataset.resume!,
+          sealed = drafts.find(d => d.key === key)?.sealed;
         if (!sealed) return draw();
         const { draft: d, photos } = await g.openDraft<Omit<Form, 'photos'> & { photos: (string | null)[] }>(await sealed);
-        if (open !== g) return;
-        dropDraft(at);
-        form = { ...d, photos: d.photos.map(p => p ?? photos.shift()!), touched: true };
+        // Another page of the garden was opened meanwhile: the draft stays.
+        if (open !== g || screens.at(-1)!.at !== 'list' || !drafts.some(x => x.key === key)) return;
+        dropDraft(key);
+        // A new key: the form it comes from may still be on its way to the server, without what is added now.
+        form = {
+          ...d,
+          key: newId(),
+          photos: d.photos.map(p => p ?? photos.shift()!),
+          touched: true,
+          saving: false,
+          adding: Promise.resolve(),
+        };
         enter({ at: 'form', id: d.id });
       });
   for (const b of $$('[data-drop]'))
@@ -445,7 +474,7 @@ function drawList(g: Garden, page: (inner: string) => void): void {
       if (!confirm(tx('garden.forgetAsk', { n: lost.length }))) return;
       void attempt(ev.currentTarget as HTMLButtonElement, async () => {
         await g.forget();
-        draw();
+        refresh();
       });
     };
   if ($('#gOlder'))
@@ -492,24 +521,29 @@ function drawEntry(g: Garden, e: Entry, page: (inner: string) => void): void {
   showPhotos(g);
   if (!g.owner) return;
   $('#gEdit').onclick = () => enter({ at: 'form', id: e.id });
-  $('#gDelete').onclick = ev =>
-    attempt(ev.currentTarget as HTMLButtonElement, async () => {
+  $('#gDelete').onclick = ev => {
+    const from = screens.at(-1);
+    return attempt(ev.currentTarget as HTMLButtonElement, async () => {
       try {
         await g.remove(e.id, e.version);
       } catch (x) {
         if (!(x instanceof Conflict)) throw x;
-        draw();
+        refresh();
         throw new Error(tx('garden.changedElsewhere'));
       }
-      home();
+      if (open !== g) return;
+      // Another page may have been opened meanwhile.
+      if (screens.at(-1) === from) home();
+      else refresh();
       toast(tx('garden.deleted', { days: GARDEN.binDays }), 4000, false, () => {
         if (open === g)
           void attempt(null, async () => {
             await g.restore(e.id);
-            draw();
+            refresh();
           });
       });
     });
+  };
 }
 
 /** Takes what is typed from the page into `form`. */
@@ -529,6 +563,7 @@ function drawForm(g: Garden, id: string | null, page: (inner: string) => void): 
     const c = e?.content;
     form = {
       id,
+      key: newId(),
       at: id ?? newId(),
       copy: newId(),
       base: e?.version ?? 0,
@@ -541,6 +576,8 @@ function drawForm(g: Garden, id: string | null, page: (inner: string) => void): 
       },
       photos: [...(c?.photos ?? [])],
       touched: false,
+      saving: false,
+      adding: Promise.resolve(),
     };
   }
   const f = form,
@@ -570,15 +607,21 @@ function drawForm(g: Garden, id: string | null, page: (inner: string) => void): 
       photos.splice(Number(b.dataset.off), 1);
       again();
     };
-  $<HTMLInputElement>('#gFile').onchange = ev =>
-    void attempt(null, async () => {
-      const files = filesOf(ev.target as HTMLInputElement);
+  $<HTMLInputElement>('#gFile').onchange = ev => {
+    const files = filesOf(ev.target as HTMLInputElement);
+    f.touched = true;
+    const add = f.adding.then(async () => {
       if (photos.length + files.length > GARDEN.photos) throw new Error(tx('garden.photosMax', { max: GARDEN.photos }));
       const lighter: Bytes[] = [];
       for (const x of files) lighter.push(new Uint8Array(await (await shrink(x)).arrayBuffer()));
       photos.push(...lighter);
-      if (open === g && form === f) again();
+      if (open === g && form === f && !f.saving) again();
     });
+    f.adding = add.catch(e => {
+      if (f.saving) f.refused = e;
+    });
+    void attempt(null, () => add);
+  };
   $('#gCancel').onclick = () => {
     if (f.touched && !confirm(tx('garden.draftDropAsk'))) return;
     form = null;
@@ -589,29 +632,37 @@ function drawForm(g: Garden, id: string | null, page: (inner: string) => void): 
     void attempt($<HTMLButtonElement>('.row .btn', el), async () => {
       readForm();
       // Nothing typed while it is sent, which would go away with the form.
-      el.inert = true;
+      el.inert = f.saving = true;
       try {
-        await g.save(f.at, f.base, f.content, f.photos);
+        await f.adding;
+        if (f.refused) throw f.refused;
+        await g.save(f.at, f.base, f.content, photos);
       } catch (x) {
-        el.inert = false;
+        f.saving = false;
+        f.refused = undefined;
+        // Drawn again, with the photos that came meanwhile.
+        if (open === g && form === f) draw();
         if (!(x instanceof Conflict)) throw x;
         if (open === g && form === f) askConflict(g, f, x.theirs);
         return;
       }
-      // The page may have been left meanwhile: what was put aside is saved after all, and another form is not touched.
-      dropDraft(f.at);
-      if (open !== g) return;
-      if (form === f) {
-        form = null;
-        history.back();
-      } else if (screens.at(-1)!.at === 'list') draw();
-      toast(tx('garden.saved'));
+      done(g, f, () => history.back());
+      if (open === g) toast(tx('garden.saved'));
     });
   };
 }
+/** A form is saved: it goes, or the draft it became when its page was left; what is on screen since is not touched. */
+function done(g: Garden, f: OpenForm, leave: () => void): void {
+  dropDraft(f.key);
+  if (open !== g) return;
+  if (form === f) {
+    form = null;
+    leave();
+  } else refresh();
+}
 
 /** The same entry changed on another device: both are there to read, and nothing goes away without being asked. */
-function askConflict(g: Garden, f: Form, theirs: Entry | null): void {
+function askConflict(g: Garden, f: OpenForm, theirs: Entry | null): void {
   const d = document.createElement('dialog');
   d.dataset.garden = '';
   d.innerHTML = `<h2>${h('garden.conflict')}</h2><p class="mt">${h(theirs ? 'garden.conflictHint' : 'garden.conflictGone')}</p>${
@@ -623,28 +674,37 @@ function askConflict(g: Garden, f: Form, theirs: Entry | null): void {
   d.onclose = () => d.remove();
   const over = (missing = 0): void => {
     d.close();
-    if (open !== g) return;
-    form = null;
-    home();
-    toast(missing ? tx('garden.photosGone', { n: missing }) : tx('garden.saved'), missing ? 6000 : 2600);
+    done(g, f, home);
+    if (open === g) toast(missing ? tx('garden.photosGone', { n: missing }) : tx('garden.saved'), missing ? 6000 : 2600);
   };
-  $('#gStay', d).onclick = () => d.close();
-  $('#gBoth', d).onclick = ev =>
-    attempt(ev.currentTarget as HTMLButtonElement, async () => over((await g.saveCopy(f.content, f.photos, f.copy)).missing));
-  if (theirs)
-    $('#gOver', d).onclick = ev =>
+  const send =
+    (fn: () => Promise<void>) =>
+    (ev: Event): Promise<void> =>
       attempt(ev.currentTarget as HTMLButtonElement, async () => {
-        // On what was just shown: changed yet again, it is asked again. A photo the other device took away stays away.
-        const left = f.photos.filter(p => typeof p !== 'string' || theirs.content.photos.includes(p));
+        // The dialog may be closed meanwhile (Escape, twice): what it sends is the form, which waits.
+        const el = $<HTMLFormElement>('#gardenForm');
+        if (el) el.inert = true;
         try {
-          await g.save(theirs.id, theirs.version, f.content, left);
-        } catch (x) {
-          if (!(x instanceof Conflict)) throw x;
-          d.close();
-          if (open === g) askConflict(g, f, x.theirs);
-          return;
+          await fn();
+        } finally {
+          if (el) el.inert = false;
         }
-        over(f.photos.length - left.length);
       });
+  $('#gStay', d).onclick = () => d.close();
+  $('#gBoth', d).onclick = send(async () => over((await g.saveCopy(f.content, f.photos, f.copy)).missing));
+  if (theirs)
+    $('#gOver', d).onclick = send(async () => {
+      // On what was just shown: changed yet again, it is asked again. A photo the other device took away stays away.
+      const left = f.photos.filter(p => typeof p !== 'string' || theirs.content.photos.includes(p));
+      try {
+        await g.save(theirs.id, theirs.version, f.content, left);
+      } catch (x) {
+        if (!(x instanceof Conflict)) throw x;
+        d.close();
+        if (open === g && form === f) askConflict(g, f, x.theirs);
+        return;
+      }
+      over(f.photos.length - left.length);
+    });
   d.showModal();
 }

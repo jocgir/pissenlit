@@ -6,7 +6,8 @@
 // - the owner reads with their session. To change anything they also show the token derived from the garden's master key: a
 //   session left open on a device is not enough to damage a closed garden. Turning it off is the exception (someone who
 //   forgot everything must be able to start again); it can be undone for 30 days;
-// - the guest reads, as long as they and the owner are in the same group, and sets their own passphrase;
+// - the guest reads, as long as they and the owner are in the same group, and sets their own passphrase,
+//   showing a token derived from the data key: their session alone cannot shut them out;
 // - for anyone else a garden does not exist: 404, whether it does or not.
 //
 // Changes that go together are one D1 batch (a transaction) whose every statement asks for the revision they were made
@@ -44,6 +45,7 @@ interface GuestRow {
   wrap: Blob | null;
   salt: Blob | null;
   iterations: number | null;
+  token: string;
   ended: string | null;
 }
 interface EntryRow {
@@ -105,9 +107,9 @@ function out(b: Blob): string {
 const slot = (wrap: Blob, salt: Blob, iterations: number): PassSlot => ({ wrap: out(wrap), salt: out(salt), iterations });
 
 /** The token of the request, as it is kept. */
-async function tokenHash(req: Request): Promise<string> {
-  const t = req.headers.get(TOKEN_HEADER) ?? '';
-  if (!/^[\w-]{43}$/.test(t)) return fail(403, 'garden.locked');
+const tokenHash = (req: Request): Promise<string> => hashOf(req.headers.get(TOKEN_HEADER));
+async function hashOf(t: unknown): Promise<string> {
+  if (typeof t !== 'string' || !/^[\w-]{43}$/.test(t)) return fail(403, 'garden.locked');
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
   return Array.from(h, x => x.toString(16).padStart(2, '0')).join('');
 }
@@ -438,11 +440,21 @@ export async function putPhoto(env: Env, req: Request, id: string, photo: string
   }
   if (gen !== g.gen) fail(409, 'garden.changed');
   // Those of a garden turned off count too: making one after another gives no more room.
-  const sums = await env.DB.prepare(`SELECT COALESCE(SUM(bytes), 0) every, (SELECT COALESCE(SUM(p.bytes), 0)
-      FROM dream_gardens g JOIN dream_garden_photos p ON p.garden=g.id AND p.gen=g.gen WHERE g.owner=?) mine FROM dream_garden_photos`)
-    .bind(g.owner)
-    .first<{ every: number; mine: number }>();
-  if (sums!.mine + data.length > GARDEN.totalBytes || sums!.every + data.length > GARDEN.allBytes) fail(413, 'photo.full');
+  const sum = env.DB.prepare(`SELECT COALESCE(SUM(bytes), 0) every, (SELECT COALESCE(SUM(p.bytes), 0)
+      FROM dream_gardens g JOIN dream_garden_photos p ON p.garden=g.id AND p.gen=g.gen WHERE g.owner=?) mine FROM dream_garden_photos`).bind(
+    g.owner,
+  );
+  const full = async (): Promise<boolean> => {
+    const s = (await sum.first<{ every: number; mine: number }>())!;
+    return s.mine + data.length > GARDEN.totalBytes || s.every + data.length > GARDEN.allBytes;
+  };
+  if (await full()) {
+    // Those of a save or a restore that stopped are erased first, without waiting for a day.
+    await env.DB.prepare('DELETE FROM dream_garden_photos WHERE garden=? AND gen=? AND kept=0 AND created<?')
+      .bind(id, gen, new Date(Date.now() - 10 * 60_000).toISOString())
+      .run();
+    if (await full()) fail(413, 'photo.full');
+  }
   const r = await env.DB.prepare(`${add}) ON CONFLICT DO NOTHING`)
     .bind(...values, id, gen)
     .run();
@@ -453,18 +465,19 @@ export async function putPhoto(env: Env, req: Request, id: string, photo: string
 /** POST /api/garden/:id/guest: invites someone of my groups, or the same person again (a code lost, a passphrase forgotten). */
 export async function invite(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { me, g } = await opened(env, req, id),
-    x = only(b, ['member', 'gen', 'invite']),
+    x = only(b, ['member', 'gen', 'invite', 'token']),
     { member, account } = await memberOfMine(env, me, typeof x.member === 'string' ? x.member : bad());
   if (account === me.id) bad();
   if (!account || !(await reach(env, account)).members.includes(member.id)) return fail(409, 'garden.noAccount');
   const key = sealedKey(x.invite),
-    gen = count(x.gen);
+    gen = count(x.gen),
+    token = await hashOf(x.token);
   // Someone else had the key, or could have: it must change first (the end of their access does it).
-  const r = await env.DB.prepare(`INSERT INTO dream_garden_guests (garden, account, member, gen, invite, expires, created)
-    SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND deleted IS NULL)
-    ON CONFLICT (garden) DO UPDATE SET member=excluded.member, invite=excluded.invite, expires=excluded.expires, wrap=NULL, salt=NULL, iterations=NULL
+  const r = await env.DB.prepare(`INSERT INTO dream_garden_guests (garden, account, member, gen, invite, expires, token, created)
+    SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND deleted IS NULL)
+    ON CONFLICT (garden) DO UPDATE SET member=excluded.member, invite=excluded.invite, expires=excluded.expires, token=excluded.token, wrap=NULL, salt=NULL, iterations=NULL
       WHERE account=excluded.account AND gen=excluded.gen AND ended IS NULL`)
-    .bind(id, account, member.id, gen, key, new Date(Date.now() + GARDEN.inviteDays * DAY).toISOString(), now(), id, gen)
+    .bind(id, account, member.id, gen, key, new Date(Date.now() + GARDEN.inviteDays * DAY).toISOString(), token, now(), id, gen)
     .run();
   if (!r.meta.changes) fail(409, gen === g.gen ? 'garden.guestTaken' : 'garden.changed');
   return json({ ok: true });
@@ -480,9 +493,11 @@ export async function accept(env: Env, req: Request, id: string, b: Body): Promi
     .bind(id, me.id)
     .first<GuestRow & { owner: string }>();
   if (!u || !(await sees(env, u.owner, u))) return none();
+  const token = await tokenHash(req);
+  if (token !== u.token) fail(403, 'garden.locked');
   const r = await env.DB.prepare(`UPDATE dream_garden_guests SET wrap=?, salt=?, iterations=?, invite=NULL, expires=NULL
-    WHERE garden=? AND account=? AND gen=? AND ended IS NULL AND (wrap IS NOT NULL OR expires>?)`)
-    .bind(p.wrap, p.salt, p.iterations, id, me.id, gen, now())
+    WHERE garden=? AND account=? AND token=? AND gen=? AND ended IS NULL AND (wrap IS NOT NULL OR expires>?)`)
+    .bind(p.wrap, p.salt, p.iterations, id, me.id, token, gen, now())
     .run();
   if (!r.meta.changes) fail(409, 'garden.changed');
   return json({ ok: true });

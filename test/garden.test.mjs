@@ -716,6 +716,192 @@ test('the room for photos is one person’s, not one garden’s; and what is old
   await second.save(null, 0, content(), [random(30)]);
 });
 
+test('a backup is whole, or is not made', async () => {
+  const slow = { ...J },
+    g = await openMine(slow, device(), (await readGardens(J)).mine, { passphrase: PASS });
+  await g.save(null, 0, content('Avec photo'), [PHOTO]);
+  const count = g.entries.size,
+    [first] = [...g.entries.values()].filter(e => !e.content.photos.length);
+  // An entry deleted here while the copy is made is still in it: the copy is of one moment.
+  let going;
+  slow.bytes = async (...a) => {
+    going ??= g.remove(first.id, first.version);
+    return J.bytes(...a);
+  };
+  const file = await makeBackup(g);
+  await going;
+  const b = await openBackup(file, { passphrase: PASS });
+  assert.deepEqual([b.entries.length, b.lost], [count, 0]);
+  await g.restore(first.id);
+  // A photo taken out on another device meanwhile: no copy, rather than half of one.
+  const other = await open(),
+    e = [...other.entries.values()].find(x => x.content.title === 'Avec photo');
+  let once = true;
+  slow.bytes = async (...a) => {
+    if (once) {
+      once = false;
+      await other.save(e.id, e.version, content('Avec photo', 'sans photo'), []);
+      await readGardens(J);
+    }
+    return J.bytes(...a);
+  };
+  await refused('garden.changed', makeBackup(g));
+  // Closed meanwhile.
+  for (const n of [1, 2]) {
+    slow.bytes = J.bytes;
+    slow.call = J.call;
+    const h = await openMine(slow, device(), (await readGardens(J)).mine, { passphrase: PASS });
+    let asked = 0;
+    slow.call = async (m, p, ...a) => {
+      const r = await J.call(m, p, ...a);
+      if (p.endsWith('/entries') && ++asked === n) h.close();
+      return r;
+    };
+    await assert.rejects(makeBackup(h), Unopened);
+  }
+});
+
+test('a backup brings back what another state of the same version hides, and a photo that was damaged', async () => {
+  const g = await open(),
+    at = await g.save(null, 0, content('Marelle', 'au soleil'), [PHOTO, random(300)]),
+    file = await makeBackup(g),
+    bytes = Buffer.from(await file.arrayBuffer());
+  // The same version, with other words: what an older garden that went on looks like.
+  const b = await openBackup(file, { passphrase: PASS }),
+    mine = b.entries.find(e => e.id === at);
+  mine.content.text = 'sous la pluie fine';
+  const r = await restoreBackup(g, b);
+  assert.deepEqual([r.added, r.damaged], [1, 0]);
+  assert.ok([...g.entries.values()].some(e => e.content.text === 'sous la pluie fine'));
+  // Into another garden, first from a damaged file, twice, then from a good one.
+  const M = wire('max');
+  for (const x of [(await readGardens(M)).mine].filter(Boolean)) await M.call('DELETE', `/garden/${x.id}`);
+  const m = await createGarden(M, device(), PASS, newCode()),
+    broken = Buffer.from(bytes);
+  broken[broken.length - 1] ^= 1;
+  const count = b.entries.length,
+    from = async x => restoreBackup(m, await openBackup(new Blob([x]), { passphrase: PASS }));
+  assert.deepEqual(await from(broken), { added: count, kept: 0, damaged: 1 });
+  assert.deepEqual(await from(broken), { added: 0, kept: count, damaged: 1 });
+  assert.deepEqual(await from(bytes), { added: 1, kept: count - 1, damaged: 0 });
+  assert.deepEqual(await from(bytes), { added: 0, kept: count, damaged: 0 });
+  // A file that cannot be read is not a damaged photo.
+  const unread = {
+    ...(await openBackup(file, { passphrase: PASS })),
+    mark: () => 'autre',
+    photo: () => Promise.reject(new Error('unreadable')),
+  };
+  await assert.rejects(restoreBackup(m, unread), /unreadable/);
+  // Without its index, the entries still come back, and it says so.
+  const length = bytes.readUInt32BE(8),
+    head = JSON.parse(bytes.subarray(12, 12 + length)),
+    index = Buffer.from(head.index, 'base64url');
+  index[index.length - 1] ^= 1;
+  const text = Buffer.from(JSON.stringify({ ...head, index: index.toString('base64url') })),
+    size = Buffer.alloc(4);
+  size.writeUInt32BE(text.length);
+  const c = await openBackup(new Blob([bytes.subarray(0, 8), size, text, bytes.subarray(12 + length)]), { passphrase: PASS });
+  assert.deepEqual([c.entries.length, c.lost], [count, 1]);
+});
+
+test('a save in another tab is not taken for an older garden', async () => {
+  const seen = device(),
+    a = await open(seen);
+  let once = true;
+  const late = {
+    ...J,
+    call: async (m, p, ...rest) => {
+      const r = await J.call(m, p, ...rest);
+      if (p.endsWith('/entries') && once) {
+        once = false;
+        await a.save(null, 0, content('Dans l’autre onglet'), []);
+      }
+      return r;
+    },
+  };
+  const b = await openMine(late, seen, (await readGardens(J)).mine, { passphrase: PASS });
+  assert.equal(b.wrong.older, false);
+  assert.deepEqual(titles(b), titles(a));
+});
+
+test('photos of a restore that stopped do not take the room for good; those erased are sent again', async () => {
+  const g = await open(),
+    photo = random(80),
+    at = newId(),
+    waiting = 'garden IN (SELECT id FROM dream_gardens WHERE deleted IS NULL) AND kept=0';
+  hook = (m, p) => {
+    if (p.endsWith('/changes')) throw Object.assign(new Error('stop'), { code: 'stop' });
+  };
+  await refused('stop', g.save(at, 0, content('Interrompu'), [photo]));
+  hook = null;
+  app.sql('DB', `UPDATE dream_garden_photos SET bytes=19999999, created='2026-01-01T00:00:00.000Z' WHERE ${waiting}`);
+  await g.save(null, 0, content('Il y a de la place'), [random(30)]);
+  assert.equal(app.sql('DB', `SELECT COUNT(*) n FROM dream_garden_photos WHERE ${waiting}`)[0].n, 0);
+  // The first one is told no once, then goes through.
+  await refused('garden.bad', g.save(at, 0, content('Interrompu'), [photo]));
+  await g.save(at, 0, content('Interrompu'), [photo]);
+  assert.deepEqual(await g.photo(g.entries.get(at).content.photos[0]), photo);
+});
+
+test('an index as big as it may be goes through', async () => {
+  const g = await open();
+  let token;
+  const spy = {
+    ...J,
+    call: (m, p, b, t) => {
+      token = t ?? token;
+      return J.call(m, p, b, t);
+    },
+  };
+  await changeKeys(spy, id, { passphrase: PASS }, { code });
+  const big = b64(Uint8Array.from([1, ...new Uint8Array(28 + 249 * 1024)]));
+  // Refused for its revision, not for its size.
+  await refused('garden.changed', J.call('POST', `/garden/${id}/changes`, { gen: g.gen, rev: g.rev + 7, index: big }, token));
+});
+
+test('a deleted entry erased by the server during a change of key is not taken for a damaged one', async () => {
+  const g = await open(),
+    e = [...g.entries.values()].find(x => x.content.photos.length);
+  await g.remove(e.id, e.version);
+  const old = new Date(Date.now() - 31 * 86_400_000).toISOString(),
+    real = Date.now;
+  let once = true;
+  hook = async (m, p) => {
+    if (!once || m !== 'GET' || !p.includes('/photos/' + e.content.photos[0])) return;
+    once = false;
+    app.sql('DB', `UPDATE dream_garden_entries SET deleted='${old}' WHERE id='${e.id}'`);
+    await F.call('GET', '/garden');
+    // As much later for the page as for the server.
+    Date.now = () => real() + 31 * 86_400_000;
+  };
+  try {
+    await g.endAccess();
+  } finally {
+    hook = null;
+    Date.now = real;
+  }
+  assert.equal(once, false);
+  assert.deepEqual((await open()).wrong, { lost: [], index: false, older: false });
+});
+
+test('the session of the guest alone cannot shut the guest out', async () => {
+  const g = await open(),
+    noise = { wrap: b64(Uint8Array.from([1, ...random(60)])), salt: b64(random(32)), iterations: 1_000_000 },
+    path = `/garden/${id}/guest`,
+    attack = async () => {
+      await refused('garden.locked', F.call('PUT', path, { gen: g.gen, pass: noise }));
+      await refused('garden.locked', F.call('PUT', path, { gen: g.gen, pass: noise }, b64(random(32))));
+    };
+  const given = await g.invite('m-fanny');
+  await attack();
+  await acceptInvite(F, device(), (await readGardens(F)).others[0], given, FANNY);
+  await attack();
+  assert.ok((await theirs()).entries.size);
+  await changeGuestPassphrase(F, device(), (await readGardens(F)).others[0], FANNY, FANNY + ' encore');
+  assert.ok((await theirs(FANNY + ' encore')).entries.size);
+  await g.endAccess();
+});
+
 test('no word, passphrase or code ever went through the network or into the database', () => {
   const clear = [TITLE, 'pluie', TEXT, 'Version A', 'Voir la mer', 'étoiles', PASS, FANNY, code, code.replaceAll('-', '')];
   const files = readdirSync(app.dir, { recursive: true, withFileTypes: true })

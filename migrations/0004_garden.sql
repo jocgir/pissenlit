@@ -59,6 +59,7 @@ CREATE INDEX dream_garden_photos_waiting ON dream_garden_photos(created) WHERE k
 
 -- The one other person. account and member: who they are, both checked at each request, with the owner's groups.
 -- invite: the data key encrypted by the invitation's code, until expires; then wrap: the same by their own passphrase.
+-- token: a SHA-256 of what the browser derives from the data key; the guest shows it to set their passphrase.
 -- ended: their access is over, at once; the row goes away with the change of data key.
 CREATE TABLE dream_garden_guests (
   garden     TEXT PRIMARY KEY REFERENCES dream_gardens(id) ON DELETE CASCADE,
@@ -70,6 +71,7 @@ CREATE TABLE dream_garden_guests (
   wrap       BLOB,
   salt       BLOB,
   iterations INTEGER,
+  token      TEXT NOT NULL,
   created    TEXT NOT NULL,
   ended      TEXT
 );

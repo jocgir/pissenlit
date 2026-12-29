@@ -5,8 +5,8 @@
 // The file: « PLGARDEN » · the header's length (4 bytes) · the header (JSON: the keys as the server keeps them, the index,
 // the ids and sizes) · the entries and the photos, one after the other. Nothing in it is in clear but ids, sizes and times.
 import { GARDEN, isGardenId, type PassSlot } from '../../../shared/garden.ts';
-import { readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
-import { masterOf, openEntries, type Entry, type Garden, type Index, type Secret } from './vault.ts';
+import { mark, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
+import { masterOf, openEntries, same, type Entry, type Garden, type Index, type Secret } from './vault.ts';
 
 const MAGIC = 'PLGARDEN';
 interface Part {
@@ -30,19 +30,19 @@ interface Header {
 export class NotBackup extends Error {}
 
 export async function makeBackup(g: Garden): Promise<Blob> {
-  const { view, entries, photos } = await g.sealedCopy(),
-    // The bin stays behind: a backup is of what the garden shows.
-    kept = entries.entries.filter(e => g.entries.has(e.id)).map(e => ({ ...e, data: unb64(e.data) }));
+  // The bin stays behind: a backup is of what the garden shows.
+  const { view, index, entries, photos } = await g.sealedCopy(),
+    kept = entries.map(e => ({ ...e, data: unb64(e.data) }));
   const header: Header = {
     format: 1,
     made: new Date().toISOString(),
     id: view.id,
-    gen: entries.gen,
-    rev: entries.rev,
+    gen: index.gen,
+    rev: index.rev,
     pass: view.pass,
     recovery: view.recovery,
     dataKey: view.dataKey,
-    index: entries.index,
+    index: index.index,
     entries: kept.map(e => ({ id: e.id, version: e.version, size: e.data.length })),
     photos: photos.map(p => ({ id: p.id, size: p.data.length })),
   };
@@ -56,8 +56,10 @@ export interface Backup {
   made: string;
   origin: string;
   entries: Entry[];
-  /** Entries that are damaged in the file. */
+  /** What is damaged in the file: entries, or their index. */
   lost: number;
+  /** Says which entry this is, and which state of it: its bytes. */
+  mark(id: string): string;
   photo(id: string): Promise<Bytes>;
 }
 const read = async (b: Blob): Promise<Bytes> => new Uint8Array(await b.arrayBuffer());
@@ -101,14 +103,24 @@ export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
     { key: master } = await useMaster(raw);
   raw.fill(0);
   const key = await useDataKey(await unseal(master, ['data', head.id, head.gen], unb64(head.dataKey))),
-    index = await unsealJson<Index>(key, ['index', head.id, head.gen, head.rev], unb64(head.index)),
     sealed = await Promise.all(head.entries.map(async e => ({ id: e.id, version: e.version, data: await read(place.get(e.id)!) }))),
-    { entries, lost } = await openEntries(key, head.id, head.gen, { live: index.live, bin: {} }, sealed);
+    marks = new Map(await Promise.all(sealed.map(async e => [e.id, await mark(e.data)] as const)));
+  let index: Index['live'],
+    noIndex = 0;
+  try {
+    index = (await unsealJson<Index>(key, ['index', head.id, head.gen, head.rev], unb64(head.index))).live;
+  } catch {
+    // Without it, what opens still comes back.
+    index = Object.fromEntries(sealed.map(e => [e.id, [e.version, marks.get(e.id)!]]));
+    noIndex = 1;
+  }
+  const { entries, lost } = await openEntries(key, head.id, head.gen, { live: index, bin: {} }, sealed);
   return {
     made: head.made,
     origin: head.id,
     entries,
-    lost: lost.length,
+    lost: lost.length + noIndex,
+    mark: id => marks.get(id) ?? '',
     photo: async id => {
       const b = place.get(id);
       if (!b) throw new Unopened();
@@ -132,19 +144,26 @@ export async function restoreBackup(
   await g.load();
   const origins = new Set([...g.entries.values()].map(e => e.content.origin));
   for (const [i, e] of b.entries.entries()) {
-    const origin = e.content.origin ?? `${b.origin}/${e.id}/${e.version}`,
-      own = b.origin === g.id && g.entries.get(e.id)?.version === e.version;
-    if (own || origins.has(origin)) kept++;
+    const whole = e.content.origin ?? `${b.origin}/${e.id}/${e.version}/${b.mark(e.id)}`,
+      own = b.origin === g.id ? g.entries.get(e.id) : undefined;
+    // A version's number is not enough: an older garden went on from there with other words.
+    if ((own?.version === e.version && same(own.content, e.content)) || origins.has(whole)) kept++;
     else {
       const photos: Bytes[] = [];
       for (const p of e.content.photos)
         try {
           photos.push(await b.photo(p));
-        } catch {
+        } catch (x) {
+          if (!(x instanceof Unopened)) throw x;
           damaged++;
         }
-      await g.save(null, 0, { ...e.content, origin }, photos);
-      added++;
+      // Without one of its photos, it does not stand for the whole one, which another copy may still bring.
+      const origin = photos.length === e.content.photos.length ? whole : whole + '/partial';
+      if (origins.has(origin)) kept++;
+      else {
+        await g.save(null, 0, { ...e.content, origin }, photos);
+        added++;
+      }
     }
     progress(i + 1, b.entries.length);
   }

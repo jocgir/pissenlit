@@ -11,7 +11,10 @@ let close: (() => void) | null = null,
 
 const over = (): boolean => Date.now() - last > IDLE || (!!hiddenAt && Date.now() - hiddenAt > HIDDEN);
 const check = (): void => {
-  if (close && !working && over()) close();
+  if (!close || !over()) return;
+  // Something is under way: the page stays veiled until it ends, and closes.
+  if (working) document.documentElement.classList.add('veil');
+  else close();
 };
 const gesture = (): void => {
   // Late: the first gesture on a page left open does not reopen the time.
@@ -24,11 +27,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) hiddenAt ||= Date.now();
   else {
     check();
-    // Too late, but something is under way: the page stays veiled until it ends, and closes.
     if (!over()) hiddenAt = 0;
   }
   // Out of sight, the page shows nothing: neither the list of open apps nor a screenshot of it.
-  document.documentElement.classList.toggle('veil', !!close && !!hiddenAt);
+  document.documentElement.classList.toggle('veil', !!close && (!!hiddenAt || over()));
 });
 
 /** Watches over an open garden; `onClose` closes it. */

@@ -1,10 +1,20 @@
 // An open garden: its keys, held in memory only, and what is done with them. Nothing here touches the page, so that the
 // tests run this very code against the real server. The rules of the encryption are in crypto.ts.
-import type { ChangesInput, EntriesView, GardensView, GardenView, GuestView, InviteInput, RotationStart } from '../../../shared/garden.ts';
+import type {
+  ChangesInput,
+  EntriesView,
+  GardensView,
+  GardenView,
+  GuestView,
+  InviteInput,
+  RotationStart,
+  SealedEntry,
+} from '../../../shared/garden.ts';
 import { GARDEN } from '../../../shared/garden.ts';
 import { readSince, STATUSES, UNKNOWN, type Since, type Status } from '../../../shared/dream.ts';
 import {
   b64,
+  guestToken,
   lockWithCode,
   lockWithPassphrase,
   mark,
@@ -85,6 +95,8 @@ const codeOf = (e: unknown): string => (e as { code?: string })?.code ?? '';
 /** No answer that says anything: the change may have been made or not. */
 const unsure = (e: unknown): boolean => !codeOf(e) || codeOf(e) === 'request.serverError';
 const TRIES = 4;
+/** The garden is no longer as it was read. */
+const changed = (): Error => Object.assign(new Error(), { code: 'garden.changed' });
 /** What trying again does not change. */
 const STOP = [Damaged, Older, Unopened];
 
@@ -101,7 +113,7 @@ function clean(x: Partial<Content>): Content {
     ...(x.origin ? { origin: s(x.origin) } : {}),
   };
 }
-const same = (a: Content, b: Content): boolean =>
+export const same = (a: Content, b: Content): boolean =>
   JSON.stringify({ ...clean(a), updated: '' }) === JSON.stringify({ ...clean(b), updated: '' });
 
 /** Opens every entry an index names. What does not open is counted, never dropped in silence. */
@@ -199,7 +211,7 @@ export async function changeGuestPassphrase(wire: Wire, seen: Seen, v: GuestView
 }
 async function guestKey(wire: Wire, seen: Seen, v: GuestView, raw: Bytes, passphrase: string): Promise<Garden> {
   const pass = await lockWithPassphrase(passphrase, ['guest', v.id, v.gen], raw);
-  await wire.call('PUT', path(v.id, '/guest'), { gen: v.gen, pass });
+  await wire.call('PUT', path(v.id, '/guest'), { gen: v.gen, pass }, await guestToken(raw));
   return openAsGuest(wire, seen, v, raw);
 }
 
@@ -284,14 +296,18 @@ export class Garden {
     return this.#turn(() => this.#load());
   }
   async #load(): Promise<void> {
-    const v = await this.#wire.call<EntriesView>('GET', path(this.id, '/entries'));
+    const ask = (): Promise<EntriesView> => this.#wire.call<EntriesView>('GET', path(this.id, '/entries')),
+      older = (x: EntriesView): boolean => x.rev < Math.max(this.rev, this.#seen.get(this.id));
+    let v = await ask();
+    // Another tab may have saved while this was on its way: only a second answer says so for good.
+    if (older(v)) v = await ask();
     let key = this.#key;
     if (v.gen !== this.gen) {
       // The data key changed on another of my devices. A guest has no way to the new one.
       if (!v.dataKey) throw new Unopened();
       key = await useDataKey(await unseal(this.#mine.key, ['data', this.id, v.gen], unb64(v.dataKey)));
     }
-    const wrong = { lost: [] as string[], index: false, older: v.rev < Math.max(this.rev, this.#seen.get(this.id)) };
+    const wrong = { lost: [] as string[], index: false, older: older(v) };
     let index: Index = { live: {}, bin: {} },
       open: Entry[] = [];
     const sealed = v.entries.map(e => ({ ...e, data: unb64(e.data) }));
@@ -365,7 +381,7 @@ export class Garden {
       sent: { id: string; clear: Bytes | null; gen: number }[] = photos.map(p =>
         typeof p === 'string' ? { id: p, clear: null, gen: 0 } : { id: '', gen: 0, ...this.#before(at, p), clear: p },
       );
-    await this.#change(async () => {
+    const make: Make = async () => {
       const now = this.entries.get(at);
       if (now && sent.every(p => p.id) && same(now.content, { ...what, photos: sent.map(p => p.id), updated })) return null;
       if ((now?.version ?? 0) !== base || this.bin.has(at)) throw new Conflict(now ?? null);
@@ -389,7 +405,14 @@ export class Garden {
         index: { ...this.#index, live: { ...this.#index.live, [at]: [version, await mark(data)] } },
         done: () => this.entries.set(at, { id: at, version, content }),
       };
-    });
+    };
+    try {
+      await this.#change(make);
+    } catch (e) {
+      // The server has erased photos sent long ago: they are sent again next time.
+      if (codeOf(e) === 'garden.bad') for (const p of sent) if (p.clear) this.#sent.delete(p.clear);
+      throw e;
+    }
     return at;
   }
   #before(entry: string, photo: Bytes): { id: string; gen: number } | null {
@@ -493,9 +516,15 @@ export class Garden {
       await this.#load();
       const code = newCode(),
         raw = await unseal(this.#mine.key, ['data', this.id, this.gen], unb64(this.#dataKey)),
-        invite = await lockWithCode(code, ['invite', this.id, this.gen], raw);
+        invite = await lockWithCode(code, ['invite', this.id, this.gen], raw),
+        token = await guestToken(raw);
       raw.fill(0);
-      await this.#wire.call('POST', path(this.id, '/guest'), { member, gen: this.gen, invite } satisfies InviteInput, this.#mine.token);
+      await this.#wire.call(
+        'POST',
+        path(this.id, '/guest'),
+        { member, gen: this.gen, invite, token } satisfies InviteInput,
+        this.#mine.token,
+      );
       return code;
     });
   }
@@ -558,7 +587,9 @@ export class Garden {
           // Another device changed the garden, and this is tried again; or the photo is damaged, and its entry is named.
           const before = this.rev;
           await this.#load();
-          if (this.rev !== before) throw Object.assign(new Error(), { code: 'garden.changed' });
+          if (this.rev !== before) throw changed();
+          // Deleted for long, and just erased by the server.
+          if (e.deleted && !this.bin.has(e.id)) throw changed();
           if (!e.deleted) throw new Damaged(e.content.title);
           // Nothing can be taken out of a deleted entry: it counts with those to give up.
           this.bin.delete(e.id);
@@ -590,9 +621,13 @@ export class Garden {
     await this.#load();
   }
 
-  /** Something not saved yet, encrypted under the master key: it outlives a change of data key, not the page. */
-  async sealDraft(x: unknown, photos: Bytes[]): Promise<Bytes[]> {
-    const { key } = this.#mine;
+  /**
+   * Something not saved yet, encrypted under the master key: it outlives a change of data key, not the page. The key is taken
+   * at once, for a draft still waiting for its photos when the garden closes.
+   */
+  async sealDraft(draft: Promise<{ x: unknown; photos: Bytes[] }>): Promise<Bytes[]> {
+    const { key } = this.#mine,
+      { x, photos } = await draft;
     return Promise.all([sealJson(key, ['draft', this.id, 0], x), ...photos.map((p, i) => seal(key, ['draft', this.id, i + 1], p))]);
   }
   async openDraft<T>(sealed: Bytes[]): Promise<{ draft: T; photos: Bytes[] }> {
@@ -603,27 +638,54 @@ export class Garden {
     };
   }
 
-  /** What a backup copies, as the server has it: still encrypted, but checked. */
-  async sealedCopy(): Promise<{ view: GardenView; entries: EntriesView; photos: { id: string; entry: string; data: Bytes }[] }> {
-    await this.load();
-    if (this.wrong.index) throw new Damaged();
-    const view = (await readGardens(this.#wire)).mine,
-      entries = await this.#wire.call<EntriesView>('GET', path(this.id, '/entries')),
-      photos: { id: string; entry: string; data: Bytes }[] = [];
-    if (view?.id !== this.id || view.gen !== this.gen || entries.rev !== this.rev)
-      throw Object.assign(new Error(), { code: 'garden.changed' });
-    for (const e of this.entries.values())
-      for (const id of e.content.photos) {
-        const data = await this.#wire.bytes(path(this.id, '/photos/' + id));
-        try {
-          await unseal(this.#key, ['photo', this.id, this.gen, id], data);
-        } catch {
-          throw new Damaged(e.content.title);
+  /** What a backup copies, as the server has it: still encrypted, but checked. Nothing changes here meanwhile. */
+  sealedCopy(): Promise<{
+    view: GardenView;
+    index: Pick<EntriesView, 'gen' | 'rev' | 'index'>;
+    entries: SealedEntry[];
+    photos: SealedPhoto[];
+  }> {
+    return this.#turn(async () => {
+      await this.#load();
+      if (this.wrong.index) throw new Damaged();
+      const view = (await readGardens(this.#wire)).mine,
+        sent = await this.#wire.call<EntriesView>('GET', path(this.id, '/entries')),
+        // Closed meanwhile, a copy would be empty.
+        still = (): void => void this.#key;
+      still();
+      if (view?.id !== this.id || view.gen !== this.gen || sent.rev !== this.rev) throw changed();
+      const shown = [...this.entries.values()],
+        photos: SealedPhoto[] = [];
+      for (const e of shown)
+        for (const id of e.content.photos) {
+          let data: Bytes;
+          try {
+            data = await this.#wire.bytes(path(this.id, '/photos/' + id));
+          } catch (x) {
+            // Taken out on another device meanwhile, or gone from the server.
+            if (codeOf(x) !== 'garden.notFound') throw x;
+            await this.#load();
+            throw this.rev === sent.rev ? new Damaged(e.content.title) : changed();
+          }
+          still();
+          try {
+            await unseal(this.#key, ['photo', this.id, this.gen, id], data);
+          } catch {
+            throw new Damaged(e.content.title);
+          }
+          photos.push({ id, entry: e.id, data });
         }
-        photos.push({ id, entry: e.id, data });
-      }
-    return { view, entries, photos };
+      still();
+      const { gen, rev, index } = sent,
+        ids = new Set(shown.map(e => e.id));
+      return { view, index: { gen, rev, index }, entries: sent.entries.filter(e => ids.has(e.id)), photos };
+    });
   }
+}
+interface SealedPhoto {
+  id: string;
+  entry: string;
+  data: Bytes;
 }
 export type { Index };
 export { masterOf };

@@ -119,6 +119,8 @@ export interface InviteInput {
   member: string;
   gen: number;
   invite: string;
+  /** What the guest will show to set their passphrase: derived from the data key, which the invitation opens. */
+  token: string;
 }
 /** PUT /api/garden/:id/guest: the guest's own passphrase, a first time (with the invitation) or changed. */
 export interface AcceptInput {
