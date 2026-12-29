@@ -213,6 +213,29 @@ test('steps added on two devices are both there; done on both, it asks', { skip 
   assert.deepEqual((await byTitle('Deux appareils')).map(x => x.content.memory).sort(), ['le leur', 'le mien']);
 });
 
+test('closed while a dream leaves the garden: nothing is left in clear', { skip }, async () => {
+  const at = await (await now()).save(null, 0, content('Presque sorti', 'mots'), [Uint8Array.from(PNG)]);
+  await visit('c=garden');
+  await page(`${enter} await edit('Presque sorti'); const m = q('#category'); m.value = 'nature'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true }));
+    window.confirm = () => true; hold('/photo/dream'); save(); await asked('/photo/dream'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photo/dream'); await wait(1500)`);
+  assert.deepEqual(await clear('Presque sorti'), []);
+  assert.ok((await now()).entries.has(at));
+});
+
+test('« let it fly » asked, closed, and done elsewhere meanwhile: both are there to choose', { skip }, async () => {
+  const at = await (await now()).save(null, 0, content('Deux souvenirs', ''), []);
+  await visit('c=garden');
+  await page(`${enter} (await until(() => entry('Deux souvenirs'))).click(); (await until(() => q('#done'))).click(); await until(() => q('#dMemory')); type('#dMemory', 'le mien');
+    q('[data-shut]').click(); await until(() => q('#gPass'))`);
+  const g = await now(),
+    e = g.entries.get(at);
+  await g.save(at, 1, { ...e.content, status: 'done', doneOn: '2026-05-05', memory: 'le leur' }, []);
+  await page(
+    `${enter} await until(() => q('#dMemory')?.value === 'le mien'); q('dialog .btn').click(); (await until(() => q('[data-both]'))).click(); await until(() => !q('dialog'))`,
+  );
+  assert.deepEqual((await byTitle('Deux souvenirs')).map(x => x.content.memory).sort(), ['le leur', 'le mien']);
+});
+
 test('a draft of an ordinary dream survives one of the garden, and the door left closed', { skip }, async () => {
   const pick = `{ const m = q('#category'); m.value = 'garden'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); await until(() => q('dialog #gPass')); }`;
   const r = await page(`

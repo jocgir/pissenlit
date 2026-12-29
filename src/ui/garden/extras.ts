@@ -12,14 +12,17 @@ import { inGarden } from './source.ts';
 import { readGardens } from './vault.ts';
 import { wire } from './wire.ts';
 
+/** The dream as it was when « let it fly » was asked. */
+export const typedBase = (d: Dream): Dream | undefined => (inGarden(d) ? draftOf('page:' + d.id)?.base : undefined);
 /** What is being typed on the page of a dream of the garden: the garden may close by itself, and gives it back (open.ts). */
-export function keepTyped(d: Dream, fields: Draft, files?: Blob[]): void {
+export function keepTyped(d: Dream, fields: Draft, files?: Blob[], base?: Dream | null): void {
   if (!inGarden(d) || !mine()) return;
   const key = 'page:' + d.id,
     was = draftOf(key),
     all = { ...was?.fields, ...fields },
-    kept = files ?? was?.files ?? [];
-  if (kept.length || Object.values(all).some(Boolean)) keepSecret(key, { fields: all, files: kept });
+    kept = files ?? was?.files ?? [],
+    begun = base === undefined ? was?.base : base;
+  if (kept.length || Object.values(all).some(Boolean)) keepSecret(key, { fields: all, files: kept, ...(begun ? { base: begun } : {}) });
   else dropSecret(key);
 }
 export const typedOn = (d: Dream): Draft => (inGarden(d) && draftOf('page:' + d.id)?.fields) || {};

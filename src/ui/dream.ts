@@ -3,9 +3,10 @@ import type { Dream, DreamInput, ListView, Photo } from '../../shared/api.ts';
 import { placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
 import { dropHint, put, takePhotos } from './drop.ts';
+import type { Draft } from './drafts.ts';
 import { fly } from './dandelion.ts';
 import { askConflict } from './garden/conflict.ts';
-import { keepTyped, typedFiles, typedOn } from './garden/extras.ts';
+import { keepTyped, typedBase, typedFiles, typedOn } from './garden/extras.ts';
 import { decrypt, garden } from './garden/open.ts';
 import { Changed, dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
@@ -19,6 +20,7 @@ import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, href, MINE, removeNote, update, type Place } from './store.ts';
 import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
+const NOT_ASKED: Draft = { done: false, dOn: '', dThanks: '', dMemory: '' };
 /** The photos on their way: one lot after the other. */
 let sending: Promise<void> = Promise.resolve();
 /** Draws the page again with what was being typed. */
@@ -98,9 +100,17 @@ export async function viewDream(p: Place, id: string): Promise<void> {
   // Closed, or changed, meanwhile.
   if (!d) return void redraw();
   const askAgain = draw(p, d, o.list, o.nav, o.bar);
-  // The question that was open when the garden closed. The dream may be done since; photos chosen then are still to send.
-  if (typedOn(d).done && ($('#done') || typedFiles(d).length)) askAgain?.();
-  else if (typedOn(d).done) keepTyped(d, { done: false, dOn: '', dThanks: '', dMemory: '' }, []);
+  // The question that was open when the garden closed; not when it was answered just then, and its photos sent.
+  const t = typedOn(d);
+  if (t.done) {
+    const said =
+      d.status === 'done' &&
+      d.doneOn === t.dOn &&
+      (d.thanks ?? '') === String(t.dThanks).trim() &&
+      (d.memory ?? '') === String(t.dMemory).trim();
+    if (said && !typedFiles(d).length) keepTyped(d, NOT_ASKED, [], null);
+    else askAgain?.();
+  }
   const credit = photosOf(d).findIndex(x => x.id === typedOn(d).cPhoto);
   if (credit >= 0) $(`#arrange [data-do="credit"][data-i="${credit}"]`)?.click();
   if (!(await decrypt([...d.photos, ...d.memoryPhotos].map(x => x.id))) && garden() && here === location.hash)
@@ -278,7 +288,9 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       fly();
       if (x.memoryPhotos.length && !reducedMotion().matches) {
         $('#big').innerHTML = `<div class="ph">${picture(cover({ ...x, memoryPhotos: [] }))}</div>`;
-        setTimeout(() => $('#big') && void turn(x, x.memoryPhotos), 900);
+        setTimeout(() => {
+          if (location.hash === here && $('#big') && (!secret || dreamNow(x.id))) void turn(x, x.memoryPhotos);
+        }, 900);
       }
     });
   if ($('#done')) $('#done').onclick = ask;
@@ -289,7 +301,9 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
 function askDone(d: Dream, then: (d: Dream) => void): void {
   const g = document.createElement('dialog'),
     typed = typedOn(d),
-    secret = inGarden(d);
+    secret = inGarden(d),
+    // What another device changed since is not written over.
+    base = typedBase(d) ?? { ...d };
   g.innerHTML = `<form ${secret ? 'autocomplete="off" spellcheck="false"' : ''}><h2>${h('done.title')}</h2><p class="soft">${esc(d.title)}</p>
   <label class="f" for="dOn">${h('done.on')}</label><input type="date" id="dOn" max="${today()}" value="${esc(typed.dOn || (d.doneOn ?? today()))}" required>
   <label class="f" for="dThanks">${h('done.thanks')}</label><input type="text" id="dThanks" maxlength="120" placeholder="${h('done.thanksHint')}" value="${esc(typed.dThanks || d.thanks)}">
@@ -300,9 +314,9 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
   const photos = $<HTMLInputElement>('#dPhoto', g);
   if (secret) put(photos, typedFiles(d) as File[]);
   g.oninput = g.onchange = () =>
-    keepTyped(d, { done: true, dOn: val('#dOn'), dThanks: val('#dThanks'), dMemory: val('#dMemory') }, filesOf(photos));
+    keepTyped(d, { done: true, dOn: val('#dOn'), dThanks: val('#dThanks'), dMemory: val('#dMemory') }, filesOf(photos), base);
   g.onclose = () => {
-    keepTyped(d, { done: false, dOn: '', dThanks: '', dMemory: '' }, []);
+    keepTyped(d, NOT_ASKED, [], null);
     g.remove();
   };
   $('[data-no]', g).onclick = () => g.close();
@@ -311,9 +325,15 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
     e.preventDefault();
     void busy($<HTMLButtonElement>('.btn', g), async () => {
       const b: DreamInput = { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks'), memory: val('#dMemory') },
-        files = filesOf(photos);
+        files = filesOf(photos),
+        form = $<HTMLFormElement>('form', g);
+      let left: Blob[] = files;
       const saved = async (x: Dream): Promise<void> => {
-        const { dream, failed } = await sendPhotos(x.id, 'memory', files);
+        const { dream, failed } = await sendPhotos(x.id, 'memory', files, f => {
+          // Closed halfway, the garden gives back only those still to send.
+          left = left.filter(y => y !== f);
+          if (g.isConnected) keepTyped(d, {}, left);
+        });
         g.close();
         // Kept beside another device's: it has a page of its own.
         if (x.id === d.id) then(dream ?? x);
@@ -321,10 +341,13 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
         if (failed) toast(failed, 8000, true);
       };
       try {
-        await saved(await update(d.id, b, secret ? d : undefined));
+        await saved(await update(d.id, b, secret ? base : undefined));
       } catch (x) {
         if (!(x instanceof Changed) || !secret || !g.isConnected) throw x;
-        askConflict(d, b, x.theirs, y => void saved(y));
+        askConflict(base, b, x.theirs, y => {
+          form.inert = true;
+          void saved(y).finally(() => (form.inert = false));
+        });
       }
     });
   };

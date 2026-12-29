@@ -410,6 +410,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       if (!is) throw x;
       return is;
     });
+    let removing = false;
     try {
       for (const { blob, shot } of photos) {
         const kind: PhotoKind = shot.memory ? 'memory' : 'dream';
@@ -426,10 +427,11 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
         is.photos.length + is.memoryPhotos.length === photos.length;
       if (!whole) throw new Error(tx('garden.outFailed'));
       d = is!;
+      removing = true;
       await g.remove(id, e.version);
     } catch (x) {
       // Without an answer, the entry may be in the bin already. As long as it is not known, nothing is erased.
-      if (unsure(x))
+      if (removing && unsure(x) && !(x instanceof Conflict) && !(x instanceof Unopened))
         await g.load().catch(() => {
           throw new Error(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
         });
