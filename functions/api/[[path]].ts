@@ -1,0 +1,95 @@
+// Pissenlit: the API (Cloudflare Pages Functions + D1). The code lives in server/ (one module per area) and shared/
+// (rules shared with the page); this file only routes requests.
+// Errors are { error, code }: `error` in the request's language (locales/server/, or descaps-common's catalogs for a
+// Refusal of the accounts code), `code` the message key.
+import { pickLang, Refusal, type Lang } from 'descaps-common';
+import type { ErrorResponse } from '../../shared/api.ts';
+import { saveLang, sessionView } from '../../server/account.ts';
+import { accountRoute, authRoute, manageRoute } from '../../server/auth.ts';
+import * as dreams from '../../server/dreams.ts';
+import { t } from '../../server/i18n.ts';
+import type { Body, Env } from '../../server/types.ts';
+import { fail, HttpError, json } from '../../server/util.ts';
+
+type Handler = (env: Env, req: Request, body: Body, params: Record<string, string>, lang: Lang) => Promise<Response>;
+const routes: { method: string; re: RegExp; fn: Handler; raw: boolean }[] = [];
+/** A route. `raw`: the handler reads the body itself (a photo's bytes). */
+const on = (method: string, pattern: string, fn: Handler, raw = false): void => {
+  routes.push({ method, re: new RegExp('^' + pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn, raw });
+};
+const after = (req: Request, start: RegExp): string => new URL(req.url).pathname.replace(start, '');
+
+on('GET', '/session', (env, req, b, p, lang) => sessionView(env, req, lang));
+on('PUT', '/lang', (env, req, b) => saveLang(env, req, b));
+// descaps-common's handlers answer their own routes (404 otherwise).
+on('POST', '/auth(?:/.*)?', (env, req, b, p, lang) => authRoute(env, req, after(req, /^\/api\/auth/), b, lang));
+for (const m of ['GET', 'POST', 'PUT'])
+  on(m, '/account(?:/.*)?', (env, req, b, p, lang) => accountRoute(env, req, after(req, /^\/api\/account/), b, lang));
+for (const m of ['GET', 'POST'])
+  on(m, '/groups/:gid/manage(?:/.*)?', (env, req, b, { gid }) =>
+    manageRoute(env, req, gid, after(req, /^\/api\/groups\/[^/]+\/manage/), b),
+  );
+
+on('GET', '/list', (env, req, b, p, lang) => dreams.listView(env, req, lang));
+on('PUT', '/list', (env, req, b) => dreams.saveList(env, req, b));
+on('PUT', '/list/link', (env, req, b) => dreams.saveLink(env, req, b));
+on('GET', '/list/as/:who', (env, req, b, { who }) => dreams.listAs(env, req, who));
+on('GET', '/share-options', (env, req, b, p, lang) => dreams.options(env, req, lang));
+on('GET', '/bin', (env, req) => dreams.binView(env, req));
+on('POST', '/read', (env, req, b) => dreams.readLink(env, req, b));
+on('POST', '/dreams', (env, req, b, p, lang) => dreams.createDream(env, req, b, lang));
+on('PUT', '/dreams/:id', (env, req, b, { id }, lang) => dreams.updateDream(env, req, id, b, lang));
+on('DELETE', '/dreams/:id', (env, req, b, { id }) => dreams.deleteDream(env, req, id));
+on('POST', '/dreams/:id/restore', (env, req, b, { id }, lang) => dreams.restoreDream(env, req, id, lang));
+on('POST', '/dreams/:id/notes', (env, req, b, { id }, lang) => dreams.addNote(env, req, id, b, lang));
+on('DELETE', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dreams.deleteNote(env, req, id, note, lang));
+on('GET', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }) => dreams.getPhoto(env, req, id, kind));
+on('PUT', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.putPhoto(env, req, id, kind, lang), true);
+on('DELETE', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.deletePhoto(env, req, id, kind, lang));
+on('GET', '/shared', (env, req) => dreams.sharedLists(env, req));
+on('GET', '/shared/:id', (env, req, b, { id }) => dreams.sharedList(env, req, id));
+on('GET', '/link/:token', (env, req, b, { token }) => dreams.linkedList(env, token));
+on('GET', '/link/:token/dreams/:id/photo/:kind', (env, req, b, { token, id, kind }) => dreams.linkedPhoto(env, token, id, kind));
+
+const decoded = (v: string): string => {
+  try {
+    return decodeURIComponent(v);
+  } catch {
+    return fail(404, 'request.notFound');
+  }
+};
+
+/** A JSON body: an account image is about 70 KB, a dream far less. */
+const MAX_JSON = 200_000;
+
+export async function onRequest(context: EventContext<Env, 'path', unknown>): Promise<Response> {
+  const { request, env, params } = context;
+  const path = '/' + ([] as string[]).concat(params.path || []).join('/');
+  const lang = pickLang(request);
+  try {
+    for (const r of routes) {
+      const m = r.method === request.method && path.match(r.re);
+      if (!m) continue;
+      // Untrusted JSON: each handler reads the fields it needs and checks them.
+      let body: Body = {};
+      if (!r.raw && request.method !== 'GET' && request.method !== 'DELETE') {
+        const text = await request.text();
+        if (text.length > MAX_JSON) fail(413, 'request.tooBig');
+        try {
+          body = text ? JSON.parse(text) : {};
+        } catch {
+          fail(400, 'request.badJson');
+        }
+        if (!body || typeof body !== 'object' || Array.isArray(body)) body = {};
+      }
+      const groups = Object.fromEntries(Object.entries(m.groups || {}).map(([k, v]) => [k, decoded(v)]));
+      return await r.fn(env, request, body, groups, lang);
+    }
+    fail(404, 'request.notFound');
+  } catch (e) {
+    if (e instanceof HttpError) return json({ error: t(lang, e.key, e.params), code: e.key } satisfies ErrorResponse, e.status);
+    if (e instanceof Refusal) return json({ error: e.text(lang), code: e.key } satisfies ErrorResponse, e.status);
+    console.error(e);
+    return json({ error: t(lang, 'request.serverError'), code: 'request.serverError' } satisfies ErrorResponse, 500);
+  }
+}

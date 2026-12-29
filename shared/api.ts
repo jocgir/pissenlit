@@ -1,0 +1,119 @@
+// What the API sends and takes (functions/api/, src/ui/).
+import type { Audience, Category, Since, Status } from './dream.ts';
+
+export interface Ok {
+  ok: true;
+}
+export interface ErrorResponse {
+  error: string;
+  code: string;
+}
+export interface MyGroup {
+  id: string;
+  name: string;
+  admin: boolean;
+}
+export interface SessionView {
+  enabled: boolean;
+  /** Pissenlit's own address on the shared domain, where the session is shared; null when not set. */
+  site: string | null;
+  signedIn: boolean;
+  email: string | null;
+  name: string | null;
+  lang: string | null;
+  needsEmail: boolean;
+  image: string | null;
+  groups: MyGroup[];
+}
+
+export type ShareKind = 'group' | 'family' | 'member';
+export interface ShareTarget {
+  kind: ShareKind;
+  id: string;
+}
+/** A share with its name, for its owner. */
+export interface ShareView extends ShareTarget {
+  name: string;
+  group: string;
+}
+/** One of my groups, to share with. */
+export interface ShareGroup {
+  id: string;
+  name: string;
+  families: { id: string; name: string }[];
+  members: { id: string; name: string }[];
+}
+
+export interface Step {
+  text: string;
+  done: boolean;
+}
+export interface Note {
+  id: string;
+  text: string;
+  created: string;
+}
+export interface Dream {
+  id: string;
+  title: string;
+  category: Category;
+  since: Since;
+  why: string | null;
+  url: string | null;
+  status: Status;
+  due: string | null;
+  doneOn: string | null;
+  thanks: string | null;
+  memory: string | null;
+  steps: Step[];
+  photo: string | null;
+  memoryPhoto: string | null;
+  created: string;
+  /** What only its owner gets. */
+  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[] };
+}
+export interface ListView {
+  name: string;
+  dreams: Dream[];
+  /** What only its owner gets, on their own list. */
+  own?: { shares: ShareView[]; hidden: Category[]; link: string | null };
+}
+/** A list shared with me. */
+export interface SharedList {
+  id: string;
+  name: string;
+  count: number;
+}
+export interface Deleted {
+  id: string;
+  title: string;
+  deleted: string;
+}
+/** A web page read for a new dream. `blocked`: the site did not answer; the title then comes from the address. */
+export interface PageRead {
+  url: string;
+  site: string;
+  title: string;
+  image: string | null;
+  category: Category;
+  blocked: boolean;
+}
+/** POST /api/dreams (title, category and since needed) and PUT /api/dreams/:id (only what changes). */
+export interface DreamInput {
+  title?: string;
+  category?: Category;
+  since?: Since;
+  why?: string | null;
+  url?: string | null;
+  status?: Status;
+  due?: string | null;
+  doneOn?: string | null;
+  thanks?: string | null;
+  memory?: string | null;
+  steps?: Step[];
+  audience?: Audience;
+  shares?: ShareTarget[];
+  inbox?: boolean;
+  /** A photo to fetch from the web, for a new dream. */
+  photoUrl?: string | null;
+}

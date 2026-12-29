@@ -1,0 +1,103 @@
+// The rules of a dream, shared by the server and the page: its categories, its limits, since when it is dreamed of.
+
+/** The categories, in the order shown. Their names are in the catalogs (category.<id>). */
+export const CATEGORIES = [
+  'travel',
+  'adventure',
+  'nature',
+  'challenge',
+  'object',
+  'learn',
+  'create',
+  'culture',
+  'food',
+  'family',
+  'give',
+  'career',
+  'dare',
+  'joy',
+  'legacy',
+] as const;
+export type Category = (typeof CATEGORIES)[number];
+export const isCategory = (x: unknown): x is Category => (CATEGORIES as readonly unknown[]).includes(x);
+
+export const STATUSES = ['someday', 'planned', 'ongoing', 'done'] as const;
+export type Status = (typeof STATUSES)[number];
+export const AUDIENCES = ['list', 'some', 'private'] as const;
+export type Audience = (typeof AUDIENCES)[number];
+export type PhotoKind = 'dream' | 'memory';
+
+export const LIMITS = {
+  title: 160,
+  why: 2000,
+  url: 1000,
+  due: 80,
+  thanks: 120,
+  memory: 4000,
+  step: 200,
+  steps: 60,
+  note: 4000,
+  notes: 500,
+  dreams: 1000,
+  shares: 100,
+  photoBytes: 1_900_000,
+  /** All of an account's photos together: the database is shared. */
+  accountBytes: 60_000_000,
+  /** Days a deleted dream can be brought back. */
+  binDays: 30,
+} as const;
+
+/** Since when: a year, about a year, childhood, or a day. `at`: « 2014 » or « 2014-05-31 »; null for childhood. */
+export interface Since {
+  kind: 'year' | 'about' | 'childhood' | 'day';
+  at: string | null;
+}
+
+/** A real day, as YYYY-MM-DD. */
+export function isDay(x: unknown): x is string {
+  if (typeof x !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(x)) return false;
+  const d = new Date(x + 'T00:00:00Z');
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === x;
+}
+
+/** What a request says of « since when », or null when it makes no sense. */
+export function readSince(x: unknown): Since | null {
+  const { kind, at } = (x ?? {}) as Partial<Record<keyof Since, unknown>>;
+  if (kind === 'childhood') return { kind, at: null };
+  if (kind === 'day') return isDay(at) && at >= '1900' ? { kind, at } : null;
+  if (kind === 'year' || kind === 'about') return /^(19|20)\d\d$/.test(String(at)) ? { kind, at: String(at) } : null;
+  return null;
+}
+
+/** The full years from then to a day (YYYY-MM-DD); null for childhood. A year alone counts from year to year. */
+export function yearsSince(s: Since, to: string): number | null {
+  if (!s.at) return null;
+  const n = Number(to.slice(0, 4)) - Number(s.at.slice(0, 4));
+  return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5) ? n - 1 : n);
+}
+
+/** What sorts the oldest dreams first: childhood before any year. */
+export const sinceRank = (s: Since): string => s.at ?? '';
+
+/** Words, in French and in English, that say a category: for a page's title and address, without accents. */
+const HINTS: [Category, RegExp][] = [
+  [
+    'object',
+    /\b(velo|bike|bottes?|boots?|montres?|watch|guitares?|guitar|cameras?|appareil photo|produits?|products?|boutique|shop|store)\b/,
+  ],
+  ['adventure', /\b(montgolfieres?|balloon|plongee|diving|parachute|skydiv\w*|kayak|voile|sailing|surf\w*|escalade|climbing|safari)\b/],
+  ['nature', /\b(baleines?|whales?|aurores?|auroras?|northern lights|eclipses?|volcans?|volcano\w*|etoiles?|stars?)\b/],
+  ['challenge', /\b(marathons?|sommets?|summit|trek\w*|ironman|triathlon|compostelle|camino)\b/],
+  ['food', /\b(restaurants?|vins?|wines?|vendanges?|recettes?|recipes?|chocolat|chocolate)\b/],
+  ['culture', /\b(concerts?|musees?|museums?|festivals?|opera|theatre|spectacles?)\b/],
+  ['learn', /\b(cours|courses?|apprendre|learn\w*|piano|langues?|language)\b/],
+];
+/** The category a page seems to belong to; travel when nothing says. */
+export function guessCategory(text: string): Category {
+  const t = text
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .toLowerCase()
+    .replace(/[-_/.+]/g, ' ');
+  return HINTS.find(([, re]) => re.test(t))?.[0] ?? 'travel';
+}

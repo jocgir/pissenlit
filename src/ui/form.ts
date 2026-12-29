@@ -1,0 +1,185 @@
+// A dream's form: a new one (#new[&c=category]) or one of mine (#edit=id). What is typed is kept in this browser until it
+// is saved or cancelled; saving a dream sends only what changed, so another device's changes are left alone.
+import type { Dream, DreamInput } from '../../shared/api.ts';
+import { isCategory, LIMITS, STATUSES, type Audience, type Category, type Since, type Status } from '../../shared/dream.ts';
+import { $, $$, app, busy, esc, toast, val } from './dom.ts';
+import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
+import { categoryOptions, discard } from './inbox.ts';
+import { h, tx } from './lang.ts';
+import { fatal, footer, top } from './layout.ts';
+import { open, pageTitle } from './list.ts';
+import { go } from './nav.ts';
+import { shrink } from './photo.ts';
+import { pickerValue, sharePicker, wirePickers } from './share.ts';
+import { create, href, MINE, setPhoto, shareGroups, update } from './store.ts';
+import { listNames, sinceText, today } from './words.ts';
+
+const thisYear = (): number => new Date().getFullYear();
+const checked = (name: string): string => $<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? '';
+const on = (x: boolean): string => (x ? 'checked' : '');
+
+/** « Since when? »: a year, about so many years, childhood, or a day. */
+export function sinceFields(s: Since): string {
+  const y = thisYear(),
+    kinds = [
+      ['year', 'form.year'],
+      ['about', 'form.about'],
+      ['childhood', 'form.childhood'],
+      ['day', 'form.day'],
+    ] as const;
+  return `<fieldset class="plain"><legend>${h('form.since')}</legend><div class="row radios">${kinds.map(([k, t]) => `<label class="chk"><input type="radio" name="since" id="s-${k}" value="${k}" ${on(s.kind === k)}><span>${h(t)}</span></label>`).join('')}</div>
+  <div data-since="year"><input type="number" id="sYear" aria-label="${h('form.year')}" inputmode="numeric" min="1900" max="${y}" value="${s.kind === 'year' ? s.at : y}"></div>
+  <div data-since="about" class="row"><input type="number" id="sAgo" aria-label="${h('form.yearsAgo')}" inputmode="numeric" min="1" max="120" value="${s.kind === 'about' ? Math.max(1, y - Number(s.at)) : 10}"><span id="sUnit"></span></div>
+  <div data-since="day"><input type="date" id="sDay" aria-label="${h('form.date')}" min="1900-01-01" max="${today()}" value="${s.kind === 'day' ? s.at : today()}"></div>
+  <p class="hint" id="sSay" aria-live="polite"></p></fieldset>`;
+}
+export function sinceValue(): Since {
+  const kind = checked('since') as Since['kind'];
+  if (kind === 'childhood') return { kind, at: null };
+  if (kind === 'day') return { kind, at: val('#sDay') || today() };
+  return { kind, at: String(kind === 'year' ? Number(val('#sYear')) || thisYear() : thisYear() - (Number(val('#sAgo')) || 1)) };
+}
+/** Shows the field of the kind chosen, and what the page will say. */
+export function syncSince(): void {
+  const kind = checked('since');
+  for (const e of $$('[data-since]')) {
+    e.hidden = e.dataset.since !== kind;
+    // A field out of sight must not stop the form.
+    for (const i of $$<HTMLInputElement>('input', e)) i.disabled = e.hidden;
+  }
+  $('#sUnit').textContent = tx('form.years', { n: Number(val('#sAgo')) || 1 });
+  $('#sSay').textContent = sinceText(sinceValue());
+}
+
+const read = (): Draft =>
+  Object.fromEntries(
+    $$<HTMLInputElement>('#dreamForm :is(input, select, textarea)')
+      .filter(e => e.type !== 'file')
+      .map(e => [e.id || `${e.dataset.share}:${e.dataset.id}`, /radio|checkbox/.test(e.type) ? e.checked : e.value]),
+  );
+function write(d: Draft): void {
+  for (const e of $$<HTMLInputElement>('#dreamForm :is(input, select, textarea)')) {
+    const v = d[e.id || `${e.dataset.share}:${e.dataset.id}`];
+    if (typeof v === 'boolean') e.checked = v;
+    else if (typeof v === 'string' && e.type !== 'file') e.value = v;
+  }
+}
+/** What the form holds, as the API takes it. */
+function input(isDone: boolean): DreamInput {
+  const audience = checked('audience') as Audience;
+  return {
+    title: val('#title').trim(),
+    category: val('#category') as Category,
+    since: sinceValue(),
+    why: val('#why').trim() || null,
+    url: val('#url').trim() || null,
+    audience,
+    shares: audience === 'some' ? pickerValue($('#some')) : [],
+    ...(isDone
+      ? { doneOn: val('#doneOn'), thanks: val('#thanks').trim() || null, memory: val('#memory').trim() || null }
+      : { status: val('#status') as Status, due: val('#due').trim() || null }),
+  };
+}
+
+export async function viewForm(id: string | null, category: string | null): Promise<void> {
+  const o = await open(MINE);
+  if (!o) return;
+  const here = location.hash,
+    d = id ? o.list.dreams.find(x => x.id === id) : undefined;
+  if (id && !d) {
+    fatal(tx('dream.gone'), o.nav);
+    return;
+  }
+  const groups = await shareGroups().catch(() => null);
+  if (here !== location.hash) return;
+  if (!groups) {
+    fatal(tx('common.serverDown'), o.nav);
+    return;
+  }
+  const e: Partial<Dream> = d ?? {},
+    done = e.status === 'done',
+    audience = e.own?.audience ?? 'list',
+    draftKey = id ?? 'new',
+    back = d ? href(MINE, 'd', d.id) : href(MINE);
+  const radio = (v: Audience, title: string, hint: string): string =>
+    `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(audience === v)}><span>${title}<small>${hint}</small></span></label>`;
+  pageTitle(tx(d ? 'form.edit' : 'form.new'));
+  app.innerHTML = `${top(o.nav)}<main class="wrap narrow"><h1>${h(d ? 'form.edit' : 'form.new')}</h1><form id="dreamForm">
+  <label class="f" for="title">${h('form.title')}</label><input type="text" id="title" required maxlength="${LIMITS.title}" value="${esc(e.title)}" placeholder="${h('form.titleHint')}">
+  <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(e.category ?? (isCategory(category) ? category : 'travel'))}</select>
+  ${sinceFields(e.since ?? { kind: 'year', at: String(thisYear()) })}
+  ${
+    done
+      ? `<label class="f" for="doneOn">${h('done.on')}</label><input type="date" id="doneOn" max="${today()}" value="${esc(e.doneOn)}" required>
+  <label class="f" for="thanks">${h('done.thanks')}</label><input type="text" id="thanks" maxlength="${LIMITS.thanks}" value="${esc(e.thanks)}" placeholder="${h('done.thanksHint')}">
+  <label class="f" for="memory">${h('done.memory')}</label><textarea id="memory" rows="4" maxlength="${LIMITS.memory}">${esc(e.memory)}</textarea>`
+      : `<label class="f" for="status">${h('form.status')}</label><select id="status">${STATUSES.filter(s => s !== 'done')
+          .map(s => `<option value="${s}" ${s === e.status ? 'selected' : ''}>${h(`status.${s}`)}</option>`)
+          .join('')}</select>
+  <label class="f" for="due">${h('form.due')}</label><input type="text" id="due" maxlength="${LIMITS.due}" value="${esc(e.due)}" placeholder="${h('form.dueHint')}">`
+  }
+  <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}">${esc(e.why)}</textarea>
+  <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
+  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*">`}
+  <fieldset class="plain"><legend>${h('form.audience')}</legend>${radio('list', h('form.asList'), esc(listNames(o.list)))}${groups.length ? radio('some', h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>${radio('private', h('form.private'), h('form.privateHint'))}</fieldset>
+  <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
+
+  const sync = (): void => {
+    syncSince();
+    $('#some').hidden = checked('audience') !== 'some';
+    wirePickers();
+  };
+  sync();
+  const before = input(done),
+    draft = readDraft(draftKey);
+  if (draft) {
+    write(draft);
+    sync();
+    if (JSON.stringify(input(done)) !== JSON.stringify(before)) toast(tx('form.restored'));
+  }
+  const f = $<HTMLFormElement>('#dreamForm');
+  f.addEventListener('input', () => {
+    sync();
+    keepDraft(draftKey, read());
+  });
+  $('#cancel').onclick = () => dropDraft(draftKey);
+  if ($('#delete'))
+    $('#delete').onclick = ev =>
+      busy(ev.currentTarget as HTMLButtonElement, async () => {
+        await discard(d!.id, tx('dream.deleted'));
+        dropDraft(draftKey);
+        go('');
+      });
+  f.onsubmit = ev => {
+    ev.preventDefault();
+    void busy($<HTMLButtonElement>('.btn', f), async () => {
+      const now = input(done);
+      if (d) {
+        const changed = Object.fromEntries(
+          Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k as keyof DreamInput])),
+        ) as DreamInput;
+        if (Object.keys(changed).length) await update(d.id, changed);
+        dropDraft(draftKey);
+        go(back.slice(1));
+        return;
+      }
+      const file = $<HTMLInputElement>('#file').files?.[0];
+      await plant(now, file ? await shrink(file) : null, () => dropDraft(draftKey));
+    });
+  };
+}
+/** Makes a dream, then sends its photo, then shows it: a photo refused does not lose the dream. */
+export async function plant(b: DreamInput, photo: Blob | null, made: () => void): Promise<void> {
+  const d = await create(b);
+  made();
+  // The page's own photo, which the server fetches: too big or refused, it is said.
+  let why = b.photoUrl && !d.photo ? tx('photo.notSaved', { why: tx('photo.unreadable') }) : '';
+  if (photo)
+    try {
+      await setPhoto(d.id, 'dream', photo);
+    } catch (e) {
+      why = tx('photo.notSaved', { why: (e as Error).message });
+    }
+  go(b.inbox ? '' : href(MINE, 'd', d.id).slice(1));
+  toast(why || tx(b.inbox ? 'link.kept' : 'dream.planted'), why ? 8000 : 2600, !!why);
+}

@@ -1,0 +1,55 @@
+// A dream in words and pictures: since when, its dates, whom it is shared with, the picture that stands for it.
+import type { Dream, ListView } from '../../shared/api.ts';
+import { yearsSince, type Category, type Since } from '../../shared/dream.ts';
+import { locale } from 'descaps-common/i18n';
+import { esc } from './dom.ts';
+import { lang, tx } from './lang.ts';
+import { sceneFor } from './scenes.ts';
+
+/** Today here, as YYYY-MM-DD. */
+export function today(d = new Date()): string {
+  return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-');
+}
+/** « 17 août 2024 », from a day or an instant. */
+export function longDate(s: string): string {
+  const day = /^\d{4}-\d\d-\d\d$/.test(s);
+  return new Intl.DateTimeFormat(locale(lang()), { dateStyle: 'long', ...(day ? { timeZone: 'UTC' } : {}) }).format(new Date(s));
+}
+/** « J'en rêve depuis environ 10 ans » ; once done, for how long it was dreamed of. */
+export function sinceText(since: Since, doneOn: string | null = null): string {
+  const n = yearsSince(since, doneOn ?? today());
+  if (n === null) return tx(doneOn ? 'since.doneChildhood' : 'since.childhood');
+  if (since.kind === 'day') return tx(doneOn ? 'since.doneExact' : 'since.exact', { n });
+  return tx(doneOn ? 'since.doneAbout' : 'since.about', { n });
+}
+export const sinceOf = (d: Dream): string => sinceText(d.since, d.status === 'done' ? d.doneOn : null);
+/** The line under it: the exact start, or the day it came true and thanks to whom. */
+export function sinceDetail(d: Dream): string {
+  if (d.status === 'done')
+    return [d.doneOn && tx('dream.doneOn', { when: longDate(d.doneOn) }), d.thanks && tx('dream.thanks', { name: d.thanks })]
+      .filter(Boolean)
+      .join(' · ');
+  if (d.since.kind === 'day') return tx('since.fromDay', { when: longDate(d.since.at!) });
+  return d.since.kind === 'year' ? tx('since.from', { when: d.since.at! }) : '';
+}
+export const categoryName = (c: Category): string => tx(`category.${c}`);
+
+/** The picture of a dream: the memory's once done, else the dream's, else its category's drawing. */
+export const cover = (d: Dream): string => (d.status === 'done' && d.memoryPhoto) || dreamPhoto(d);
+export const dreamPhoto = (d: Dream): string => d.photo || sceneFor(d.category, d.id);
+export const picture = (src: string): string => `<img src="${esc(src)}" alt="" decoding="async">`;
+
+const names = (l: { name: string }[]): string =>
+  new Intl.ListFormat(locale(lang()), { type: 'conjunction' }).format([...new Set(l.map(s => s.name))]);
+/** Who sees one of my dreams, in a sentence. Plain text. */
+export function whoSees(d: Dream, list: ListView): string {
+  const own = d.own!;
+  if (own.inbox) return tx('who.inbox');
+  if (own.audience === 'private') return tx('who.private');
+  if (own.audience === 'some') return own.shares.length ? tx('who.some', { names: names(own.shares) }) : tx('who.someNobody');
+  const l = list.own!;
+  return (l.shares.length ? tx('who.list', { names: names(l.shares) }) : tx('who.listNobody')) + (l.link ? '. ' + tx('who.listLink') : '');
+}
+export const listNames = (list: ListView): string => (list.own?.shares.length ? names(list.own.shares) : tx('form.nobodyYet'));
+/** Text to compare in a search: no accents, no capitals. */
+export const flat = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
