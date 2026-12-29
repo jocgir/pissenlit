@@ -2,6 +2,7 @@
 import type { Dream, ListView, Photo } from '../../shared/api.ts';
 import type { PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
+import { dropHint, takePhotos } from './drop.ts';
 import { fly } from './dandelion.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
@@ -11,6 +12,18 @@ import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, href, removeNote, update, type Place } from './store.ts';
 import { categoryName, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+
+/** The photos on their way: one lot after the other. */
+let sending: Promise<void> = Promise.resolve();
+/** Draws the page again with what was being typed. */
+function keeping(redraw: () => void): void {
+  const typed = $$<HTMLInputElement>('.add :is(input, textarea)').map(e => [e.closest('form')!.id, e.value]);
+  redraw();
+  for (const [id, v] of typed) {
+    const e = $<HTMLInputElement>(`#${id} :is(input, textarea)`);
+    if (e) e.value = v;
+  }
+}
 
 /** Shows these photos in the big frame, or the dream's drawing without any. */
 function show(d: Dream, photos: Photo[]): void {
@@ -82,7 +95,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
     own
       ? `<label class="btn ghost file">${h(done ? 'dream.memoryPhoto' : 'dream.addPhoto')}<input type="file" id="photo" accept="image/*" multiple></label>`
       : ''
-  }</div>${own ? '<details class="arrange" id="arrange"></details>' : ''}
+  }</div>${own ? dropHint() : ''}${own ? '<details class="arrange" id="arrange"></details>' : ''}
   ${done ? `<section><h2>${h('dream.memory')}</h2>${d.memory ? lines(d.memory) : `<p class="soft">${h('dream.noMemory')}</p>`}</section>` : ''}
   </div><div><h1>${esc(d.title)}</h1>${since ? `<div class="since">${esc(since)}${detail ? `<small>${esc(detail)}</small>` : ''}</div>` : ''}
   ${d.why ? lines(d.why) : ''}${d.url ? `<p class="url">${h('dream.link')} <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url.replace(/^https?:\/\//, ''))}</a></p>` : ''}
@@ -124,16 +137,22 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
   $<HTMLInputElement>('#photo').onchange = e => {
     const input = e.target as HTMLInputElement,
       files = filesOf(input);
-    if (!files.length || input.closest('[aria-busy]')) return;
-    input.closest('label')!.setAttribute('aria-busy', 'true');
-    void busy(null, async () => {
-      const { dream, failed } = await sendPhotos(d.id, kind, files);
-      input.closest('label')!.removeAttribute('aria-busy');
-      input.value = '';
-      if (dream) again(dream);
-      if (failed) toast(failed, 8000, true);
-    });
+    input.value = '';
+    if (!files.length) return;
+    // Those added meanwhile wait for their turn.
+    sending = sending.then(() =>
+      busy(null, async () => {
+        const { dream, failed } = await sendPhotos(d.id, kind, files);
+        if (dream && location.hash === here) {
+          // What is being typed stays, unless the page has a new photo to turn to.
+          if (kind === 'dream' || (both && $('#flip').dataset.on !== '1')) arranged(dream);
+          else keeping(() => again(dream));
+        }
+        if (failed) toast(failed, 8000, true);
+      }),
+    );
   };
+  takePhotos($('.dream'), '#photo');
   for (const c of $$<HTMLInputElement>('[data-step]'))
     c.onchange = () =>
       busy(null, async () => {
@@ -195,7 +214,7 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
   <label class="f" for="dOn">${h('done.on')}</label><input type="date" id="dOn" max="${today()}" value="${esc(d.doneOn ?? today())}" required>
   <label class="f" for="dThanks">${h('done.thanks')}</label><input type="text" id="dThanks" maxlength="120" placeholder="${h('done.thanksHint')}" value="${esc(d.thanks)}">
   <label class="f" for="dMemory">${h('done.memory')}</label><textarea id="dMemory" rows="3" maxlength="4000">${esc(d.memory)}</textarea>
-  <label class="f" for="dPhoto">${h('done.photo')}</label><input type="file" id="dPhoto" accept="image/*" multiple>
+  <label class="f" for="dPhoto">${h('done.photo')}</label><input type="file" id="dPhoto" accept="image/*" multiple>${dropHint()}
   <div class="row mt"><button class="btn">${h('done.blow')}</button><button type="button" class="btn ghost" data-no>${h('done.later')}</button></div></form>`;
   document.body.append(g);
   g.onclose = () => g.remove();
@@ -211,5 +230,6 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
       if (failed) toast(failed, 8000, true);
     });
   };
+  takePhotos(g, '#dPhoto', { waits: true });
   g.showModal();
 }

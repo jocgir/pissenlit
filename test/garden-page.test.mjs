@@ -1,10 +1,8 @@
 // The garden's page itself, in a Chrome without a window, against the app: what is typed is never lost, whatever ends late.
-// Chrome is driven through its own debugging port, without a dependency; it is the one of the machine (or CHROME=…), and on a
-// machine without any these tests are skipped, except in the CI.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cdp, drag, page, PNG, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from './server.mjs';
@@ -14,69 +12,9 @@ import { TOKEN_HEADER } from '../shared/garden.ts';
 import { newCode } from '../src/ui/garden/crypto.ts';
 import { createGarden, openMine, readGardens } from '../src/ui/garden/vault.ts';
 
-const CHROME = [
-  process.env.CHROME,
-  '/usr/bin/google-chrome',
-  '/usr/bin/chromium',
-  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-].find(p => p && existsSync(p));
-const skip = !CHROME && !process.env.CI && 'no Chrome on this machine';
 const PASS = 'quatre canards sous la pluie';
-const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-let app, site, chrome, dir, socket, garden;
-let asked = 0;
-const waiting = new Map();
-const cdp = (method, params = {}) =>
-  new Promise((ok, no) => {
-    // A page left in the middle of a script never answers.
-    const late = setTimeout(() => no(new Error(`No answer: ${method}`)), 20_000);
-    waiting.set(++asked, d => {
-      clearTimeout(late);
-      if (d.error) no(new Error(d.error.message));
-      else ok(d.result);
-    });
-    socket.send(JSON.stringify({ id: asked, method, params }));
-  });
-/** Runs a script in the page, and gives what it returns. */
-async function page(script) {
-  const r = await cdp('Runtime.evaluate', {
-    expression: `(async()=>{${script}})()`,
-    awaitPromise: true,
-    returnByValue: true,
-    userGesture: true,
-  });
-  if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
-  return r.result.value;
-}
-/** What the scripts use: `hold` keeps the requests whose address has these words, until `free`. */
-const TOOLS = `(() => {
-  // From one test to the next, the page is left without being asked.
-  const listen = window.addEventListener;
-  window.addEventListener = (e, ...x) => { if (e !== 'beforeunload') listen.call(window, e, ...x); };
-  const real = window.fetch, held = new Map();
-  window.fetch = async (u, o) => {
-    for (const [words, all] of held) if (String(u).includes(words)) await new Promise(r => all.push(r));
-    return real(u, o);
-  };
-  window.hold = words => void held.set(words, []);
-  window.free = words => { const all = held.get(words); held.delete(words); for (const r of all) r(); };
-  window.asked = words => until(() => held.get(words).length);
-  window.q = s => document.querySelector(s);
-  window.wait = ms => new Promise(r => setTimeout(r, ms));
-  window.until = async f => {
-    for (let i = 0; i < 400; i++) { try { const v = f(); if (v) return v; } catch {} await wait(25); }
-    throw new Error('waited for ' + f);
-  };
-  window.type = (s, v) => { const e = q(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
-  window.tap = async s => (await until(() => q(s))).click();
-  window.entry = t => [...document.querySelectorAll('[data-entry]')].find(b => b.querySelector('b').textContent === t);
-  window.edit = async t => { (await until(() => entry(t))).click(); await tap('#gEdit'); await until(() => q('#gText')); };
-  window.add = async (title, text) => { await tap('#gAdd'); await until(() => q('#gText')); type('#gTitle', title); type('#gText', text); };
-  window.back = async s => { history.back(); await until(() => q(s)); };
-  window.save = () => q('#gardenForm .row .btn').click();
-  window.drafts = () => document.querySelectorAll('[data-resume]').length;
-})();`;
+let app, site, garden;
 
 const wire = {
   call: async (m, p, b, t) => JSON.parse(Buffer.from(await send(m, p, b === undefined ? undefined : JSON.stringify(b), t)).toString()),
@@ -107,52 +45,10 @@ before(async () => {
   for (const t of ['Alpha', 'Bêta', 'Delta']) await garden.save(null, 0, content(t, 'premier texte'), []);
   const bin = await garden.save(null, 0, content('Jetée', ''), []);
   await garden.remove(bin, 1);
-  dir = mkdtempSync(join(tmpdir(), 'pissenlit-chrome-'));
-  chrome = spawn(
-    CHROME,
-    [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${dir}`,
-      '--no-first-run',
-      ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : []),
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
-  );
-  let target,
-    told = '';
-  chrome.stderr.on('data', x => (told += x));
-  // The first start on a new machine takes long.
-  for (let i = 0; i < 600 && !target && chrome.exitCode === null; i++) {
-    await sleep(100);
-    try {
-      const port = readFileSync(join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0];
-      target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x => x.type === 'page');
-    } catch {}
-  }
-  assert.ok(target, `Chrome did not start: ${told}`);
-  socket = new WebSocket(target.webSocketDebuggerUrl);
-  await new Promise(r => (socket.onopen = r));
-  socket.onmessage = m => {
-    const d = JSON.parse(m.data);
-    if (d.id) {
-      waiting.get(d.id)?.(d);
-      waiting.delete(d.id);
-    } else if (d.method === 'Page.javascriptDialogOpening') void cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
-  };
-  await cdp('Page.enable');
-  await cdp('Network.setCookie', { name: 'pl_session', value: 't-jules', url: site });
-  await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TOOLS });
+  await startChrome(site, 't-jules');
 });
 after(async () => {
-  socket?.close();
-  if (chrome) {
-    const gone = new Promise(r => chrome.once('exit', r));
-    chrome.kill();
-    await gone;
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  }
+  await stopChrome();
   app?.stop();
 });
 beforeEach(async () => {
@@ -234,6 +130,30 @@ test('nothing of an entry stays on screen while the next page comes', { skip }, 
     (await until(() => entry('Alpha'))).click(); await until(() => q('.gtitle')); hold('/api/'); location.hash = 'settings'; await wait(400);
     const left = document.body.innerText.includes('Alpha'); free('/api/'); await until(() => !q('main')?.classList.contains('garden') && q('main')); return left`);
   assert.equal(r, false);
+});
+
+test('a photo dropped on an entry is there; one of another site, by its address, is asked of nobody', { skip }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pissenlit-drop-')),
+    file = join(dir, 'a.png');
+  writeFileSync(file, PNG);
+  await page(
+    "await add('Déposée', 'un'); window.sent = []; const f = fetch; window.fetch = (u, o) => (sent.push(String(u)), f(u, o)); q('#toast').textContent = ''",
+  );
+  await drag('#gardenForm', {
+    items: [
+      { mimeType: 'text/uri-list', data: 'https://exemple.ca/a.png' },
+      { mimeType: 'text/html', data: '<img src="https://exemple.ca/a.png">' },
+    ],
+  });
+  await page("await until(() => q('#toast').textContent)");
+  assert.deepEqual(await page("return [sent, performance.getEntriesByType('resource').filter(x => x.name.includes('exemple')).length]"), [
+    [],
+    0,
+  ]);
+  await drag('#gardenForm', { files: [file] });
+  await page("await until(() => q('.gphotos [data-photo] img')); save(); await until(() => entry('Déposée'))");
+  assert.equal((await byTitle('Déposée'))[0].content.photos.length, 1);
+  rmSync(dir, { recursive: true, force: true });
 });
 
 /** A device's Face ID, played by Chrome. */

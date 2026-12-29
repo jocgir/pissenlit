@@ -4,6 +4,7 @@ import type { Dream, DreamInput } from '../../shared/api.ts';
 import { isCategory, LIMITS, STATUSES, UNKNOWN, type Audience, type Category, type Since, type Status } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
+import { dropHint, takePhotos } from './drop.ts';
 import { categoryOptions, discard } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
@@ -121,7 +122,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   }
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}">${esc(e.why)}</textarea>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
-  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>`}
+  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>${dropHint()}`}
   <fieldset class="plain"><legend>${h('form.audience')}</legend>${radio('list', h('form.asList'), esc(listNames(o.list)))}${groups.length ? radio('some', h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>${radio('private', h('form.private'), h('form.privateHint'))}</fieldset>
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
@@ -139,6 +140,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     if (JSON.stringify(input(done)) !== JSON.stringify(before)) toast(tx('form.restored'));
   }
   const f = $<HTMLFormElement>('#dreamForm');
+  if (!d) takePhotos(f, '#file', { waits: true });
   f.addEventListener('input', () => {
     sync();
     keepDraft(draftKey, read());

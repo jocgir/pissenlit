@@ -338,6 +338,38 @@ textarea {
   font-size: 14px;
   margin: 6px 0 0;
 }
+/* What only a computer does: a mouse, and windows to drag from. */
+.computer {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .computer {
+    display: block;
+  }
+}
+/* Where photos may be dropped, while they are dragged over it. */
+[data-over] {
+  outline: 3px dashed var(--tick);
+  outline-offset: 6px;
+  border-radius: 14px;
+}
+dialog[data-over] {
+  outline-offset: -8px;
+}
+[data-over]::after {
+  content: attr(data-drop);
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  translate: -50% 0;
+  z-index: 60;
+  padding: 14px 22px;
+  border-radius: 24px;
+  background: var(--sun);
+  color: #0b3b2e;
+  font-weight: 800;
+  pointer-events: none;
+}
 .url {
   overflow-wrap: anywhere;
   margin-top: 8px;

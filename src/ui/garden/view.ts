@@ -7,6 +7,7 @@ import { h, tx, type MessageKey } from '../lang.ts';
 import { fatal, footer, top } from '../layout.ts';
 import { pageTitle } from '../list.ts';
 import { go, redraw } from '../nav.ts';
+import { dropHint, takePhotos } from '../drop.ts';
 import { filesOf, shrink } from '../photo.ts';
 import { known, navLinks, needSession } from '../session.ts';
 import { longDate, sinceText } from '../words.ts';
@@ -603,11 +604,13 @@ function drawForm(g: Garden, id: string | null, page: (inner: string) => void): 
   ${sinceFields(c.since)}
   <label class="f" for="gStatus">${h('form.status')}</label><select id="gStatus">${STATUSES.map(s => `<option value="${s}" ${s === c.status ? 'selected' : ''}>${h(`status.${s}`)}</option>`).join('')}</select>
   <p class="f gf">${h('garden.photos')}</p><div class="gphotos">${photos.map((p, i) => `<div class="ph" data-photo="${typeof p === 'string' ? esc(p) : i}"><button type="button" class="x" data-off="${i}" aria-label="${h('garden.photoRemove', { n: i + 1 })}">×</button></div>`).join('')}</div>
-  <label class="btn ghost file mt">${h('garden.photoAdd')}<input type="file" id="gFile" accept="image/*" multiple></label>
+  <label class="btn ghost file mt">${h('garden.photoAdd')}<input type="file" id="gFile" accept="image/*" multiple></label>${dropHint()}
   <div class="row mt2"><button class="btn">${h('common.save')}</button><button type="button" class="btn ghost" id="gCancel">${h('common.cancel')}</button></div></form>`);
   syncSince();
   showPhotos(g, photos);
   const el = $<HTMLFormElement>('#gardenForm');
+  // Never by its address: the server would see it.
+  takePhotos(el, '#gFile', { web: false });
   el.addEventListener('input', () => {
     f.touched = true;
     syncSince();
