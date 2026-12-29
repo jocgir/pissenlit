@@ -4,6 +4,7 @@ import { TOKEN_HEADER } from '../../../shared/garden.ts';
 import type { ErrorResponse } from '../../../shared/api.ts';
 import { ApiError } from '../api.ts';
 import { tx } from '../lang.ts';
+import { tooOld } from '../version.ts';
 import type { Bytes } from './crypto.ts';
 import type { Seen, Wire } from './vault.ts';
 
@@ -26,6 +27,7 @@ async function send(method: string, path: string, body?: BodyInit, token?: strin
   });
   if (r.ok) return r;
   const e = (await r.json().catch(() => ({}))) as Partial<ErrorResponse>;
+  if (e.code === 'garden.oldPage') void tooOld();
   throw new ApiError(e.error || tx('common.serverDown'), e.code || '', r.status);
 }
 export const wire: Wire = {
