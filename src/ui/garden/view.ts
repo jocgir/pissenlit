@@ -13,6 +13,7 @@ import { known, navLinks, needSession } from '../session.ts';
 import { longDate, sinceText } from '../words.ts';
 import { GARDEN, type GardensView, type GardenView, type GuestView } from '../../../shared/garden.ts';
 import { STATUSES, UNKNOWN, type Status } from '../../../shared/dream.ts';
+import { deviceButton, wireDevice } from './device.ts';
 import { newCode, newId, readCode, Unopened, weakness, type Bytes } from './crypto.ts';
 import { during, unwatch, watch } from './lock.ts';
 import { drawManage } from './manage.ts';
@@ -261,8 +262,8 @@ export async function viewGarden(which: string): Promise<void> {
 }
 const draftNote = (id: string): string => (draftsOf(id).length ? `<p class="notice mt">${h('garden.draftClosed')}</p>` : '');
 function opened(g: Garden, name = ''): void {
-  // The page was left while it opened.
-  if (here() !== (g.owner ? '' : g.id)) {
+  // The page was left while it opened, or it was opened another way meanwhile.
+  if (open || here() !== (g.owner ? '' : g.id)) {
     g.close();
     return;
   }
@@ -281,7 +282,8 @@ function onSubmit(id: string, fn: () => Promise<void>, unopened: MessageKey): vo
     e.preventDefault();
     void attempt($<HTMLButtonElement>('.btn', f), fn, unopened);
   };
-  $<HTMLInputElement>('input:not([hidden])', f).focus();
+  // With a button to open without typing, the keyboard of a phone stays down.
+  if (!$('#gKeyBox')) $<HTMLInputElement>('input:not([hidden])', f).focus();
 }
 
 function drawNone(v: GardensView): void {
@@ -337,13 +339,19 @@ export function turnOff(b: HTMLButtonElement, id: string): void {
 function drawClosed(v: GardenView, all: GardensView): void {
   app.innerHTML = frame(
     h('garden.title'),
-    `${draftNote(v.id)}<div class="card mt">${passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>${offList(all)}`,
+    `${draftNote(v.id)}<div class="card mt">${deviceButton(v.devices)}${passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>${offList(all)}`,
   );
   wireOff(v.id);
   onSubmit('gOpen', async () => opened(await openMine(wire, seen, v, { passphrase: val('#gPass') })), 'garden.wrong');
+  void wireDevice(v.id, v.devices, async s => {
+    // Read again: one taken out from another device since this page was drawn opens nothing.
+    const { mine } = await readGardens(wire);
+    if (mine?.id !== v.id) throw new Unopened();
+    opened(await openMine(wire, seen, mine, s));
+  });
   $('#gForgot').onclick = () => {
     $('.card').innerHTML =
-      `<h2>${h('garden.forgot')}</h2><p class="soft mt">${h('garden.forgotHint')}</p>${passForm('gReset', `<label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" required autocomplete="off" autocapitalize="characters" spellcheck="false">${newPassFields()}`, h('garden.open'))}<p class="hint mt2">${h('garden.forgotAll')} ${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="chip" id="gOff">${h('garden.off')}</button>`;
+      `<h2>${h('garden.forgot')}</h2><p class="soft mt">${h('garden.forgotHint')}</p>${passForm('gReset', `<label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" required autocomplete="off" autocapitalize="characters" spellcheck="false">${newPassFields()}`, h('garden.open'))}${v.devices.length ? `<p class="hint">${h('garden.deviceStay')}</p>` : ''}<p class="hint mt2">${h('garden.forgotAll')} ${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="chip" id="gOff">${h('garden.off')}</button>`;
     $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, v.id);
     wireNewPass();
     onSubmit(
@@ -363,9 +371,14 @@ function drawClosed(v: GardenView, all: GardensView): void {
 function drawTheirs(v: GuestView): void {
   app.innerHTML = frame(
     h('garden.of', { name: v.name }),
-    `<div class="card mt">${passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'))}<p class="hint">${h('garden.forgotGuest', { name: v.name })}</p></div>`,
+    `<div class="card mt">${deviceButton(v.devices)}${passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'))}<p class="hint">${h('garden.forgotGuest', { name: v.name })}</p></div>`,
   );
   onSubmit('gOpen', async () => opened(await openTheirs(wire, seen, v, val('#gPass')), v.name), 'garden.wrong');
+  void wireDevice(v.id, v.devices, async s => {
+    const theirs = (await readGardens(wire)).others.find(o => o.id === v.id);
+    if (!theirs) throw new Error(tx('garden.gone'));
+    opened(await openTheirs(wire, seen, theirs, s), theirs.name);
+  });
 }
 function drawInvite(v: GuestView): void {
   app.innerHTML = frame(
@@ -395,6 +408,8 @@ export function refresh(): void {
 }
 export function draw(): void {
   if (!open) return;
+  // A device being turned on is given up when the page changes.
+  open.dropKey();
   // What is typed goes with the page: it is taken first.
   readForm();
   const g = open,
@@ -410,7 +425,7 @@ export function draw(): void {
   };
   const e = s.at === 'entry' ? g.entries.get(s.id) : undefined;
   if (s.at === 'form' && g.owner) drawForm(g, s.id, page);
-  else if (s.at === 'manage') drawManage(g, page);
+  else if (s.at === 'manage') drawManage(g, page, owner);
   else if (e) drawEntry(g, e, page);
   else drawList(g, page);
 }

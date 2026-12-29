@@ -34,5 +34,6 @@
   "garden.tooMany": "Jaden ou rive nan limit {max, number} antre.",
   "garden.noAccount": "Moun sa a poko gen yon kont descaps.ca ak adrès gwoup la konnen an. Mande li konekte yon premye fwa.",
   "garden.guestTaken": "Jaden an deja louvri pou yon moun. Mete fen nan aksè sa a anvan.",
+  "garden.devicesMax": "Pa plis pase {max} aparèy ka louvri jaden an. Retire youn anvan.",
   "mail.appName": "Pissenlit"
 }

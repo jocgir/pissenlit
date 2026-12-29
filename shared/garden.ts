@@ -19,6 +19,8 @@ export const GARDEN = {
   allBytes: 60_000_000,
   binDays: 30,
   inviteDays: 7,
+  /** Passkeys that open a garden, for its owner and as many for its guest. */
+  devices: 10,
   /** PBKDF2's iterations: for a new passphrase, and what the page and the server accept. */
   iterations: 1_000_000,
   minIterations: 600_000,
@@ -27,6 +29,8 @@ export const GARDEN = {
 
 /** An id made by the page: 16 characters of base64url (96 random bits). */
 export const isGardenId = (x: unknown): x is string => typeof x === 'string' && /^[\w-]{16}$/.test(x);
+/** A passkey's credential id, in base64url: at most 1023 bytes, says WebAuthn. */
+export const isDeviceId = (x: unknown): x is string => typeof x === 'string' && /^[\w-]{16,1364}$/.test(x);
 /** The header that carries the token derived from the master key. */
 export const TOKEN_HEADER = 'x-garden-token';
 
@@ -36,6 +40,13 @@ export interface PassSlot {
   wrap: string;
   salt: string;
   iterations: number;
+}
+/** A passkey that opens the garden: a key encrypted by the secret it gives, and the device's name, encrypted too. */
+export interface DeviceSlot {
+  id: string;
+  wrap: string;
+  name: string;
+  created: string;
 }
 export interface GardenGuest {
   /** The member of one of the owner's groups. */
@@ -54,6 +65,8 @@ export interface GardenView {
   recovery: string;
   dataKey: string;
   guest: GardenGuest | null;
+  /** My passkeys; the guest's are theirs to see. */
+  devices: DeviceSlot[];
 }
 /** Someone's garden opened to me. `invite`: still to accept with the code they give me; else `wrap`, by my passphrase. */
 export interface GuestView {
@@ -62,6 +75,7 @@ export interface GuestView {
   gen: number;
   invite: string | null;
   pass: PassSlot | null;
+  devices: DeviceSlot[];
 }
 /** GET /api/garden */
 export interface GardensView {
@@ -97,6 +111,13 @@ export interface KeysInput {
   keysRev: number;
   pass?: PassSlot;
   recovery?: string;
+}
+/** POST /api/garden/:id/devices: one more passkey, mine. `gen`: the data key in use, which is the one a guest's holds. */
+export interface DeviceInput {
+  id: string;
+  gen: number;
+  wrap: string;
+  name: string;
 }
 /** POST /api/garden/:id/changes: all of it or nothing, and only on the revision it was made from. */
 export interface ChangesInput {
