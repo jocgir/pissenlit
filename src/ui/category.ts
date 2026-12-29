@@ -140,13 +140,17 @@ export function manageCategories(host: HTMLElement, first: ListView): void {
     list = await load(MINE);
     draw(focus);
   };
-  /** Once what was sent is saved, or it would show what was there before. */
+  /** Once what was sent is saved, before this or while the list was read, or it would show what was there before. */
   const again = async (focus = ''): Promise<void> => {
-    for (let sent: Promise<void> | null = null; sent !== saving; ) {
+    let read: ListView, sent: Promise<void>;
+    do {
       sent = saving;
       await sent;
-    }
-    await reload(focus);
+      forgetList();
+      read = await load(MINE);
+    } while (sent !== saving);
+    list = read;
+    draw(focus);
   };
   const button = (what: string, c: CategoryView, label: string, says: string, off = false): string =>
     `<button type="button" class="${label.length > 1 ? 'chip' : 'x'}" data-do="${what}" data-id="${esc(c.id)}" aria-label="${esc(says)}" ${off ? 'disabled' : ''}>${esc(label)}</button>`;

@@ -71,6 +71,20 @@ test('on a slow connection, an order asked for stays while another category is m
   assert.equal(screen.at(-3), c, 'one up, then the new one last');
 });
 
+test('an arrow pressed while the list is read again is not undone', { skip }, async () => {
+  const c = await make('Pressée');
+  await open('#settings', '.cats li');
+  await page(`await tap('#newCat'); q('#catName').value = 'Autre'; hold('/api/list'); q('dialog .btn').click(); await asked('/api/list');
+    q('[data-do=up][data-id="${c}"]').click(); await wait(100); free('/api/list');
+    await until(() => [...document.querySelectorAll('.cats b')].some(b => b.textContent === 'Autre'))`);
+  const screen = await page("return [...document.querySelectorAll('[data-do=edit]')].map(b => b.dataset.id)");
+  assert.deepEqual(
+    screen,
+    (await api('GET', '/list')).categories.map(x => x.id),
+  );
+  assert.equal(screen.at(-3), c);
+});
+
 test('a refusal is said in the dialog, which stays', { skip }, async () => {
   await open('#settings', '.cats li');
   await page("await tap('#newCat'); q('#catName').value = '   '; q('dialog .btn').click(); await until(() => q('dialog [role=alert]'))");
