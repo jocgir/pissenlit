@@ -1251,7 +1251,8 @@ footer {
   width: 24px;
   height: 24px;
 }
-.tile .lock {
+.tile .lock,
+.cats .lock {
   width: 15px;
   height: 15px;
   margin-inline-end: 5px;

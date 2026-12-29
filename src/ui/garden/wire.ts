@@ -1,5 +1,5 @@
 // The garden's requests from the page, and the highest revision this browser saw of each garden: a number, under an id that
-// says nothing, the only thing of a garden this browser keeps.
+// says nothing. Those of someone's other locked categories are encrypted together, and written even when there is none.
 import { TOKEN_HEADER } from '../../../shared/garden.ts';
 import type { ErrorResponse } from '../../../shared/api.ts';
 import { ApiError } from '../api.ts';
@@ -43,7 +43,8 @@ export const wire: Wire = {
     new Uint8Array(await (await send(body ? 'PUT' : 'GET', path, body, token, body && 'application/octet-stream')).arrayBuffer()) as Bytes,
 };
 
-const KEY = 'pissenlit-seen:';
+const KEY = 'pissenlit-seen:',
+  OTHERS = 'pissenlit-seen-more:';
 export const seen: Seen = {
   get: id => {
     try {
@@ -56,5 +57,19 @@ export const seen: Seen = {
     try {
       localStorage.setItem(KEY + id, String(rev));
     } catch {}
+  },
+  sealed: {
+    get: id => {
+      try {
+        return localStorage.getItem(OTHERS + id);
+      } catch {
+        return null;
+      }
+    },
+    set: (id, marks) => {
+      try {
+        localStorage.setItem(OTHERS + id, marks);
+      } catch {}
+    },
   },
 };

@@ -31,6 +31,7 @@
   "garden.exists": "You already have a garden. Reload the page.",
   "garden.changed": "The garden changed on another device. Try again.",
   "garden.locked": "First open the garden with your passphrase.",
+  "garden.ringMax": "You already have {max, number} locked categories.",
   "garden.tooMany": "Your garden has reached its limit of {max, number} entries.",
   "garden.noAccount": "This person has no descaps.ca account yet at the address the group knows. Ask them to sign in once first.",
   "garden.guestTaken": "The garden is already open to someone. End that access first.",

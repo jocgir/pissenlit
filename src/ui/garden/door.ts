@@ -1,10 +1,10 @@
 // The garden's door: what opens it (Face ID or a fingerprint, the passphrase, the recovery code, an invitation), makes one, or
 // brings back one that was turned off. It stands in the place of the page it guards, or in a dialog over a form; once open,
-// that page is drawn. `#garden` (or #garden=<id> for one opened to me) is behind it too: what is done with a garden (manage.ts).
+// that page is drawn. `#garden` (or #garden=<id> for one opened to me, or for one of several locked categories) is behind it too: what is done with a garden (manage.ts).
 import type { Dream } from '../../../shared/api.ts';
-import { GARDEN_ID } from '../../../shared/dream.ts';
+import { GARDEN_ID, isLocked } from '../../../shared/dream.ts';
 import { GARDEN, type GardensView, type GardenView, type GuestView } from '../../../shared/garden.ts';
-import { $, $$, app, esc, toast, val } from '../dom.ts';
+import { $, $$, app, esc, oops, toast, val } from '../dom.ts';
 import { h, tx, type MessageKey } from '../lang.ts';
 import { fatal, footer, top } from '../layout.ts';
 import { pageTitle } from '../list.ts';
@@ -14,10 +14,10 @@ import { forgetList } from '../store.ts';
 import { longDate } from '../words.ts';
 import { newCode, readCode, Unopened, weakness } from './crypto.ts';
 import { deviceButton, wireDevice } from './device.ts';
-import { drawManage } from './manage.ts';
-import { attempt, closeGarden, garden, mine, opened, theirs, waits } from './open.ts';
+import { drawCategory, drawManage, drawTheirKeys } from './manage.ts';
+import { attempt, cameFrom, catOf, closeGarden, garden, isOpen, mine, nameOf, ofCat, opened, ring, theirs, waits, whoOf } from './open.ts';
 import { inGarden } from './source.ts';
-import { acceptInvite, changeKeys, createGarden, openMine, openTheirs, readGardens, type Garden } from './vault.ts';
+import { acceptInvite, changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
 // ---- Pieces of page, shared with manage.ts ----
@@ -84,7 +84,6 @@ const through = async (g: Garden, who: string, then: Then): Promise<void> => {
   await opened(g, who);
   await then();
 };
-const guestOf = (v: GardenView): string => (v.guest?.state === 'open' ? v.guest.name : '');
 const draftNote = (id: string): string => (waits(id) ? `<p class="notice mt">${h('garden.draftClosed')}</p>` : '');
 function onSubmit(id: string, fn: () => Promise<void>, unopened: MessageKey): void {
   const f = $<HTMLFormElement>('#' + id);
@@ -116,7 +115,14 @@ export async function viewDoor(which: string): Promise<void> {
   if (which ? theirs(which) : mine()) return void redraw();
   document.title = tx('layout.appName');
   const still = async (): Promise<void> => {
-    if (here === location.hash) await redraw();
+    if (here !== location.hash) return;
+    const was = mine() && cameFrom(here);
+    if (was) return location.replace(was);
+    const all = here === '#c=' + GARDEN_ID ? ring()?.all : undefined;
+    // The one tile stood for all of them: they are on the list, or it is the only one.
+    if (all && all.length !== 1) go('');
+    else if (all && catOf(all[0]) !== GARDEN_ID) go('c=' + encodeURIComponent(catOf(all[0])));
+    else await redraw();
   };
   if (!which) {
     if (v.mine) drawClosed(v.mine, v, still);
@@ -150,42 +156,89 @@ export async function askDoor(): Promise<boolean> {
   wireOpen(v, leave);
   return done;
 }
-/** Before a dream changes category: opens the garden if it is needed, and says what goes with a move. False: not now. */
-export async function mayMove(d: Dream | undefined, to: string): Promise<boolean> {
-  if (to === GARDEN_ID && !(await askDoor())) return false;
-  if (!d) return true;
-  if (to === GARDEN_ID && !inGarden(d)) return confirm(tx('garden.moveInAsk'));
-  return to === GARDEN_ID || !inGarden(d) || confirm(tx('garden.moveOutAsk'));
+/** Opens the door, then asks which locked category when there are several: its id, or null for « not now ». */
+export async function askInto(): Promise<string | null> {
+  const here = location.hash;
+  if (!(await askDoor()) || here !== location.hash) return null;
+  const all = ring()!.all;
+  if (all.length < 2) return all.length ? catOf(all[0]) : null;
+  const d = document.createElement('dialog'),
+    leave = (): void => d.close();
+  d.setAttribute('data-garden', '');
+  d.innerHTML = `<form><h2>${h('garden.pick')}</h2><select id="gPick" class="mt" aria-label="${h('garden.pick')}">${all.map(g => `<option value="${esc(catOf(g))}">${esc(nameOf(g))}</option>`).join('')}</select><div class="row mt"><button class="btn">${h('garden.next')}</button><button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div></form>`;
+  document.body.append(d);
+  addEventListener('hashchange', leave);
+  let picked: string | null = null;
+  $('[data-no]', d).onclick = leave;
+  $<HTMLFormElement>('form', d).onsubmit = e => {
+    e.preventDefault();
+    picked = val('#gPick');
+    d.close();
+  };
+  d.showModal();
+  return new Promise(r => {
+    d.onclose = () => {
+      removeEventListener('hashchange', leave);
+      d.remove();
+      r(picked && ofCat(picked) ? picked : null);
+    };
+  });
+}
+/**
+ * Before a dream changes category: opens the garden if it is needed, and says what goes with a move. Gives the category it goes
+ * to, or null: not now.
+ */
+export async function mayMove(d: Dream, to: string): Promise<string | null> {
+  const into = isLocked(to) && !mine() ? await askInto() : to;
+  if (!into) return null;
+  const secret = inGarden(d);
+  if (!isLocked(into)) return !secret || confirm(tx('garden.moveOutAsk')) ? into : null;
+  const g = ofCat(into),
+    who = g && whoOf(g);
+  if (!secret) return confirm(tx('garden.moveInAsk')) ? into : null;
+  return !who || confirm(tx('garden.moveSeen', { name: who })) ? into : null;
 }
 
 const openForm = (v: GardenView, more: string): string =>
   deviceButton(v.devices) + passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), more);
 function wireOpen(v: GardenView, then: Then): void {
-  onSubmit('gOpen', async () => through(await openMine(wire, seen, v, { passphrase: val('#gPass') }), guestOf(v), then), 'garden.wrong');
+  onSubmit('gOpen', async () => through(await openMine(wire, seen, v, { passphrase: val('#gPass') }), '', then), 'garden.wrong');
   void wireDevice(v.id, v.devices, async s => {
     // Read again: one taken out from another device since this page was drawn opens nothing.
     const { mine: is } = await readGardens(wire);
     if (is?.id !== v.id) throw new Unopened();
-    await through(await openMine(wire, seen, is, s), guestOf(is), then);
+    await through(await openMine(wire, seen, is, s), '', then);
   });
 }
 
+/** The category to make a garden with, the first to be locked, and what comes after. */
+let first: { about: About; then: (g: Garden) => Promise<void> } | null = null;
+export function startWith(about: About, then: (g: Garden) => Promise<void> = async () => {}): void {
+  go('garden');
+  first = { about, then };
+}
+addEventListener('hashchange', () => {
+  if (location.hash !== '#garden') first = null;
+});
 function drawNone(v: GardensView): void {
   app.innerHTML = frame(
-    h('garden.title'),
-    `<div class="card mt" id="gMake"><p>${h('garden.intro')}</p><p class="mt">${h('garden.introApart')}</p><p class="notice mt">${h('garden.introWarn')}</p>${passForm('gCreate', newPassFields('garden.pass'), h('garden.next'), `<a class="btn ghost" href="#settings">${h('common.cancel')}</a>`)}</div>${offList(v)}`,
+    first ? h('cat.lockOf', { name: first.about.name! }) : h('garden.title'),
+    `<div class="card mt" id="gMake"><p>${h('garden.intro')}</p><p class="mt">${h('garden.introApart')} ${h('garden.introMore')}</p><p class="notice mt">${h('garden.introWarn')}</p>${passForm('gCreate', newPassFields('garden.pass'), h('garden.next'), `<a class="btn ghost" href="#settings">${h('common.cancel')}</a>`)}</div>${offList(v)}`,
   );
   wireNewPass();
   onSubmit(
     'gCreate',
     async () => {
       const passphrase = newPass(),
-        code = newCode();
+        code = newCode(),
+        began = first;
       askCode($('#gMake'), code, 'garden.create', async () => {
-        await opened(await createGarden(wire, seen, passphrase, code));
+        await opened(await createGarden(wire, seen, passphrase, code, began?.about));
         // Its tile is there from now on.
         forgetList();
         go('c=' + GARDEN_ID);
+        const g = mine();
+        if (began && g) void began.then(g).catch(oops);
       });
     },
     'garden.wrong',
@@ -218,7 +271,8 @@ function wireOff(present: string | null): void {
 }
 /** Turns my garden off, open or not. */
 export function turnOff(b: HTMLButtonElement, id: string): void {
-  if (!confirm(tx('garden.offAsk', { days: GARDEN.binDays }))) return;
+  const n = ring()?.all.length ?? 0;
+  if (!confirm((n > 1 ? tx('garden.offAll', { n }) + ' ' : '') + tx('garden.offAsk', { days: GARDEN.binDays }))) return;
   void attempt(b, async () => {
     await wire.call('DELETE', `/garden/${id}`);
     closeGarden();
@@ -246,7 +300,7 @@ function drawClosed(v: GardenView, all: GardensView, then: Then): void {
           code = val('#gCode');
         await changeKeys(wire, v.id, { code }, { passphrase });
         const { mine: is } = await readGardens(wire);
-        if (is) await through(await openMine(wire, seen, is, { passphrase }), guestOf(is), then);
+        if (is) await through(await openMine(wire, seen, is, { passphrase }), '', then);
         toast(tx('garden.passChanged'));
       },
       'garden.wrongCode',
@@ -281,14 +335,22 @@ function drawInvite(v: GuestView): void {
   );
 }
 
-/** #garden, or #garden=<id>: what is done with a garden, behind its door. */
+/** #garden, or #garden=<id>: what is done with a garden, or with one locked category of mine, behind its door. */
 export async function viewGarden(which: string): Promise<void> {
-  const g = which ? theirs(which) : mine(),
+  const one = isLocked(which),
+    g = one ? ofCat(which) : which ? theirs(which) : mine(),
     s = await needSession();
   if (!s || new URLSearchParams(location.hash.slice(1)).get('garden') !== which) return;
   // Closed, or closed meanwhile.
-  if (!g || garden()?.g !== g) return viewDoor(which);
-  g.dropKey();
+  if (!g || !isOpen(g)) {
+    if (!one) return viewDoor(which);
+    // Of another visit, or turned off: the garden's own page.
+    if (mine()) return location.replace('#garden');
+    return viewDoor('');
+  }
+  garden()!.g.dropKey();
   pageTitle(tx('garden.title'));
-  drawManage(g, garden()!.who);
+  if (!g.owner) drawTheirKeys(g, whoOf(g));
+  else if (one && ring()!.others.length) drawCategory(g);
+  else drawManage(g);
 }

@@ -27,8 +27,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
   descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
   privés, et rend visibles ceux qu'on choisit. « Voir comme… » montre ce qu'une personne voit vraiment.
-- **Un jardin** (facultatif, créé dans les réglages) : une catégorie dont les rêves sont chiffrés sur l'appareil, derrière
-  une porte; une fois ouverte, c'est une catégorie comme les autres. Voir plus bas.
+- **Des catégories verrouillées** (facultatif) : toute catégorie peut se verrouiller. Ses rêves et son nom sont chiffrés sur
+  l'appareil, derrière une seule porte pour toutes, le jardin; une fois ouvertes, ce sont des catégories comme les autres.
+  Voir plus bas.
 - Un rêve supprimé peut être repris pendant 30 jours; tout ce qui est écrit se télécharge en texte.
 - Douze langues, clair et sombre, installable.
 
@@ -48,15 +49,27 @@ Les textes ne sont pas chiffrés dans la base de données : la personne qui l'ad
 
 ## Le jardin
 
-Absent tant qu'on ne l'a pas créé dans les réglages. Ensuite, c'est une porte, pas une app à part :
+Absent tant qu'on ne l'a pas créé dans les réglages, ou qu'on n'a pas verrouillé une catégorie. Ensuite, c'est une porte,
+pas une app à part :
 
-- **Fermé**, c'est une tuile parmi les catégories de son propriétaire : un cadenas et un dessin, sans son nom, ni photo, ni
-  nombre. La toucher demande Face ID, sinon la phrase secrète, puis mène à la catégorie. Un réglage cache la tuile; le
+- **Fermé**, c'est une seule tuile parmi les catégories de son propriétaire, « Verrouillée », quel que soit le nombre de
+  celles qui le sont : un cadenas et un dessin, sans nom, ni photo, ni nombre. La toucher demande Face ID, sinon la phrase secrète, puis mène à la catégorie. Un réglage cache la tuile; le
   jardin s'ouvre alors par les réglages.
 - **Ouvert**, il a les mêmes pages, le même formulaire et les mêmes gestes que toute catégorie; seul change l'endroit où ses
   rêves sont lus et écrits ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Sa place parmi les catégories est gardée en
   clair, son nom est chiffré. Un cadenas ouvert, en haut de chaque page, le referme : ses titres et ses photos quittent
   aussitôt toutes les pages, et un formulaire en cours attend, chiffré, dans la mémoire de la page.
+- **Plusieurs catégories verrouillées** (la première et dix autres) s'ouvrent ensemble : une phrase secrète, un code de
+  récupération, un Face ID. Chacune a ses propres clés et sa propre personne invitée, ou aucune. Une personne invitée
+  n'apprend que l'existence de la sienne, dans l'app comme dans les réponses du serveur; et la session du propriétaire ne dit
+  pas qu'il y en a d'autres avant que le jardin soit ouvert ([src/ui/garden/ring.ts](src/ui/garden/ring.ts)). D'où vient une
+  catégorie ou un rêve est chiffré pour son propriétaire seul. Fermée, la page retire les autres de son adresse et n'en
+  garde rien de lisible; mais l'historique du navigateur garde les adresses visitées pendant l'ouverture (au hasard,
+  nouvelles à chaque visite, sans nom) : elles peuvent laisser deviner qu'il y en a plusieurs.
+- **Verrouiller une catégorie** y fait entrer ses rêves un à un, comme ci-dessous, puis la catégorie lisible disparaît;
+  déverrouiller fait l'inverse, et ses rêves redeviennent privés. Arrêté en chemin, chaque rêve est entier d'un côté ou de
+  l'autre, et la page de la catégorie offre de continuer ([src/ui/garden/convert.ts](src/ui/garden/convert.ts)). Ce qui est
+  dans la corbeille ne bouge pas : ce qui était lisible le reste, ce qui était chiffré aussi.
 - **Un rêve qu'on y déplace** est chiffré, enregistré, relu et comparé; alors seulement, la version lisible est effacée pour
   de bon. Une sauvegarde de la base faite avant peut encore la contenir. Un rêve qui en sort redevient lisible, et privé,
   après une question claire.
@@ -67,7 +80,8 @@ WebCrypto, avant d'être envoyé.
 
 - **Les clés.** Une clé de données au hasard chiffre les entrées, les photos et leur index (AES-256-GCM). Une clé maîtresse
   au hasard chiffre la clé de données; la phrase secrète (PBKDF2-SHA-256, un million d'itérations) et le code de
-  récupération (140 bits au hasard) chiffrent chacun la clé maîtresse. Le format, numéroté, est décrit dans
+  récupération (140 bits au hasard) chiffrent chacun la clé maîtresse. Celle de la
+  première catégorie verrouillée chiffre celles des autres. Le format, numéroté, est décrit dans
   [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
 - **Face ID, Touch ID ou l'empreinte** (facultatif, activé sur chaque appareil avec la phrase secrète) : une clé d'accès
   donne un secret (l'extension PRF de WebAuthn) qui déchiffre une enveloppe de plus autour de la même clé. Ni clé ni secret
@@ -83,11 +97,11 @@ WebCrypto, avant d'être envoyé.
     appareil perdu se retire depuis n'importe quel autre. Celles de la personne invitée partent avec son accès, ou quand
     on l'invite de nouveau.
 - **Ce que le serveur a** : des octets opaques, des identifiants, des tailles (celles des entrées, au kilo-octet près), des
-  heures, le nombre de photos d'une entrée, et qui est la personne invitée. Il refuse ce qui n'a pas l'air chiffré
+  heures, le nombre de photos d'une entrée, combien de catégories verrouillées a une personne, et qui y est invité. Il refuse ce qui n'a pas l'air chiffré
   ([server/garden.ts](server/garden.ts)). Une entrée modifiée, échangée, ramenée à une version plus ancienne ou cachée se
   remarque; un jardin entier ramené en arrière aussi, sur un appareil qui en a vu une version plus récente :
   rien n'est écrit par-dessus avant que son propriétaire l'accepte.
-- **Une autre personne** des groupes du propriétaire peut le lire, avec sa propre phrase secrète. Le propriétaire lui donne
+- **Une autre personne** des groupes du propriétaire peut lire chacune, avec sa propre phrase secrète. Le propriétaire lui donne
   un code autrement que par Pissenlit : il ouvre la clé de données une fois, et le serveur ne le voit jamais. Elle le
   trouve à côté des listes partagées avec elle. Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer
   l'accès le coupe tout de suite, puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a

@@ -38,8 +38,9 @@ export function bindInbox(list: ListView): void {
     bindNew(menu, list);
     f.querySelector<HTMLButtonElement>('[data-plant]')!.onclick = e =>
       busy(e.currentTarget as HTMLButtonElement, async () => {
-        if (menu.value !== was && !(await mayMove(d, menu.value))) return;
-        const x = await update(d.id, { inbox: false, ...(menu.value === was ? {} : { category: menu.value }) });
+        const to = menu.value === was ? was : await mayMove(d, menu.value);
+        if (!to) return;
+        const x = await update(d.id, { inbox: false, ...(to === was ? {} : { category: to }) });
         go(href(MINE, 'd', x.id).slice(1));
         toast(tx('dream.planted'));
       });

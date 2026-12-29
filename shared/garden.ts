@@ -5,14 +5,15 @@ export const GARDEN = {
    * What an entry may hold (src/ui/garden/content.ts). A page that writes entries says which one it knows: one from before
    * would drop what it does not know, so the server refuses its changes. To raise with any new field.
    */
-  format: 2,
+  format: 3,
   /** Of an entry: LIMITS.photos of the dream, and as many of the day it came true. */
   photos: 24,
   entries: 500,
   /** Entries written in one request: a few statements each, and D1 limits those of a request. */
   batch: 10,
-  /** An entry encrypted: a dream's words, its steps and a long journal. The page says when it is too much. */
-  entryBytes: 200_000,
+  /** An entry encrypted: a dream's words, its steps and a long journal. The page says when it is too much. Raised with
+   * `kept` (format 3), so that the longest from before can still be written again. */
+  entryBytes: 204_000,
   /** Room for all the entries, and for some three thousand deleted within binDays. */
   indexBytes: 256_000,
   /** A photo of LIMITS.photoBytes, and what encryption adds. */
@@ -23,6 +24,8 @@ export const GARDEN = {
   allBytes: 60_000_000,
   binDays: 30,
   inviteDays: 7,
+  /** Locked categories of a person, beside the first one. */
+  ring: 10,
   /** Passkeys that open a garden, for its owner and as many for its guest. */
   devices: 10,
   /** PBKDF2's iterations: for a new passphrase, and what the page and the server accept. */
@@ -101,6 +104,38 @@ export interface EntriesView {
   /** For the owner: the data key may have changed since the garden was opened. */
   dataKey: string | null;
   entries: SealedEntry[];
+}
+/** Another locked category of mine: its master key, encrypted by the root's. */
+export interface RingView {
+  id: string;
+  gen: number;
+  rev: number;
+  ring: string;
+  dataKey: string;
+  guest: GardenGuest | null;
+}
+/** GET /api/garden/:root/ring, once the root is open: nothing else tells that there are others. */
+export interface RingsView {
+  /** What the owner alone keeps of them, encrypted by the root's master key; null before anything is kept. */
+  own: string | null;
+  gen: number;
+  guest: GardenGuest | null;
+  others: RingView[];
+  /** Those turned off, which can still be brought back. */
+  off: (RingView & { deleted: string; index: string })[];
+}
+/** POST /api/garden/:root/ring; `token`: the new one's, as the header has the root's. */
+export interface RingInput {
+  id: string;
+  ring: string;
+  dataKey: string;
+  index: string;
+  token: string;
+}
+/** PUT /api/garden/:root/own; `was`: as it was read, so that another device's is not written over. */
+export interface OwnInput {
+  was: string | null;
+  own: string;
 }
 /** POST /api/garden */
 export interface GardenInput {

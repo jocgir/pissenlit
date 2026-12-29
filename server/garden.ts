@@ -10,11 +10,13 @@
 //   showing a token derived from the data key: their session alone cannot shut them out;
 // - each turns on their own passkeys, showing the same tokens; a passkey's envelope is one more way to the same key, and it
 //   goes away with that person's access;
+// - one of the owner's gardens, the root, opens the others: they are told of, made and turned off only for someone who shows
+//   the root's token. A guest of one of them is told nothing of the rest;
 // - for anyone else a garden does not exist: 404, whether it does or not.
 //
 // Changes that go together are one D1 batch (a transaction) whose every statement asks for the revision they were made
 // from: another device's change in between makes the whole batch do nothing, and the page is told (409).
-import type { DeviceSlot, EntriesView, GardenGuest, GardensView, GuestView, PassSlot } from '../shared/garden.ts';
+import type { DeviceSlot, EntriesView, GardenGuest, GardensView, GuestView, PassSlot, RingsView } from '../shared/garden.ts';
 import { GARDEN, isDeviceId, isGardenId, TOKEN_HEADER } from '../shared/garden.ts';
 import { memberOfMine, reach } from './access.ts';
 import { displayName, needAccount, type Account } from './account.ts';
@@ -36,6 +38,9 @@ interface GardenRow {
   keys_rev: number;
   idx: Blob;
   rotation: string | null;
+  root: string | null;
+  ring: Blob | null;
+  own: Blob | null;
 }
 interface GuestRow {
   garden: string;
@@ -119,13 +124,24 @@ async function hashOf(t: unknown): Promise<string> {
   const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
   return Array.from(h, x => x.toString(16).padStart(2, '0')).join('');
 }
-const myGarden = async (env: Env, me: Account, id: string): Promise<GardenRow | null> =>
-  env.DB.prepare('SELECT * FROM dream_gardens WHERE id=? AND owner=? AND deleted IS NULL').bind(id, me.id).first<GardenRow>();
+/**
+ * The gardens in use, each with its real owner: one opened by another (`root`) is its root's owner's, and goes away with it.
+ * What reads a garden for someone starts here.
+ */
+const LIVE = `(SELECT g.*, COALESCE(r.owner, g.owner) whose FROM dream_gardens g LEFT JOIN dream_gardens r ON r.id=g.root
+  WHERE g.deleted IS NULL AND (g.root IS NULL OR (r.id IS NOT NULL AND r.deleted IS NULL)))`;
+type Live = GardenRow & { whose: string };
+const live = async (env: Env, id: string): Promise<Live | null> =>
+  env.DB.prepare(`SELECT * FROM ${LIVE} WHERE id=?`).bind(id).first<Live>();
+/** Without the garden's token: closed; and one opened by another is not even said to be there. */
+const locked = (g: Live): never => (g.root ? none() : fail(403, 'garden.locked'));
+const shows = async (req: Request, g: Live): Promise<boolean> => (await tokenHash(req).catch(() => '')) === g.token;
 /** My garden, opened: needed for anything that changes it. */
-async function opened(env: Env, req: Request, id: string): Promise<{ me: Account; g: GardenRow }> {
+async function opened(env: Env, req: Request, id: string): Promise<{ me: Account; g: Live }> {
   const me = await needAccount(env, req),
-    g = (await myGarden(env, me, id)) || fail(404, 'garden.notFound');
-  if ((await tokenHash(req)) !== g.token) fail(403, 'garden.locked');
+    g = await live(env, id);
+  if (g?.whose !== me.id) return none();
+  if (!(await shows(req, g))) locked(g);
   return { me, g };
 }
 
@@ -138,14 +154,15 @@ async function sees(env: Env, owner: string, guest: Pick<GuestRow, 'account' | '
   return !!at && (await reach(env, owner)).groups.includes(at.group_id);
 }
 /** A garden I may read, mine or opened to me; 404 otherwise. */
-async function readable(env: Env, req: Request, id: string): Promise<{ g: GardenRow; mine: boolean }> {
+async function readable(env: Env, req: Request, id: string): Promise<{ g: Live; mine: boolean }> {
   const me = await needAccount(env, req);
-  const g = (await env.DB.prepare('SELECT * FROM dream_gardens WHERE id=? AND deleted IS NULL').bind(id).first<GardenRow>()) || none();
-  if (g.owner === me.id) return { g, mine: true };
+  const g = (await live(env, id)) || none();
+  // One opened by another: only once it is, or the session alone would tell of it.
+  if (g.whose === me.id) return g.root && !(await shows(req, g)) ? none() : { g, mine: true };
   const guest = await env.DB.prepare('SELECT * FROM dream_garden_guests WHERE garden=? AND account=? AND wrap IS NOT NULL')
     .bind(id, me.id)
     .first<GuestRow>();
-  return guest && (await sees(env, g.owner, guest)) ? { g, mine: false } : none();
+  return guest && (await sees(env, g.whose, guest)) ? { g, mine: false } : none();
 }
 const none = (): never => fail(404, 'garden.notFound');
 
@@ -155,7 +172,9 @@ const none = (): never => fail(404, 'garden.notFound');
  */
 async function sweep(env: Env): Promise<void> {
   const old = ago(GARDEN.binDays),
-    gone = 'SELECT id FROM dream_gardens WHERE deleted<?';
+    // Those opened by one that goes away go with it, or after it when code from before erased it alone.
+    gone = `SELECT g.id FROM dream_gardens g LEFT JOIN dream_gardens r ON r.id=g.root
+      WHERE g.deleted<?1 OR r.deleted<?1 OR (g.root IS NOT NULL AND r.id IS NULL)`;
   await env.DB.batch([
     env.DB.prepare('DELETE FROM dream_garden_photos WHERE kept=0 AND created<?').bind(ago(1)),
     env.DB.prepare(`DELETE FROM dream_garden_photos WHERE (garden, gen, entry) IN
@@ -164,11 +183,12 @@ async function sweep(env: Env): Promise<void> {
     ...['photos', 'entries', 'guests', 'keys'].map(t =>
       env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden IN (${gone})`).bind(old),
     ),
+    env.DB.prepare(`DELETE FROM dream_gardens WHERE root IS NOT NULL AND id IN (${gone})`).bind(old),
     env.DB.prepare('DELETE FROM dream_gardens WHERE deleted<?').bind(old),
   ]);
 }
 
-/** GET /api/garden: mine, those turned off lately, and those opened to me. */
+/** GET /api/garden: mine (the root: that there are others is said once it is open), those turned off lately, and those opened to me. */
 export async function gardensView(env: Env, req: Request): Promise<Response> {
   const me = await needAccount(env, req);
   await sweep(env);
@@ -176,8 +196,8 @@ export async function gardensView(env: Env, req: Request): Promise<Response> {
   const off = await env.DB.prepare('SELECT id, deleted FROM dream_gardens WHERE owner=? AND deleted IS NOT NULL ORDER BY deleted DESC')
     .bind(me.id)
     .all<{ id: string; deleted: string }>();
-  const guests = await env.DB.prepare(`SELECT u.*, g.owner, g.gen current FROM dream_garden_guests u JOIN dream_gardens g ON g.id=u.garden
-    WHERE u.account=? AND u.ended IS NULL AND g.deleted IS NULL`)
+  const guests = await env.DB.prepare(`SELECT u.*, g.whose owner, g.gen current FROM dream_garden_guests u JOIN ${LIVE} g ON g.id=u.garden
+    WHERE u.account=? AND u.ended IS NULL ORDER BY u.created, u.garden`)
     .bind(me.id)
     .all<GuestRow & { owner: string; current: number }>();
   const others: GuestView[] = [];
@@ -203,7 +223,7 @@ export async function gardensView(env: Env, req: Request): Promise<Response> {
       pass: slot(g.pass, g.salt, g.iterations),
       recovery: out(g.recovery),
       dataKey: out(g.data_key),
-      guest: await guestOf(env, g),
+      guest: await guestOf(env, { id: g.id, whose: me.id }),
       devices: await devicesOf(env, g.id, false),
     },
     off: off.results,
@@ -218,13 +238,13 @@ async function devicesOf(env: Env, garden: string, guest: boolean): Promise<Devi
   return r.results.map(d => ({ id: d.id, wrap: out(d.wrap), name: out(d.name), created: d.created }));
 }
 /** Whom my garden is open to, as I see it. */
-async function guestOf(env: Env, g: GardenRow): Promise<GardenGuest | null> {
+async function guestOf(env: Env, g: Pick<Live, 'id' | 'whose'>): Promise<GardenGuest | null> {
   const u = await env.DB.prepare('SELECT * FROM dream_garden_guests WHERE garden=?').bind(g.id).first<GuestRow>();
   if (!u) return null;
   const m = await env.PL?.prepare('SELECT name FROM members WHERE id=?').bind(u.member).first<{ name: string }>();
   return {
     member: u.member,
-    name: u.ended || (await sees(env, g.owner, u)) ? (m?.name ?? '') : '',
+    name: u.ended || (await sees(env, g.whose, u)) ? (m?.name ?? '') : '',
     state: u.ended ? 'ended' : u.wrap ? 'open' : (u.expires ?? '') > now() ? 'invited' : 'expired',
   };
 }
@@ -255,13 +275,124 @@ export async function create(env: Env, req: Request, b: Body): Promise<Response>
   if (!r.meta.changes) fail(409, 'garden.exists');
   return json({ ok: true });
 }
-/** DELETE /api/garden/:id: turned off, and kept 30 days as it is. */
+/** GET /api/garden/:root/ring: my other locked categories, once the root is open. */
+export async function ringView(env: Env, req: Request, id: string): Promise<Response> {
+  const { me, g } = await opened(env, req, id);
+  if (g.root) return none();
+  const rows = await env.DB.prepare('SELECT * FROM dream_gardens WHERE root=? ORDER BY created, id')
+    .bind(id)
+    .all<GardenRow & { deleted: string | null }>();
+  const others = await Promise.all(
+    rows.results.map(async r => ({
+      id: r.id,
+      gen: r.gen,
+      rev: r.rev,
+      ring: out(r.ring!),
+      dataKey: out(r.data_key),
+      guest: await guestOf(env, { id: r.id, whose: me.id }),
+      deleted: r.deleted,
+      index: out(r.idx),
+    })),
+  );
+  return json({
+    own: g.own && out(g.own),
+    gen: g.gen,
+    guest: await guestOf(env, g),
+    others: others.flatMap(({ deleted, index, ...r }) => (deleted ? [] : [r])),
+    off: others.flatMap(({ deleted, ...r }) => (deleted ? [{ ...r, deleted }] : [])),
+  } satisfies RingsView);
+}
+/** POST /api/garden/:root/ring: one more, opened by the root. Asked for again without an answer, it is there once. */
+export async function addRing(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    x = only(b, ['id', 'ring', 'dataKey', 'index', 'token']),
+    at = now(),
+    nothing = new Uint8Array(0);
+  if (g.root) return none();
+  const r = await env.DB.prepare(`INSERT OR IGNORE INTO dream_gardens
+      (id, owner, pass, salt, iterations, recovery, data_key, token, idx, created, updated, root, ring)
+    SELECT ?1,?1,?2,?2,0,?2,?3,?4,?5,?6,?6,?7,?8 WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=?7 AND deleted IS NULL)
+      AND (SELECT COUNT(*) FROM dream_gardens WHERE root=?7 AND deleted IS NULL) < ${GARDEN.ring}`)
+    .bind(
+      gardenId(x.id),
+      nothing,
+      sealedKey(x.dataKey),
+      await hashOf(x.token),
+      sealedText(x.index, GARDEN.indexBytes),
+      at,
+      g.id,
+      sealedKey(x.ring),
+    )
+    .run();
+  if (!r.meta.changes) {
+    const n = await env.DB.prepare('SELECT COUNT(*) n FROM dream_gardens WHERE root=? AND deleted IS NULL')
+      .bind(g.id)
+      .first<{ n: number }>();
+    if (n!.n >= GARDEN.ring) fail(400, 'garden.ringMax', { max: GARDEN.ring });
+    fail(409, 'garden.changed');
+  }
+  return json({ ok: true });
+}
+/** PUT /api/garden/:root/own */
+export async function saveOwn(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    x = only(b, ['was', 'own']);
+  if (g.root) return none();
+  const r = await env.DB.prepare('UPDATE dream_gardens SET own=? WHERE id=? AND own IS ? AND deleted IS NULL')
+    .bind(sealedText(x.own, HEAD + 8 * 1024), id, x.was === null ? null : bytes(x.was))
+    .run();
+  if (!r.meta.changes) fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+/** The root of a garden opened by another, for its owner once the root is open; `of`: that one, in use or turned off. */
+async function ringOf(env: Env, req: Request, root: string, of: string): Promise<void> {
+  const { g } = await opened(env, req, root);
+  const is = await env.DB.prepare('SELECT 1 FROM dream_gardens WHERE id=? AND root=?').bind(of, g.id).first();
+  if (!is) none();
+}
+/** DELETE /api/garden/:root/ring/:id?rev=…: that one alone is turned off, as it was read, and kept 30 days as it is. */
+export async function dropRing(env: Env, req: Request, root: string, id: string): Promise<Response> {
+  await ringOf(env, req, root, id);
+  const rev = count(Number(new URL(req.url).searchParams.get('rev'))),
+    r = await env.DB.prepare('UPDATE dream_gardens SET deleted=? WHERE id=? AND deleted IS NULL AND rev=?').bind(now(), id, rev).run();
+  // Turned off already is fine; changed since, what was added would go with it.
+  if (!r.meta.changes && (await env.DB.prepare('SELECT 1 FROM dream_gardens WHERE id=? AND deleted IS NULL').bind(id).first()))
+    fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+/** POST /api/garden/:root/ring/:id/restore */
+export async function takeRing(env: Env, req: Request, root: string, id: string): Promise<Response> {
+  await ringOf(env, req, root, id);
+  const r = await env.DB.prepare(`UPDATE dream_gardens SET deleted=NULL WHERE id=?1 AND (deleted IS NULL OR
+      (deleted>=?3 AND (SELECT COUNT(*) FROM dream_gardens WHERE root=?2 AND deleted IS NULL) < ${GARDEN.ring}))`)
+    .bind(id, root, ago(GARDEN.binDays))
+    .run();
+  if (!r.meta.changes) fail(400, 'garden.ringMax', { max: GARDEN.ring });
+  return json({ ok: true });
+}
+/**
+ * DELETE /api/garden/:id: the root is turned off, with those it opens, and kept 30 days as it is. `?empty`: only when nothing
+ * is left in it nor beside it.
+ */
 export async function turnOff(env: Env, req: Request, id: string): Promise<Response> {
   const me = await needAccount(env, req);
-  const r = await env.DB.prepare('UPDATE dream_gardens SET deleted=? WHERE id=? AND owner=? AND deleted IS NULL')
+  const empty = new URL(req.url).searchParams.has('empty');
+  // Its answer would tell of the others.
+  if (empty) await opened(env, req, id);
+  const r = await env.DB.prepare(
+    `UPDATE dream_gardens SET deleted=?1 WHERE id=?2 AND owner=?3 AND deleted IS NULL ${
+      empty
+        ? `AND NOT EXISTS (SELECT 1 FROM dream_gardens o WHERE o.root=?2 AND o.deleted IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM dream_garden_entries e WHERE e.garden=?2 AND e.gen=dream_gardens.gen AND e.deleted IS NULL)`
+        : ''
+    }`,
+  )
     .bind(now(), id, me.id)
     .run();
-  if (!r.meta.changes) none();
+  if (!r.meta.changes) {
+    if (empty && (await live(env, id))?.whose === me.id) fail(409, 'garden.changed');
+    none();
+  }
   return json({ ok: true });
 }
 export async function turnOn(env: Env, req: Request, id: string): Promise<Response> {
@@ -303,7 +434,7 @@ async function openedByEither(env: Env, req: Request, id: string): Promise<{ gue
   const { g, mine } = await readable(env, req, id),
     token = await tokenHash(req);
   if (mine) {
-    if (token !== g.token) fail(403, 'garden.locked');
+    if (token !== g.token) locked(g);
     return { guest: false, who: 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND token=? AND deleted IS NULL)', ask: [id, token] };
   }
   const who = 'EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=? AND token=? AND wrap IS NOT NULL AND ended IS NULL)';
@@ -512,9 +643,8 @@ export async function putPhoto(env: Env, req: Request, id: string, photo: string
   if (gen !== g.gen) fail(409, 'garden.changed');
   // Those of a garden turned off count too: making one after another gives no more room.
   const sum = env.DB.prepare(`SELECT COALESCE(SUM(bytes), 0) every, (SELECT COALESCE(SUM(p.bytes), 0)
-      FROM dream_gardens g JOIN dream_garden_photos p ON p.garden=g.id AND p.gen=g.gen WHERE g.owner=?) mine FROM dream_garden_photos`).bind(
-    g.owner,
-  );
+      FROM dream_gardens g LEFT JOIN dream_gardens r ON r.id=g.root JOIN dream_garden_photos p ON p.garden=g.id AND p.gen=g.gen
+      WHERE COALESCE(r.owner, g.owner)=?) mine FROM dream_garden_photos`).bind(g.whose);
   const full = async (): Promise<boolean> => {
     const s = (await sum.first<{ every: number; mine: number }>())!;
     return s.mine + data.length > GARDEN.totalBytes || s.every + data.length > GARDEN.allBytes;
@@ -574,8 +704,8 @@ export async function accept(env: Env, req: Request, id: string, b: Body): Promi
     x = only(b, ['gen', 'pass']),
     p = passSlot(x.pass),
     gen = count(x.gen);
-  const u = await env.DB.prepare(`SELECT u.*, g.owner FROM dream_garden_guests u JOIN dream_gardens g ON g.id=u.garden
-    WHERE u.garden=? AND u.account=? AND g.deleted IS NULL`)
+  const u = await env.DB.prepare(`SELECT u.*, g.whose owner FROM dream_garden_guests u JOIN ${LIVE} g ON g.id=u.garden
+    WHERE u.garden=? AND u.account=?`)
     .bind(id, me.id)
     .first<GuestRow & { owner: string }>();
   if (!u || !(await sees(env, u.owner, u))) return none();

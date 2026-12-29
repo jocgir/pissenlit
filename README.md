@@ -25,8 +25,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
   secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
   « See as… » shows what someone really sees.
-- **A garden** (optional, made in the settings): a category whose dreams are encrypted on the device, behind a door; once
-  open, it is a category like the others. See below.
+- **Locked categories** (optional): any category can be locked. Its dreams and its name are encrypted on the device, behind
+  one door for all of them, the garden; once open, they are categories like the others. See below.
 - A deleted dream can be brought back for 30 days; everything written can be downloaded as text.
 - Twelve languages, light and dark, installable.
 
@@ -46,15 +46,27 @@ The texts are not encrypted in the database: whoever administers it can read the
 
 ## The garden
 
-Off until someone turns it on in the settings. Then it is a door, not an app apart:
+Off until someone turns it on in the settings, or locks a category. Then it is a door, not an app apart:
 
-- **Closed**, it is a tile among its owner's categories: a padlock and a drawing, without its name, a photo or a count. A
+- **Closed**, it is one tile among its owner's categories, « Locked », whatever the number of locked ones: a padlock and a
+  drawing, without a name, a photo or a count. A
   touch asks for Face ID, or for the passphrase, and leads to the category. A setting hides the tile; the garden then opens
   from the settings.
 - **Open**, it uses the same pages, the same form and the same gestures as any category; only where its dreams are read and
   written differs ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Its place among the categories is kept in clear, its
   name is encrypted. An open padlock at the top of every page closes it, and closing takes its titles and photos off every
   page at once; a form being written waits, encrypted, in the page's memory.
+- **Several locked categories** (the first and ten more) open together: one passphrase, one recovery code, one Face ID. Each
+  has its own keys and its own guest, or none. A guest is told of theirs only, by the app and by the server's answers; and
+  the owner's own session does not say that there are others until the garden is open
+  ([src/ui/garden/ring.ts](src/ui/garden/ring.ts)). Where a category or a dream came from is encrypted for its owner alone.
+  Closed, the page takes the others out of its address and keeps nothing readable about them; but the browser's own history
+  keeps the addresses visited while it was open (random, new at each visit, without a name): they can tell that there are
+  several.
+- **Locking a category** moves its dreams in one by one, as below, then the category in clear goes away; unlocking does the
+  opposite, and its dreams come back private. Stopped halfway, each dream is whole on one side, and the category's page
+  offers to go on ([src/ui/garden/convert.ts](src/ui/garden/convert.ts)). What is in the bin does not move: readable dreams
+  stay readable there, encrypted ones stay encrypted.
 - **A dream moved into it** is encrypted, saved, read again and compared; only then is the readable one erased, for good. A
   backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
 
@@ -64,7 +76,7 @@ is sent.
 
 - **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key
   encrypts the data key; the passphrase (PBKDF2-SHA-256, a million iterations) and the recovery code (140 random bits) each
-  encrypt the master key. The format is described, and numbered, in [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
+  encrypt the master key. That of the first locked category encrypts those of the others. The format is described, and numbered, in [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
 - **Face ID, Touch ID or a fingerprint** (optional, turned on for each device with the passphrase): a passkey gives a secret
   (WebAuthn's PRF) that decrypts one more envelope around the same key. No key and no secret stays in the browser, and the
   server gets neither. The passphrase and the recovery code always work, and only they open an encrypted copy.
@@ -75,10 +87,10 @@ is sent.
   - A new passphrase or code does not turn them off, and neither does a change of data key: the garden's page lists them,
     and a lost device is taken out from any other. The guest's go away with their access, or when they are invited again.
 - **What the server has**: opaque bytes, ids, sizes (of entries, by whole kilobytes), times, how many photos an entry has,
-  and who the guest is. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
+  how many locked categories someone has, and who their guests are. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
   changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
   a later one: nothing is written over it until its owner accepts it.
-- **One other person** of the owner's groups may read it, with a passphrase of their own. The owner gives them a code by
+- **One other person** of the owner's groups may read each one, with a passphrase of their own. The owner gives them a code by
   another way than Pissenlit: it opens the data key once, and the server never sees it. They find it beside the lists shared
   with them. The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at
   once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.

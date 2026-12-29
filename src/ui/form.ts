@@ -5,7 +5,7 @@ import type { Dream, DreamInput } from '../../shared/api.ts';
 import {
   aboutSince,
   agoOf,
-  GARDEN_ID,
+  isLocked,
   LIMITS,
   placeIn,
   readAgo,
@@ -23,7 +23,7 @@ import { bindNew, categoryOptions, NEW } from './category.ts';
 import { discard } from './inbox.ts';
 import { dropHint, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
-import { askDoor, mayMove, viewDoor } from './garden/door.ts';
+import { askInto, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
 import { Changed, inGarden } from './garden/source.ts';
 import { locale } from 'descaps-common/i18n';
@@ -143,7 +143,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   if (mine() !== opened) return void redraw();
   const draftKey = id ?? 'new';
   // Another new dream than the one begun in the garden, which waits there.
-  if (!d && category !== GARDEN_ID && (category || readDraft(draftKey)) && draftOf(draftKey) && draftOf(draftKey)!.at !== here)
+  if (!d && !isLocked(category) && (category || readDraft(draftKey)) && draftOf(draftKey) && draftOf(draftKey)!.at !== here)
     setAside(draftKey);
   const kept = draftOf(draftKey),
     // As it was when it was begun: only what is changed here is sent.
@@ -181,7 +181,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     files = $<HTMLInputElement>('#file');
   const sync = (): void => {
     syncSince();
-    const into = menu.value === GARDEN_ID,
+    const into = isLocked(menu.value),
       apart = into || secret;
     $('#audience').hidden = apart;
     $('#apart').hidden = !apart;
@@ -220,7 +220,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     if (menu.value === NEW) return;
     sync();
     const fields = { ...read(), v: '2' };
-    if (!secret && menu.value !== GARDEN_ID && (own || !readDraft(draftKey))) {
+    if (!secret && !isLocked(menu.value) && (own || !readDraft(draftKey))) {
       own = true;
       dropSecret(draftKey);
       keepDraft(draftKey, fields);
@@ -235,24 +235,24 @@ export async function viewForm(id: string | null, category: string | null): Prom
   /** The garden, chosen while it is closed, opens first; else the menu goes back to what it said. */
   let was = menu.value;
   menu.addEventListener('change', () => {
-    if (menu.value !== GARDEN_ID || mine()) {
+    if (!isLocked(menu.value) || mine()) {
       was = menu.value;
       return;
     }
-    void askDoor()
+    void askInto()
       .catch(x => {
         oops(x);
-        return false;
+        return null;
       })
-      .then(open => {
+      .then(into => {
         if (!menu.isConnected) return;
-        if (open) setAside(draftKey);
-        else menu.value = was;
+        if (into) setAside(draftKey);
+        menu.value = into ?? was;
         for (const x of ['input', 'change']) menu.dispatchEvent(new Event(x, { bubbles: true }));
       });
   });
   bindNew(menu, o.list);
-  if (!d) takePhotos(f, '#file', { waits: true, web: () => menu.value !== GARDEN_ID });
+  if (!d) takePhotos(f, '#file', { waits: true, web: () => !isLocked(menu.value) });
   f.addEventListener('input', keep);
   files?.addEventListener('change', keep);
   $('#cancel').onclick = forget;
@@ -261,13 +261,17 @@ export async function viewForm(id: string | null, category: string | null): Prom
       busy(ev.currentTarget as HTMLButtonElement, async () => {
         await discard(d!.id, tx('dream.deleted'));
         forget();
-        go(secret ? 'c=' + GARDEN_ID : '');
+        go(secret ? 'c=' + encodeURIComponent(inCategory) : '');
       });
   f.onsubmit = ev => {
     ev.preventDefault();
     void busy($<HTMLButtonElement>('.btn', f), async () => {
       const now = input(done);
-      if (now.category === GARDEN_ID && !(await askDoor())) return;
+      if (isLocked(now.category) && !mine()) {
+        const into = await askInto();
+        if (!into) return;
+        now.category = into;
+      }
       // What is typed once it is on its way would go with the form; what is begun again elsewhere stays.
       const sent = draftOf(draftKey);
       const saved = (x: Dream, said = ''): void => {
@@ -282,10 +286,11 @@ export async function viewForm(id: string | null, category: string | null): Prom
         ) as DreamInput;
         const to = changed.category;
         if (to && !(await mayMove(d, to))) return;
+        const between = secret && isLocked(to);
         f.inert = true;
         try {
           const x = Object.keys(changed).length ? await update(d.id, changed, secret ? (e as Dream) : undefined) : d;
-          saved(x, to === GARDEN_ID ? tx('garden.movedIn') : to && secret ? tx('garden.movedOut') : '');
+          saved(x, between ? tx('garden.saved') : isLocked(to) ? tx('garden.movedIn') : to && secret ? tx('garden.movedOut') : '');
         } catch (x) {
           if (!(x instanceof Changed) || !secret) throw x;
           if (!mine()) throw closedError();

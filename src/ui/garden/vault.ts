@@ -9,11 +9,16 @@ import type {
   GardenView,
   GuestView,
   InviteInput,
+  OwnInput,
+  RingInput,
+  RingsView,
+  RingView,
   RotationStart,
   SealedEntry,
 } from '../../../shared/garden.ts';
 import { GARDEN } from '../../../shared/garden.ts';
 import type { Note } from '../../../shared/api.ts';
+import { isDrawing, type Drawing } from '../../../shared/dream.ts';
 import { asShot, clean, same, withPhotos, type Content, type PhotoItem, type Shot, type Words } from './content.ts';
 import {
   b64,
@@ -51,6 +56,8 @@ export interface Wire {
 export interface Seen {
   get(garden: string): number;
   set(garden: string, rev: number): void;
+  /** Those of its owner's other locked categories, encrypted together: neither their ids nor how many they are. */
+  sealed?: { get(garden: string): string | null; set(garden: string, marks: string): void };
 }
 
 export interface Entry {
@@ -67,8 +74,29 @@ type Line = [version: number, mark: string];
 interface Index {
   live: Record<string, Line>;
   bin: Record<string, [...Line, deleted: string]>;
-  /** The garden's own name among the categories, if it was given one. */
+  /** What is said of the category itself. */
   name?: string;
+  drawing?: Drawing;
+  /** What its owner alone reads (Apart), encrypted by the master key: always there, so that it says nothing by itself. */
+  own?: string;
+}
+interface Apart {
+  /** The category in clear whose dreams are coming in, until all of them have; the one its own are going to. */
+  from?: string;
+  leaving?: string;
+  /** For one brought back from a backup: which garden it was. */
+  origin?: string;
+}
+export type About = Pick<Index, 'name' | 'drawing'> & Apart;
+/** The index of a category that says this of itself, `was` being what it holds. */
+async function indexed(master: CryptoKey, garden: string, { name, drawing, ...apart }: About, was?: Index): Promise<Index> {
+  const { name: _, drawing: __, ...rest } = was ?? { live: {}, bin: {} };
+  return {
+    ...rest,
+    ...(name ? { name } : {}),
+    ...(drawing ? { drawing } : {}),
+    own: b64(await sealJson(master, ['about', garden], apart)),
+  };
 }
 
 /** Another device changed (or deleted: null) the entry since it was read here. */
@@ -95,10 +123,15 @@ const changed = (): Error => Object.assign(new Error(), { code: 'garden.changed'
 /** What trying again does not change. */
 const STOP = [Damaged, Older, Unopened];
 
-/** An entry as it is encrypted: its journal within it, under the master key, which a guest does not have. */
-type Packed = Omit<Content, 'notes'> & { journal?: string };
-async function pack(master: CryptoKey, garden: string, id: string, { notes, ...x }: Content): Promise<Packed> {
-  return notes.length ? { ...x, journal: b64(await sealJson(master, ['journal', garden, id], notes)) } : x;
+/**
+ * An entry as it is encrypted: its journal within it, under the master key, which a guest does not have; and where it comes
+ * from (`kept`), which would tell them of another category. That one is always there, so that it says nothing by itself.
+ */
+type Packed = Omit<Content, 'notes'> & { journal?: string; kept?: string };
+type From = Pick<Content, 'origin' | 'moved'>;
+async function pack(master: CryptoKey, garden: string, id: string, { notes, origin, moved, ...x }: Content): Promise<Packed> {
+  const kept = b64(await sealJson(master, ['kept', garden, id], { origin, moved } satisfies From));
+  return { ...x, kept, ...(notes.length ? { journal: b64(await sealJson(master, ['journal', garden, id], notes)) } : {}) };
 }
 /**
  * Opens every entry an index names. What does not open is counted, never dropped in silence. `master`: for their journals;
@@ -118,9 +151,10 @@ export async function openEntries(
     const e = there.get(id);
     try {
       if (!e || e.version !== version || (await mark(e.data)) !== m) throw new Unopened();
-      const { journal, ...x } = await unsealJson<Packed>(key, ['entry', garden, gen, id, version], e.data),
+      const { journal, kept, ...x } = await unsealJson<Packed>(key, ['entry', garden, gen, id, version], e.data),
         notes = journal && master ? await unsealJson<Note[]>(master, ['journal', garden, id], unb64(journal)) : [],
-        content = clean({ ...x, notes });
+        from = kept && master ? await unsealJson<From>(master, ['kept', garden, id], unb64(kept)) : {},
+        content = clean({ ...x, ...from, notes });
       return [{ id, version, content, ...(deleted ? { deleted } : {}) }];
     } catch {
       // A deleted one is erased by the server after 30 days (a day's margin: clocks differ).
@@ -140,13 +174,13 @@ const path = (id: string, more = ''): string => `/garden/${encodeURIComponent(id
 export const readGardens = (wire: Wire): Promise<GardensView> => wire.call<GardensView>('GET', '/garden');
 
 /** Makes a garden, once its recovery code is known to be kept. */
-export async function createGarden(wire: Wire, seen: Seen, passphrase: string, code: string): Promise<Garden> {
+export async function createGarden(wire: Wire, seen: Seen, passphrase: string, code: string, about: About = {}): Promise<Garden> {
   const id = newId(),
     master = random(32),
     data = random(32),
     use = await useMaster(master),
     key = await useDataKey(data),
-    index: Index = { live: {}, bin: {} };
+    index = await indexed(use.key, id, about);
   const dataKey = b64(await seal(use.key, ['data', id, 1], data));
   await wire.call(
     'POST',
@@ -266,6 +300,7 @@ export class Garden {
   /** The key itself, from the passphrase typed again until the passkey made just after encrypts it. */
   #raw: Bytes | null = null;
   #index: Index = { live: {}, bin: {} };
+  #apart: Apart = {};
   #dataKey = '';
   /** The photos already sent for an entry: saved again after a failure, they keep their ids. */
   #sent = new WeakMap<Bytes, { entry: string; id: string; gen: number }>();
@@ -287,6 +322,7 @@ export class Garden {
     this.#token = '';
     this.dropKey();
     this.#index = { live: {}, bin: {} };
+    this.#apart = {};
     this.entries.clear();
     this.bin.clear();
   }
@@ -303,13 +339,125 @@ export class Garden {
   get name(): string | null {
     return this.#index.name || null;
   }
-  /** Gives it another name, encrypted with the rest; null: none of its own. */
-  async rename(name: string | null): Promise<void> {
+  get drawing(): Drawing {
+    return isDrawing(this.#index.drawing) ? this.#index.drawing : 'sprout';
+  }
+  get about(): About {
+    const { name, drawing } = this.#index;
+    return { name, drawing, ...this.#apart };
+  }
+  /** Says something else of it, encrypted with the rest; null: no longer. */
+  async describe(what: { [K in keyof About]?: About[K] | null }): Promise<void> {
+    const all = Object.entries(what) as [keyof About, string | null | undefined][];
     await this.#change(async () => {
-      if (this.name === name) return null;
-      const { name: _, ...index } = this.#index;
-      return { send: {}, index: name ? { ...index, name } : index, done: () => {} };
+      const is = this.about;
+      if (all.every(([k, v]) => (is[k] ?? null) === (v || null))) return null;
+      const about = Object.fromEntries(Object.entries({ ...is, ...what }).filter(([, v]) => v)) as About,
+        { name: _, drawing: __, ...apart } = about;
+      return {
+        send: {},
+        index: await indexed(this.#mine.key, this.id, about, this.#index),
+        done: () => {
+          this.#apart = apart;
+        },
+      };
     });
+  }
+
+  // The other locked categories: only the first one, which the passphrase opens, does this (ring.ts).
+
+  rings(): Promise<RingsView> {
+    return this.#wire.call<RingsView>('GET', path(this.id, '/ring'), undefined, this.#mine.token);
+  }
+  async #ringKeys(v: RingView): Promise<{ use: Master; data: CryptoKey }> {
+    const raw = await unseal(this.#mine.key, ['ring', this.id, v.id], unb64(v.ring)),
+      use = await useMaster(raw);
+    raw.fill(0);
+    return { use, data: await useDataKey(await unseal(use.key, ['data', v.id, v.gen], unb64(v.dataKey))) };
+  }
+  async openRing(v: RingView, seen: Seen): Promise<Garden> {
+    const { use, data } = await this.#ringKeys(v),
+      g = new Garden(this.#wire, seen, v.id, v.gen, data, use);
+    await g.load();
+    // Closed meanwhile.
+    if (!this.#data) {
+      g.close();
+      throw new Unopened();
+    }
+    return g;
+  }
+  /** What one turned off was called. */
+  async peekRing(v: RingView & { index: string }): Promise<About> {
+    return unsealJson<Index>((await this.#ringKeys(v)).data, ['index', v.id, v.gen, v.rev], unb64(v.index));
+  }
+  /** The highest revisions this device saw of the others, by id. */
+  async readSeen(): Promise<Record<string, number>> {
+    const marks = this.#seen.sealed?.get(this.id);
+    if (!marks) return {};
+    const { key } = this.#mine;
+    return unsealJson<Record<string, number>>(key, ['seen', this.id], unb64(marks)).catch(() => ({}));
+  }
+  async saveSeen(marks: Record<string, number>): Promise<void> {
+    if (!this.#seen.sealed) return;
+    const all = b64(await sealJson(this.#mine.key, ['seen', this.id], marks));
+    this.#seen.sealed.set(this.id, all);
+  }
+  /** Makes another locked category: its keys are its own, and its master key is encrypted by this one's. */
+  async addRing(about: About, seen: Seen): Promise<Garden> {
+    const id = newId(),
+      master = random(32),
+      data = random(32),
+      mine = this.#mine,
+      use = await useMaster(master),
+      key = await useDataKey(data),
+      at: Place = ['ring', this.id, id],
+      ring = await seal(mine.key, at, master),
+      index = await indexed(use.key, id, about);
+    // What would lose everything if it were wrong is checked before anything depends on it.
+    if (b64(await unseal(mine.key, at, ring)) !== b64(master)) throw new Damaged();
+    const send: RingInput = {
+      id,
+      ring: b64(ring),
+      dataKey: b64(await seal(use.key, ['data', id, 1], data)),
+      index: b64(await sealJson(key, ['index', id, 1, 1], index)),
+      token: use.token,
+    };
+    master.fill(0);
+    data.fill(0);
+    try {
+      await this.#wire.call('POST', path(this.id, '/ring'), send, mine.token);
+    } catch (e) {
+      // No answer: is it there?
+      if (!unsure(e) || !(await this.rings().catch(() => null))?.others.some(o => o.id === id)) throw e;
+    }
+    const g = new Garden(this.#wire, seen, id, 1, key, use);
+    await g.load();
+    if (!this.#data) {
+      g.close();
+      throw new Unopened();
+    }
+    return g;
+  }
+  /** Turns one off as it is here: changed since on another device, it is not (garden.changed). */
+  async dropRing({ id, rev }: Garden): Promise<void> {
+    await this.#wire.call('DELETE', path(this.id, `/ring/${encodeURIComponent(id)}?rev=${rev}`), undefined, this.#mine.token);
+  }
+  /** Turns all of it off, but only when nothing is left in it nor beside it (garden.changed). */
+  async turnOffEmpty(): Promise<void> {
+    await this.#wire.call('DELETE', path(this.id, '?empty'), undefined, this.#mine.token);
+  }
+  async takeRing(id: string): Promise<void> {
+    await this.#wire.call('POST', path(this.id, `/ring/${encodeURIComponent(id)}/restore`), {}, this.#mine.token);
+  }
+  /** What its owner alone keeps of all of them. Another device's is not written over: garden.changed. */
+  async readOwn<T>(own: string): Promise<T> {
+    return unsealJson<T>(this.#mine.key, ['own', this.id], unb64(own));
+  }
+  async saveOwn(was: string | null, x: unknown): Promise<string> {
+    const { key, token } = this.#mine,
+      own = b64(await sealJson(key, ['own', this.id], x));
+    await this.#wire.call('PUT', path(this.id, '/own'), { was, own } satisfies OwnInput, token);
+    return own;
   }
 
   /** One thing at a time: an index made from what is here must not go out after something else changed it. */
@@ -323,7 +471,7 @@ export class Garden {
     return this.#turn(() => this.#load());
   }
   async #load(): Promise<void> {
-    const ask = (): Promise<EntriesView> => this.#wire.call<EntriesView>('GET', path(this.id, '/entries')),
+    const ask = (): Promise<EntriesView> => this.#wire.call<EntriesView>('GET', path(this.id, '/entries'), undefined, this.#master?.token),
       older = (x: EntriesView): boolean => x.rev < Math.max(this.rev, this.#seen.get(this.id));
     let v = await ask();
     // Another tab may have saved while this was on its way: only a second answer says so for good.
@@ -345,6 +493,13 @@ export class Garden {
       wrong.index = true;
       for (const e of sealed) index.live[e.id] = [e.version, await mark(e.data)];
     }
+    let apart: Apart = {};
+    if (index.own && this.#master)
+      try {
+        apart = await unsealJson<Apart>(this.#master.key, ['about', this.id], unb64(index.own));
+      } catch {
+        wrong.index = true;
+      }
     // A guest is not sent the deleted ones.
     const read = await openEntries(key, this.#master?.key ?? null, this.id, v.gen, this.owner ? index : { ...index, bin: {} }, sealed);
     // One the index does not name is not shown, but not kept quiet either.
@@ -355,6 +510,7 @@ export class Garden {
     this.#data = key;
     this.#dataKey = v.dataKey ?? '';
     this.#index = index;
+    this.#apart = apart;
     this.gen = v.gen;
     this.rev = v.rev;
     this.wrong = wrong;
@@ -528,7 +684,7 @@ export class Garden {
   }
   async photo(id: string): Promise<Bytes> {
     const { gen } = this,
-      sealed = await this.#wire.bytes(path(this.id, '/photos/' + encodeURIComponent(id)));
+      sealed = await this.#wire.bytes(path(this.id, '/photos/' + encodeURIComponent(id)), undefined, this.#master?.token);
     try {
       return await unseal(this.#key, ['photo', this.id, gen, id], sealed);
     } catch (e) {
@@ -611,7 +767,11 @@ export class Garden {
       for (const p of e.content.photos) {
         let clear: Bytes;
         try {
-          clear = await unseal(this.#key, ['photo', this.id, gen, p], await this.#wire.bytes(path(this.id, '/photos/' + p)));
+          clear = await unseal(
+            this.#key,
+            ['photo', this.id, gen, p],
+            await this.#wire.bytes(path(this.id, '/photos/' + p), undefined, token),
+          );
         } catch (x) {
           if (!(x instanceof Unopened) && codeOf(x) !== 'garden.notFound') throw x;
           // Another device changed the garden, and this is tried again; or the photo is damaged, and its entry is named.
@@ -758,7 +918,7 @@ export class Garden {
 
   /** What a backup copies, as the server has it: still encrypted, but checked. Nothing changes here meanwhile. */
   sealedCopy(): Promise<{
-    view: GardenView;
+    dataKey: string;
     index: Pick<EntriesView, 'gen' | 'rev' | 'index'>;
     entries: SealedEntry[];
     photos: SealedPhoto[];
@@ -766,19 +926,18 @@ export class Garden {
     return this.#turn(async () => {
       await this.#load();
       if (this.wrong.index) throw new Damaged();
-      const view = (await readGardens(this.#wire)).mine,
-        sent = await this.#wire.call<EntriesView>('GET', path(this.id, '/entries')),
+      const sent = await this.#wire.call<EntriesView>('GET', path(this.id, '/entries'), undefined, this.#master?.token),
         // Closed meanwhile, a copy would be empty.
         still = (): void => void this.#key;
       still();
-      if (view?.id !== this.id || view.gen !== this.gen || sent.rev !== this.rev) throw changed();
+      if (!sent.dataKey || sent.gen !== this.gen || sent.rev !== this.rev) throw changed();
       const shown = [...this.entries.values()],
         photos: SealedPhoto[] = [];
       for (const e of shown)
         for (const id of e.content.photos) {
           let data: Bytes;
           try {
-            data = await this.#wire.bytes(path(this.id, '/photos/' + id));
+            data = await this.#wire.bytes(path(this.id, '/photos/' + id), undefined, this.#master?.token);
           } catch (x) {
             // Taken out on another device meanwhile, or gone from the server.
             if (codeOf(x) !== 'garden.notFound') throw x;
@@ -794,9 +953,9 @@ export class Garden {
           photos.push({ id, entry: e.id, data });
         }
       still();
-      const { gen, rev, index } = sent,
+      const { gen, rev, index, dataKey } = sent,
         ids = new Set(shown.map(e => e.id));
-      return { view, index: { gen, rev, index }, entries: sent.entries.filter(e => ids.has(e.id)), photos };
+      return { dataKey, index: { gen, rev, index }, entries: sent.entries.filter(e => ids.has(e.id)), photos };
     });
   }
 }

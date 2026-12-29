@@ -4,12 +4,17 @@
 //
 // The file: « PLGARDEN » · the header's length (4 bytes) · the header (JSON: the keys as the server keeps them, the index,
 // the ids and sizes) · the entries and the photos, one after the other. Nothing in it is in clear but ids, sizes and times.
-import { GARDEN, isGardenId, type PassSlot } from '../../../shared/garden.ts';
+// With several locked categories: « PLGARDNS » · a header's length · the header (their sizes) · such a file for each, the root
+// first. Those after it have no passphrase in theirs: their master key is encrypted by the root's.
+import { GARDEN, isGardenId, type GardenView, type PassSlot } from '../../../shared/garden.ts';
+import type { Drawing } from '../../../shared/dream.ts';
 import { mark, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
 import { same, shotsOf, type Shot } from './content.ts';
+import type { Ring } from './ring.ts';
 import { masterOf, openEntries, type Entry, type Garden, type Index, type Secret } from './vault.ts';
 
-const MAGIC = 'PLGARDEN';
+const MAGIC = 'PLGARDEN',
+  SEVERAL = 'PLGARDNS';
 interface Part {
   id: string;
   size: number;
@@ -20,8 +25,10 @@ interface Header {
   id: string;
   gen: number;
   rev: number;
-  pass: PassSlot;
-  recovery: string;
+  /** What opens the root; for another, its master key encrypted by the root's. */
+  pass?: PassSlot;
+  recovery?: string;
+  ring?: string;
   dataKey: string;
   index: string;
   entries: (Part & { version: number })[];
@@ -30,27 +37,48 @@ interface Header {
 /** Not a backup, or a part of one. */
 export class NotBackup extends Error {}
 
-export async function makeBackup(g: Garden): Promise<Blob> {
+const framed = (magic: string, header: object, parts: BlobPart[]): Blob => {
+  const text = new TextEncoder().encode(JSON.stringify(header)),
+    size = new Uint8Array(4);
+  new DataView(size.buffer).setUint32(0, text.length);
+  return new Blob([magic, size, text, ...parts], { type: 'application/octet-stream' });
+};
+/** All of them in one file, `v` being the root as the server has it. Those that do not open (`ring.broken`) are not in it. */
+export async function makeBackup(ring: Pick<Ring, 'root' | 'others' | 'broken' | 'read'>, v: GardenView | null): Promise<Blob> {
+  const { root } = ring;
+  if (v?.id !== root.id) throw Object.assign(new Error(), { code: 'garden.changed' });
+  // One made on another device since.
+  await ring.read();
+  const { others, broken } = ring;
+  const first = await copyOf(root, { pass: v.pass, recovery: v.recovery });
+  const rings = (await root.rings()).others,
+    files = [first];
+  if (rings.length !== others.length + broken) throw Object.assign(new Error(), { code: 'garden.changed' });
+  if (!others.length) return first;
+  for (const g of others) {
+    const ring = rings.find(o => o.id === g.id)?.ring;
+    if (!ring) throw Object.assign(new Error(), { code: 'garden.changed' });
+    files.push(await copyOf(g, { ring }));
+  }
+  return framed(SEVERAL, { format: 1, sizes: files.map(f => f.size) }, files);
+}
+async function copyOf(g: Garden, keys: Pick<Header, 'pass' | 'recovery' | 'ring'>): Promise<Blob> {
   // The bin stays behind: a backup is of what the garden shows.
-  const { view, index, entries, photos } = await g.sealedCopy(),
+  const { dataKey, index, entries, photos } = await g.sealedCopy(),
     kept = entries.map(e => ({ ...e, data: unb64(e.data) }));
   const header: Header = {
     format: 1,
     made: new Date().toISOString(),
-    id: view.id,
+    id: g.id,
     gen: index.gen,
     rev: index.rev,
-    pass: view.pass,
-    recovery: view.recovery,
-    dataKey: view.dataKey,
+    ...keys,
+    dataKey,
     index: index.index,
     entries: kept.map(e => ({ id: e.id, version: e.version, size: e.data.length })),
     photos: photos.map(p => ({ id: p.id, size: p.data.length })),
   };
-  const text = new TextEncoder().encode(JSON.stringify(header)),
-    size = new Uint8Array(4);
-  new DataView(size.buffer).setUint32(0, text.length);
-  return new Blob([MAGIC, size, text, ...kept.map(e => e.data), ...photos.map(p => p.data)], { type: 'application/octet-stream' });
+  return framed(MAGIC, header, [...kept.map(e => e.data), ...photos.map(p => p.data)]);
 }
 
 export interface Backup {
@@ -58,6 +86,9 @@ export interface Backup {
   origin: string;
   /** The garden's own name, if it had one. */
   name?: string;
+  drawing?: Drawing;
+  /** The other locked categories of the file. */
+  others: Backup[];
   entries: Entry[];
   /** What is damaged in the file: entries, or their index. */
   lost: number;
@@ -77,42 +108,77 @@ export async function openBackupWith(file: Blob, typed: string): Promise<Backup>
     }
   return openBackup(file, { passphrase: typed });
 }
-/** Opens a backup and checks its entries; each photo is checked when it is read. */
-export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
-  const start = await read(file.slice(0, 12)),
-    bad = (): never => {
-      throw new NotBackup();
-    };
-  if (start.length < 12 || new TextDecoder().decode(start.subarray(0, 8)) !== MAGIC) bad();
+const bad = (): never => {
+  throw new NotBackup();
+};
+/** A file's header, and where what follows starts; null when it is not one of these. */
+async function headOf<T>(file: Blob, magic: string): Promise<{ head: T; at: number } | null> {
+  const start = await read(file.slice(0, 12));
+  if (start.length < 12 || new TextDecoder().decode(start.subarray(0, 8)) !== magic) return null;
   const length = new DataView(start.buffer).getUint32(8);
   if (length > 1_000_000 || 12 + length > file.size) bad();
-  let head: Header;
   try {
-    head = JSON.parse(await file.slice(12, 12 + length).text());
+    return { head: JSON.parse(await file.slice(12, 12 + length).text()), at: 12 + length };
   } catch {
     return bad();
   }
+}
+/** Opens a backup and checks its entries; each photo is checked when it is read. */
+export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
+  const several = await headOf<{ format: 1; sizes: number[] }>(file, SEVERAL),
+    { sizes, format } = several?.head ?? { sizes: [file.size], format: 1 };
+  let at = several?.at ?? 0;
+  if (format !== 1 || !Array.isArray(sizes) || !sizes.length || !sizes.every(n => Number.isSafeInteger(n) && n > 0)) bad();
+  if (at + sizes.reduce((a, b) => a + b, 0) !== file.size) bad();
+  const [first, ...rest] = sizes.map(n => file.slice(at, (at += n)));
+  let root: { id: string; key: CryptoKey } | undefined;
+  const b = await openOne(first, async head => {
+    if (!head.pass || !head.recovery) return bad();
+    const raw = await masterOf({ id: head.id, pass: head.pass, recovery: head.recovery }, s),
+      { key } = await useMaster(raw);
+    raw.fill(0);
+    root = { id: head.id, key };
+    return key;
+  });
+  for (const f of rest)
+    try {
+      b.others.push(
+        await openOne(f, async head => {
+          const raw = await unseal(root!.key, ['ring', root!.id, head.id], unb64(head.ring ?? '')),
+            { key } = await useMaster(raw);
+          raw.fill(0);
+          return key;
+        }),
+      );
+    } catch (e) {
+      // Damaged: the others still come back.
+      if (!(e instanceof Unopened || e instanceof NotBackup)) throw e;
+      b.lost++;
+    }
+  return b;
+}
+async function openOne(file: Blob, masterFor: (head: Header) => Promise<CryptoKey>): Promise<Backup> {
+  const { head, at: start } = (await headOf<Header>(file, MAGIC)) ?? bad();
   const parts = (x: unknown): x is Part[] =>
     Array.isArray(x) && x.every(p => isGardenId(p?.id) && Number.isSafeInteger(p.size) && p.size > 0 && p.size <= GARDEN.photoBytes);
-  if (head?.format !== 1 || !isGardenId(head.id) || !head.pass || !parts(head.entries) || !parts(head.photos)) bad();
-  let at = 12 + length;
+  if (head?.format !== 1 || !isGardenId(head.id) || !parts(head.entries) || !parts(head.photos)) bad();
+  let at = start;
   const place = new Map<string, Blob>();
   for (const p of [...head.entries, ...head.photos]) {
     place.set(p.id, file.slice(at, at + p.size));
     at += p.size;
   }
   if (at !== file.size) bad();
-  const raw = await masterOf(head, s),
-    { key: master } = await useMaster(raw);
-  raw.fill(0);
-  const key = await useDataKey(await unseal(master, ['data', head.id, head.gen], unb64(head.dataKey))),
+  const master = await masterFor(head),
+    key = await useDataKey(await unseal(master, ['data', head.id, head.gen], unb64(head.dataKey))),
     sealed = await Promise.all(head.entries.map(async e => ({ id: e.id, version: e.version, data: await read(place.get(e.id)!) }))),
     marks = new Map(await Promise.all(sealed.map(async e => [e.id, await mark(e.data)] as const)));
   let index: Index['live'],
     name: string | undefined,
+    drawing: Drawing | undefined,
     noIndex = 0;
   try {
-    ({ live: index, name } = await unsealJson<Index>(key, ['index', head.id, head.gen, head.rev], unb64(head.index)));
+    ({ live: index, name, drawing } = await unsealJson<Index>(key, ['index', head.id, head.gen, head.rev], unb64(head.index)));
   } catch {
     // Without it, what opens still comes back.
     index = Object.fromEntries(sealed.map(e => [e.id, [e.version, marks.get(e.id)!]]));
@@ -123,6 +189,8 @@ export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
     made: head.made,
     origin: head.id,
     name,
+    drawing,
+    others: [],
     entries,
     lost: lost.length + noIndex,
     mark: id => marks.get(id) ?? '',
@@ -174,6 +242,39 @@ export async function restoreBackup(
     }
     progress(i + 1, b.entries.length);
   }
-  if (b.name && !g.name) await g.rename(b.name);
+  if (b.name && !g.name) await g.describe({ name: b.name, drawing: b.drawing });
   return { added, kept, damaged };
+}
+
+/**
+ * Puts back all that a file holds: each locked category in the one it was, else in a new one. The file's root goes in this one
+ * when that is empty, says nothing and is open to nobody: never beside other dreams that someone else may read. Done again, it
+ * adds nothing twice, not even a category.
+ */
+export async function restoreAll(
+  ring: Ring,
+  b: Backup,
+  progress: (done: number, total: number) => void = () => {},
+): Promise<{ added: number; kept: number; damaged: number }> {
+  const sum = { added: 0, kept: 0, damaged: 0 },
+    all = [b, ...b.others],
+    total = all.reduce((n, x) => n + x.entries.length, 0);
+  let done = 0;
+  for (const x of all) {
+    const { root } = ring,
+      // Invited is enough: they may come in at any time.
+      alone = x === b && !(await root.rings()).guest,
+      // Put back in the root by a page from before, which did not write it there.
+      before = alone && [...root.entries.values()].some(e => e.content.origin?.startsWith(x.origin + '/')),
+      there = ring.every.find(g => g.id === x.origin) ?? ring.every.find(g => g.about.origin === x.origin) ?? (before ? root : undefined),
+      free = alone && !root.entries.size && !root.name && !root.about.origin,
+      g = there ?? (free ? root : await ring.add({ name: x.name, drawing: x.drawing, origin: x.origin }));
+    if (!there && free) await root.describe({ origin: x.origin });
+    const r = await restoreBackup(g, x, n => progress(done + n, total));
+    done += x.entries.length;
+    for (const k of ['added', 'kept', 'damaged'] as const) sum[k] += r[k];
+    // It holds something again.
+    if (g === ring.root && r.added) await ring.stand(true);
+  }
+  return sum;
 }

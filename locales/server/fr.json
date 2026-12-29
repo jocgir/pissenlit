@@ -31,6 +31,7 @@
   "garden.exists": "Vous avez déjà un jardin. Rechargez la page.",
   "garden.changed": "Le jardin a changé sur un autre appareil. Réessayez.",
   "garden.locked": "Ouvrez d'abord le jardin avec votre phrase secrète.",
+  "garden.ringMax": "Vous avez déjà {max, number} catégories verrouillées.",
   "garden.tooMany": "Votre jardin a atteint la limite de {max, number} entrées.",
   "garden.noAccount": "Cette personne n'a pas encore de compte descaps.ca à l'adresse que le groupe connaît. Demandez-lui de se connecter une première fois.",
   "garden.guestTaken": "Le jardin est déjà ouvert à quelqu'un. Terminez d'abord cet accès.",
