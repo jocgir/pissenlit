@@ -8,7 +8,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 
 ## What it does
 
-- **Dreams**, in fifteen categories (each may be hidden): since when (not
+- **Dreams**, in fifteen categories (each may be hidden, or all the empty ones at once, on the device in hand): since when (not
   specified, a year, about so many years, childhood, an exact day), why, a link, a loose deadline, small steps.
 - **Come true**: the day, thanks to whom, a few words and photos of the memory.
 - **Photos**: up to twelve of a dream, and twelve of its memory, in the order chosen, each with an optional credit (author,

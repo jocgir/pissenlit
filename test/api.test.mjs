@@ -461,6 +461,20 @@ test('« See as… » shows exactly what that person gets', async () => {
     assert.deepEqual(titles(await ok('GET', '/list/as/' + m, null, JULES)), await seen(who), m);
   assert.deepEqual(titles(await ok('GET', '/list/as/link', null, JULES)), ['Aurores', 'Des bottes']);
   assert.deepEqual(titles(await ok('GET', '/list/as/m-bob', null, JULES)), [], 'someone of another group of mine');
+  // A category that holds only private dreams, or one still to sort, says nothing of itself.
+  const quiet = [];
+  for (const more of [{ category: 'career' }, { category: 'legacy', inbox: true, audience: 'list' }])
+    quiet.push((await ok('POST', '/dreams', { title: 'Discret', since: year, ...more }, JULES)).id);
+  const { link } = (await ok('GET', '/list', null, JULES)).own;
+  for (const l of [
+    await ok('GET', '/link/' + link),
+    await ok('GET', '/list/as/link', null, JULES),
+    await ok('GET', '/list/as/m-fan', null, JULES),
+  ]) {
+    assert.ok(!('own' in l), 'nor which are hidden');
+    assert.ok(!/career|legacy|Discret/.test(JSON.stringify(l)));
+  }
+  for (const id of quiet) wrangler('d1', 'execute', 'DB', '--command', `DELETE FROM dreams WHERE id='${id}'`);
   await no(404, 'share.bad', 'GET', '/list/as/m-bob', null, FANNY);
   await no(404, 'share.bad', 'GET', '/list/as/m-parti', null, JULES);
   await ok('PUT', '/list/link', { on: false }, JULES);

@@ -1,0 +1,32 @@
+// The categories on a list's home: every one of mine but those hidden in the settings, or only those that hold a dream.
+// Someone else sees only those that hold a dream they may see: one that holds only private dreams must not show.
+import type { Dream, ListView } from '../../shared/api.ts';
+import { CATEGORIES, type Category } from '../../shared/dream.ts';
+
+export type Shown = { id: Category; of: Dream[] };
+/** Those to show, and how many empty ones the button hides or brings back. What is still to sort fills none. */
+export function shownCategories(list: ListView, hideEmpty: boolean): { shown: Shown[]; empty: number } {
+  const all = CATEGORIES.map(id => ({ id, of: list.dreams.filter(d => d.category === id && !d.own?.inbox) })),
+    full = all.filter(c => c.of.length),
+    mine = all.filter(c => c.of.length || (list.own && !list.own.hidden.includes(c.id))),
+    // A list without a dream shows them all, whatever was chosen: there is nothing else to show.
+    empty = full.length ? mine.length - full.length : 0;
+  return { shown: hideEmpty && empty ? full : mine, empty };
+}
+
+/** Kept in this browser: it is about how this screen looks, not about the list. */
+const KEY = 'pissenlit-hide-empty';
+let hiding: boolean | undefined;
+export function hidesEmpty(): boolean {
+  try {
+    hiding ??= localStorage.getItem(KEY) === '1';
+  } catch {}
+  return hiding ?? false;
+}
+export function hideEmpty(on: boolean): void {
+  hiding = on;
+  try {
+    if (on) localStorage.setItem(KEY, '1');
+    else localStorage.removeItem(KEY);
+  } catch {}
+}
