@@ -694,3 +694,21 @@ test('offline, the drawing waits, and the photos come back', async () => {
   await turns(1);
   assert.deepEqual(shown(), ['a1']);
 });
+
+test("a category goes round all its photos, those that a dream's card shows further down too", async () => {
+  spares = ['drawing', 'other'];
+  start(['a1', 'b1', 'a2'], ['c1', 'd1'], ['a1'], ['b1'], ['d1']);
+  const seen = [new Set(), new Set()];
+  await turns(30, (_, now) => {
+    seen.forEach((s, i) => {
+      s.add(now[i]);
+    });
+  });
+  assert.deepEqual(
+    seen.map(s => [...s].sort()),
+    [
+      ['a1', 'a2', 'b1'],
+      ['c1', 'd1'],
+    ],
+  );
+});

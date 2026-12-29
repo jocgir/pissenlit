@@ -145,11 +145,15 @@ export function rotateTiles(host: HTMLElement, lists: string[][], first: (string
     still() ||
     !!host.querySelector('.turns:focus-visible');
 
-  /** The tile's next photo, going round its list: one that no tile shows, and that has not failed. */
+  /**
+   * The tile's next photo, going round its list: one that no tile shows, and that has not failed. Those with a spare (the
+   * categories) come before the others and only mind each other: a dream's card further down does not keep its photo from them.
+   */
   const nextOf = (i: number): string | undefined => {
     const l = lists[i],
-      at = l.indexOf(shown[i] ?? '');
-    return [...l.slice(at + 1), ...l.slice(0, Math.max(at, 0))].find(p => !failed.has(p) && !shown.includes(p));
+      at = l.indexOf(shown[i] ?? ''),
+      taken = i < spares.length ? shown.slice(0, spares.length) : shown;
+    return [...l.slice(at + 1), ...l.slice(0, Math.max(at, 0))].find(p => !failed.has(p) && !taken.includes(p));
   };
 
   const turns = lists.some(l => l.length > 1);
