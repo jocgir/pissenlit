@@ -636,6 +636,133 @@ textarea {
     grid-column: 1 / -1;
   }
 }
+/* Several photos: a strip to swipe, the same one large, and the list that puts them in order */
+.strip {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  border-radius: 18px;
+}
+.strip ul {
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.strip li {
+  flex: 0 0 100%;
+  scroll-snap-align: center;
+  scroll-snap-stop: always;
+}
+.strip button.ph {
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 0;
+  cursor: zoom-in;
+}
+.strip button.ph:focus-visible {
+  outline-offset: -5px;
+}
+.steps-row {
+  font-weight: 800;
+}
+.steps-row .x {
+  font-size: 30px;
+  line-height: 1;
+}
+.x:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.steps-row > span {
+  text-align: center;
+}
+.viewer {
+  border: 0;
+  padding: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  background: #06120e;
+  color: #fff;
+  overflow: hidden;
+}
+.viewer[open] {
+  display: grid;
+  grid-template-rows: 52px minmax(0, 1fr) auto;
+}
+.viewer .x {
+  color: #fff;
+}
+.viewer .x:hover {
+  background: #ffffff24;
+}
+.viewer .close {
+  justify-self: end;
+  margin: 4px;
+  font-size: 30px;
+  line-height: 1;
+}
+.viewer > div {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+.viewer .strip {
+  border-radius: 0;
+}
+.viewer :is(.strip ul, .strip li) {
+  height: 100%;
+}
+.viewer img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.viewer .steps-row {
+  width: min(100%, 420px);
+  margin: 0 auto;
+}
+.credit {
+  min-height: 52px;
+  padding: 8px 18px 20px;
+  text-align: center;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.credit a {
+  color: var(--sun);
+}
+.arrange {
+  margin-top: 12px;
+}
+.arrange summary {
+  cursor: pointer;
+  font-weight: 800;
+  padding: 10px 0;
+}
+.arrange ol {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+}
+.arrange li {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.arrange .ph {
+  border-radius: 12px;
+}
+.arrange .row {
+  gap: 2px;
+}
 /* A dream */
 .dream {
   display: grid;

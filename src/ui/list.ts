@@ -12,7 +12,7 @@ import { firstPhotos, rotateTiles } from './rotate.ts';
 import { scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, load, shareGroups, type Place } from './store.ts';
-import { categoryName, cover, flat, picture, sinceOf } from './words.ts';
+import { categoryName, cover, flat, picture, pictures, sinceOf } from './words.ts';
 
 export const pageTitle = (t: string): void => {
   document.title = `${t} · ${tx('layout.appName')}`;
@@ -47,10 +47,18 @@ export async function open(p: Place): Promise<{ list: ListView; bar: string; nav
 
 const sinceAndStatus = (d: Dream): string => [sinceOf(d), d.status !== 'someday' && tx(`status.${d.status}`)].filter(Boolean).join(' · ');
 const card = (d: Dream, p: Place, small = sinceAndStatus(d)): string =>
-  `<li><a href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d))}</div><div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
+  `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div><div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
 export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): string =>
   ds.length ? `<ul class="list">${ds.map(d => card(d, p, small?.(d))).join('')}</ul>` : `<p class="soft none">${h('home.nothing')}</p>`;
 
+/**
+ * Cards whose photos take turns, after `tiles` if there are any (each with its pictures and the one it shows): together, so
+ * that only one thing moves on the page. In a box of their own, which goes away with them when they are drawn again.
+ */
+function flow(host: HTMLElement, html: string, ds: Dream[], tiles: string[][] = [], first: (string | null)[] = []): void {
+  host.innerHTML = `<div>${html}</div>`;
+  rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)]);
+}
 function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   const words = flat(query).split(/\s+/).filter(Boolean),
     all = list.dreams.filter(d => !d.own?.inbox),
@@ -59,22 +67,22 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
       return (!filter || d.status === filter) && words.every(w => text.includes(w));
     });
   if (words.length || filter) {
-    host.innerHTML = `<h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${cards(ds, p)}`;
+    flow(host, `<h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${cards(ds, p)}`, ds);
     return;
   }
   const shown = CATEGORIES.map(id => ({ id, of: ds.filter(d => d.category === id) })).filter(
     c => c.of.length || (list.own && !list.own.hidden.includes(c.id)),
   );
-  const photos = shown.map(c => [...new Set([...c.of.map(cover), ...scenesOf(c.id)])]),
+  const photos = shown.map(c => [...new Set([...c.of.map(cover), ...c.of.flatMap(pictures), ...scenesOf(c.id)])]),
     first = firstPhotos(photos);
   const oldest = ds.filter(d => d.status !== 'done').slice(0, 4);
-  host.innerHTML = `<h2>${h('home.categories')}</h2><div class="tiles">${shown
+  const html = `<h2>${h('home.categories')}</h2><div class="tiles">${shown
     .map(
       (c, i) =>
-        `<a class="tile" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(categoryName(c.id))}</b><small>${c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
+        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(categoryName(c.id))}</b><small>${c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
-  rotateTiles($('.tiles', host), photos, first);
+  flow(host, html, oldest, photos, first);
 }
 
 export async function viewList(p: Place): Promise<void> {
@@ -158,10 +166,9 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
   pageTitle(categoryName(c));
   app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap"><p><a href="${href(p)}">‹ ${h('home.categories')}</a></p><div class="row between head"><h1>${esc(categoryName(c))}</h1>${
     p.kind === 'mine' ? `<a class="btn" href="#new&c=${c}">${h('home.addDream')}</a>` : ''
-  }</div><p class="soft">${h('home.oldestFirst')}</p>${cards(
-    o.list.dreams.filter(d => d.category === c && !d.own?.inbox),
-    p,
-  )}</main>${footer()}`;
+  }</div><p class="soft">${h('home.oldestFirst')}</p><div id="results"></div></main>${footer()}`;
+  const ds = o.list.dreams.filter(d => d.category === c && !d.own?.inbox);
+  flow($('#results'), cards(ds, p), ds);
 }
 
 export async function viewShared(): Promise<void> {
@@ -199,7 +206,7 @@ function viewWelcome(): void {
         : `<p class="sub">${h('home.noLogin')}</p>`
     }</div>${welcomeDandelion()}</div>`,
   )}<main class="wrap"><div class="tiles">${CATEGORIES.map(
-    c => `<div class="tile"><div class="ph">${picture(scenesOf(c)[0])}</div><b>${esc(categoryName(c))}</b></div>`,
+    c => `<div class="tile turns"><div class="ph">${picture(scenesOf(c)[0])}</div><b>${esc(categoryName(c))}</b></div>`,
   ).join('')}</div></main>${footer()}`;
   rotateTiles(
     $('.tiles'),

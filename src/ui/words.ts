@@ -1,5 +1,5 @@
 // A dream in words and pictures: since when, its dates, whom it is shared with, the picture that stands for it.
-import type { Dream, ListView } from '../../shared/api.ts';
+import type { Dream, ListView, Photo } from '../../shared/api.ts';
 import { yearsSince, type Category, type Since } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { esc } from './dom.ts';
@@ -35,10 +35,17 @@ export function sinceDetail(d: Dream): string {
 }
 export const categoryName = (c: Category): string => tx(`category.${c}`);
 
-/** The picture of a dream: the memory's once done, else the dream's, else its category's drawing. */
-export const cover = (d: Dream): string => (d.status === 'done' && d.memoryPhoto) || dreamPhoto(d);
-export const dreamPhoto = (d: Dream): string => d.photo || sceneFor(d.category, d.id);
-export const picture = (src: string): string => `<img src="${esc(src)}" alt="" decoding="async">`;
+/** The photos of a dream: the memory's once done, if it has any, else the dream's. */
+export const photosOf = (d: Dream): Photo[] => (d.status === 'done' && d.memoryPhotos.length ? d.memoryPhotos : d.photos);
+/** The pictures that stand for a dream, the main one first: its photos, else its category's drawing. */
+export const pictures = (d: Dream): string[] => {
+  const l = photosOf(d).map(p => p.url);
+  return l.length ? l : [sceneFor(d.category, d.id)];
+};
+export const cover = (d: Dream): string => pictures(d)[0];
+/** `later`: loaded only once it is about to be seen. */
+export const picture = (src: string, later = false): string =>
+  `<img src="${esc(src)}" alt="" decoding="async"${later ? ' loading="lazy"' : ''}>`;
 
 const names = (l: { name: string }[]): string =>
   new Intl.ListFormat(locale(lang()), { type: 'conjunction' }).format([...new Set(l.map(s => s.name))]);

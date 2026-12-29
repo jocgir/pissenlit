@@ -68,7 +68,12 @@ export const removeNote = async (id: string, note: string): Promise<Dream> =>
   put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));
 export const setPhoto = async (id: string, kind: PhotoKind, b: Blob): Promise<Dream> =>
   put(await upload<Dream>(`${at(id)}/photo/${kind}`, b));
-export const dropPhoto = async (id: string, kind: PhotoKind): Promise<Dream> => put(await api<Dream>('DELETE', `${at(id)}/photo/${kind}`));
+const photoAt = (id: string, photo: string): string => `${at(id)}/photos/${encodeURIComponent(photo)}`;
+export const dropPhoto = async (id: string, photo: string): Promise<Dream> => put(await api<Dream>('DELETE', photoAt(id, photo)));
+export const creditPhoto = async (id: string, photo: string, c: { author: string; license: string; source: string }): Promise<Dream> =>
+  put(await api<Dream>('PUT', photoAt(id, photo), c));
+export const sortPhotos = async (id: string, order: string[]): Promise<Dream> =>
+  put(await api<Dream>('PUT', at(id) + '/photos', { order }));
 export async function remove(id: string): Promise<void> {
   await api('DELETE', at(id));
   kept = null;

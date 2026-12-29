@@ -40,8 +40,6 @@ export interface DreamRow {
   steps: string;
   audience: Audience;
   inbox: number;
-  photo: number;
-  memory_photo: number;
   created: string;
   updated: string;
   deleted: string | null;

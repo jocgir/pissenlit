@@ -9,8 +9,11 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 ## Ce qu'elle fait
 
 - **Des rêves**, dans quinze catégories (chacune peut être masquée) : depuis quand (non précisé, une année, environ tant d'années,
-  l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes, une photo.
-- **Accompli** : le jour, grâce à qui, quelques mots et une photo du souvenir.
+  l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes.
+- **Accompli** : le jour, grâce à qui, quelques mots et des photos du souvenir.
+- **Les photos** : jusqu'à douze par rêve, et douze pour son souvenir, dans l'ordre choisi, chacune avec un crédit
+  facultatif (auteur, licence, lien). Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
+  d'animations.
 - **Un journal** par rêve, pour son propriétaire seulement.
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
@@ -41,8 +44,10 @@ installable viennent de [descaps-common](https://github.com/jocgir/descaps-commo
 - `DB` est la base de Pigeon, où Pissenlit a ses propres tables (`dream…`), suivies dans `pissenlit_migrations`.
 - `PL` est la base partagée de descaps.ca (celle de Potluck). Pissenlit y lit les groupes et y connecte les gens; elle n'en
   change jamais le schéma.
-- Les photos sont dans la base, réduites d'abord par la page; seul [server/photos.ts](server/photos.ts) y touche, pour
-  pouvoir les déplacer un jour.
+- Les photos sont dans la base, réduites d'abord par la page (environ 300 Ko chacune); un compte peut en garder 60 Mo, et
+  tous les comptes ensemble 300 Mo, car la base est aussi celle de Pigeon et s'arrête à 500 Mo. Seul
+  [server/photos.ts](server/photos.ts) y touche, pour pouvoir les déplacer un jour. `dream_photos`, d'avant qu'il puisse y
+  en avoir plusieurs, est seulement gardée telle quelle.
 
 ## La lancer
 

@@ -18,6 +18,8 @@
   "photo.tooBig": "La foto è troppo pesante.",
   "photo.badType": "Questo file non è una foto (JPEG, PNG, WebP o GIF).",
   "photo.full": "Le tue foto occupano tutto lo spazio disponibile. Rimuovine una per aggiungerne un'altra.",
+  "photo.tooMany": "Al massimo {max} foto. Togline una per aggiungerne un'altra.",
+  "photo.noRoom": "Al momento non c'è spazio per nuove foto in Pissenlit.",
   "photo.none": "Questo sogno non ha una foto.",
   "link.badUrl": "Questo indirizzo web non è valido.",
   "mail.appName": "Pissenlit"

@@ -1,4 +1,4 @@
-// The home page's category tiles take turns changing their photo, one at a time and in a steady flow: a tile picked at
+// The category tiles, and the cards of the dreams with several photos, take turns changing their photo, one at a time and in a steady flow: a tile picked at
 // random turns like a die to another of its photos, then another one, at a pace that follows how many are on screen.
 // Nothing moves while the reader is busy (scrolling, a tile pointed at or with the keyboard focus,
 // the page in the background), nor with « reduce motion » or the data saver. The next photo is loaded while the current
@@ -107,7 +107,7 @@ export function roll(ph: HTMLElement, img: HTMLImageElement, done: () => void): 
 type Next = { tile: number; photo: string; since: number; loading: HTMLImageElement; img?: HTMLImageElement };
 
 /**
- * Starts the rotation in `host`, whose .tile elements have these photos, in order, and show these ones now. It stops
+ * Starts the rotation in `host`, whose .turns elements have these photos, in order, and show these ones now. It stops
  * when the page is left or drawn again.
  *
  * Everything goes through `step`, called when something it depends on changes (a photo loaded, a turn over, a pause
@@ -115,7 +115,7 @@ type Next = { tile: number; photo: string; since: number; loading: HTMLImageElem
  */
 export function rotateTiles(host: HTMLElement, lists: string[][], first: (string | null)[]): void {
   if (!lists.some(l => l.length > 1)) return;
-  const tiles = $$('.tile', host),
+  const tiles = $$('.turns', host),
     shown = [...first],
     failed = new Set<string>(),
     /** The photos that were too slow once. */
@@ -143,7 +143,7 @@ export function rotateTiles(host: HTMLElement, lists: string[][], first: (string
     pointed ||
     document.body.classList.contains('selecting') ||
     still() ||
-    !!host.querySelector('.tile:focus-visible');
+    !!host.querySelector('.turns:focus-visible');
 
   /** The tile's next photo, going round its list: one that no tile shows, and that has not failed. */
   const nextOf = (i: number): string | undefined => {
@@ -280,7 +280,7 @@ export function rotateTiles(host: HTMLElement, lists: string[][], first: (string
   // Pointer events rather than :hover, which stays on a touch screen after the finger is gone.
   const onPoint = (e: Event): void => {
     const was = pointed;
-    pointed = e.type === 'pointerover' && !!(e.target as Element).closest('.tile');
+    pointed = e.type === 'pointerover' && !!(e.target as Element).closest('.turns');
     if (pointed !== was) step();
   };
   addEventListener('hashchange', stop, { signal });

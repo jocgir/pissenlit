@@ -40,9 +40,17 @@ export const LIMITS = {
   notes: 500,
   dreams: 1000,
   shares: 100,
-  photoBytes: 1_900_000,
-  /** All of an account's photos together: the database is shared. */
+  /** Photos of a dream, and as many of the day it came true. */
+  photos: 12,
+  /** What the page aims for when it shrinks a photo… */
+  photoTarget: 300_000,
+  /** …and the most the server takes, for one from the web, kept as it is. */
+  photoBytes: 1_000_000,
+  /** All of an account's photos together, about two hundred… */
   accountBytes: 60_000_000,
+  /** …and everyone's: the database is Pigeon's too, and stops at 500 MB. */
+  allBytes: 300_000_000,
+  credit: 120,
   /** Days a deleted dream can be brought back. */
   binDays: 30,
 } as const;

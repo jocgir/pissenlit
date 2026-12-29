@@ -101,7 +101,7 @@ function found(page: PageRead): void {
           photoUrl: photo ? null : page.image,
           inbox: b.value === 'keep',
         },
-        photo,
+        photo ? [photo] : [],
         () => {},
       ),
     );

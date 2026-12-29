@@ -1,26 +1,41 @@
 // A dream's page: its picture, since when, its steps; for its owner, the journal, who sees it, and the day it comes true.
-import type { Dream, ListView } from '../../shared/api.ts';
+import type { Dream, ListView, Photo } from '../../shared/api.ts';
 import type { PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
 import { fly } from './dandelion.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
-import { shrink } from './photo.ts';
+import { arrange, gallery } from './gallery.ts';
+import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
-import { addNote, dropPhoto, href, removeNote, setPhoto, update, type Place } from './store.ts';
-import { categoryName, cover, dreamPhoto, longDate, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+import { addNote, href, removeNote, update, type Place } from './store.ts';
+import { categoryName, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
-/** Turns the big picture to another one, as the tiles do. */
-async function turn(src: string): Promise<void> {
-  const ph = $('#big'),
+/** Shows these photos in the big frame, or the dream's drawing without any. */
+function show(d: Dream, photos: Photo[]): void {
+  const big = $('#big');
+  if (photos.length) gallery(big, photos);
+  else big.innerHTML = `<div class="ph">${picture(cover(d))}</div>`;
+}
+/** Turns the big picture to the first of other photos, as the tiles do, then shows them all. */
+async function turn(d: Dream, photos: Photo[]): Promise<void> {
+  const big = $('#big'),
+    ph = $('.ph', big),
     img = new Image();
   img.alt = '';
-  img.src = src;
+  img.src = photos[0]?.url ?? cover(d);
   await img.decode().catch(() => {});
   if (!ph?.isConnected) return;
-  if (reducedMotion().matches) ph.replaceChildren(img);
-  else roll(ph, img, () => {});
+  const then = (): void => {
+    if (big.isConnected) show(d, photos);
+  };
+  if (reducedMotion().matches) then();
+  else {
+    // One frame, whichever photo of the strip was there.
+    big.innerHTML = `<div class="ph">${picture($<HTMLImageElement>('li:not([inert]) img', big)?.src ?? $<HTMLImageElement>('img', ph).src)}</div>`;
+    roll($('.ph', big), img, then);
+  }
 }
 const lines = (s: string): string => `<p class="text">${esc(s)}</p>`;
 
@@ -58,16 +73,16 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
   const own = p.kind === 'mine',
     done = d.status === 'done',
     kind: PhotoKind = done ? 'memory' : 'dream',
-    photo = done ? d.memoryPhoto : d.photo,
+    both = done && !!d.memoryPhotos.length,
     [since, detail] = [sinceOf(d), sinceDetail(d)].filter(Boolean);
   pageTitle(d.title);
   app.innerHTML = `${top(nav)}${bar}<main class="wrap"><p><a href="${href(p, 'c', d.category)}">‹ ${esc(categoryName(d.category))}</a></p><div class="dream"><div>
-  <div class="ph" id="big">${picture(cover(d))}</div>
-  <div class="row mt">${done && d.memoryPhoto ? `<button type="button" class="btn ghost" id="flip">${h('dream.seeDream')}</button>` : ''}${
+  <div id="big"></div>
+  <div class="row mt">${both ? `<button type="button" class="btn ghost" id="flip">${h('dream.seeDream')}</button>` : ''}${
     own
-      ? `<label class="btn ghost file">${h(done ? 'dream.memoryPhoto' : photo ? 'dream.changePhoto' : 'dream.addPhoto')}<input type="file" id="photo" accept="image/*"></label>${photo ? `<button type="button" class="chip" id="unphoto">${h('dream.removePhoto')}</button>` : ''}`
+      ? `<label class="btn ghost file">${h(done ? 'dream.memoryPhoto' : 'dream.addPhoto')}<input type="file" id="photo" accept="image/*" multiple></label>`
       : ''
-  }</div>
+  }</div>${own ? '<details class="arrange" id="arrange"></details>' : ''}
   ${done ? `<section><h2>${h('dream.memory')}</h2>${d.memory ? lines(d.memory) : `<p class="soft">${h('dream.noMemory')}</p>`}</section>` : ''}
   </div><div><h1>${esc(d.title)}</h1>${since ? `<div class="since">${esc(since)}${detail ? `<small>${esc(detail)}</small>` : ''}</div>` : ''}
   ${d.why ? lines(d.why) : ''}${d.url ? `<p class="url">${h('dream.link')} <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url.replace(/^https?:\/\//, ''))}</a></p>` : ''}
@@ -76,12 +91,17 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
   ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
   ${own ? `${journal(d)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
 
+  /** The photos on screen: the memory's or, turned over, the dream's. */
+  const shown = (x: Dream): Photo[] => ($('#flip')?.dataset.on === '1' ? x.photos : photosOf(x));
+  show(d, shown(d));
   if ($('#flip'))
     $('#flip').onclick = () => {
-      const memory = $('#flip').dataset.on !== '1';
-      $('#flip').dataset.on = memory ? '1' : '';
-      $('#flip').textContent = tx(memory ? 'dream.seeMemory' : 'dream.seeDream');
-      void turn(memory ? dreamPhoto(d) : cover(d));
+      const dream = $('#flip').dataset.on !== '1';
+      $('#flip').dataset.on = dream ? '1' : '';
+      $('#flip').textContent = tx(dream ? 'dream.seeMemory' : 'dream.seeDream');
+      // Without a photo of the dream, its drawing.
+      void turn(dream ? { ...d, memoryPhotos: [] } : d, shown(d));
+      if (own) arrange($('#arrange'), d, shown(d), arranged);
     };
   if (!own) return;
   /** Draws the page again with the dream as the server has it now, unless it was left meanwhile. */
@@ -89,16 +109,31 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
   const again = (x: Dream): void => {
     if (location.hash === here) draw(p, x, list, nav, bar);
   };
-  $<HTMLInputElement>('#photo').onchange = e => {
-    const f = (e.target as HTMLInputElement).files?.[0];
-    if (!f) return;
-    void busy(null, async () => {
-      const x = await setPhoto(d.id, kind, await shrink(f));
+  /** After a change of order, a credit, a photo removed: only the photos are drawn again, not what is being typed. */
+  const arranged = (x: Dream): void => {
+    if (location.hash !== here) return;
+    if (both && !x.memoryPhotos.length) {
       again(x);
+      return;
+    }
+    Object.assign(d, { photos: x.photos, memoryPhotos: x.memoryPhotos });
+    show(d, shown(d));
+    arrange($('#arrange'), d, shown(d), arranged);
+  };
+  arrange($('#arrange'), d, shown(d), arranged);
+  $<HTMLInputElement>('#photo').onchange = e => {
+    const input = e.target as HTMLInputElement,
+      files = filesOf(input);
+    if (!files.length || input.closest('[aria-busy]')) return;
+    input.closest('label')!.setAttribute('aria-busy', 'true');
+    void busy(null, async () => {
+      const { dream, failed } = await sendPhotos(d.id, kind, files);
+      input.closest('label')!.removeAttribute('aria-busy');
+      input.value = '';
+      if (dream) again(dream);
+      if (failed) toast(failed, 8000, true);
     });
   };
-  if ($('#unphoto'))
-    $('#unphoto').onclick = e => busy(e.currentTarget as HTMLButtonElement, async () => again(await dropPhoto(d.id, kind)));
   for (const c of $$<HTMLInputElement>('[data-step]'))
     c.onchange = () =>
       busy(null, async () => {
@@ -146,9 +181,9 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
         again(x);
         scrollTo({ top: 0, behavior: reducedMotion().matches ? 'auto' : 'smooth' });
         fly();
-        if (x.memoryPhoto && !reducedMotion().matches) {
-          $('#big').innerHTML = picture(dreamPhoto(x));
-          setTimeout(() => void turn(cover(x)), 900);
+        if (x.memoryPhotos.length && !reducedMotion().matches) {
+          $('#big').innerHTML = `<div class="ph">${picture(cover({ ...x, memoryPhotos: [] }))}</div>`;
+          setTimeout(() => void turn(x, x.memoryPhotos), 900);
         }
       });
 }
@@ -160,7 +195,7 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
   <label class="f" for="dOn">${h('done.on')}</label><input type="date" id="dOn" max="${today()}" value="${esc(d.doneOn ?? today())}" required>
   <label class="f" for="dThanks">${h('done.thanks')}</label><input type="text" id="dThanks" maxlength="120" placeholder="${h('done.thanksHint')}" value="${esc(d.thanks)}">
   <label class="f" for="dMemory">${h('done.memory')}</label><textarea id="dMemory" rows="3" maxlength="4000">${esc(d.memory)}</textarea>
-  <label class="f" for="dPhoto">${h('done.photo')}</label><input type="file" id="dPhoto" accept="image/*">
+  <label class="f" for="dPhoto">${h('done.photo')}</label><input type="file" id="dPhoto" accept="image/*" multiple>
   <div class="row mt"><button class="btn">${h('done.blow')}</button><button type="button" class="btn ghost" data-no>${h('done.later')}</button></div></form>`;
   document.body.append(g);
   g.onclose = () => g.remove();
@@ -169,20 +204,11 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
   $<HTMLFormElement>('form', g).onsubmit = e => {
     e.preventDefault();
     void busy($<HTMLButtonElement>('.btn', g), async () => {
-      const file = $<HTMLInputElement>('#dPhoto').files?.[0],
-        // Read before anything is saved: a photo that does not open is said while it can still be changed.
-        photo = file ? await shrink(file) : null;
-      let x = await update(d.id, { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks'), memory: val('#dMemory') });
-      let why = '';
-      if (photo)
-        try {
-          x = await setPhoto(d.id, 'memory', photo);
-        } catch (err) {
-          why = tx('photo.notSaved', { why: (err as Error).message });
-        }
+      const x = await update(d.id, { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks'), memory: val('#dMemory') });
+      const { dream, failed } = await sendPhotos(d.id, 'memory', filesOf($<HTMLInputElement>('#dPhoto')));
       g.close();
-      then(x);
-      if (why) toast(why, 8000, true);
+      then(dream ?? x);
+      if (failed) toast(failed, 8000, true);
     });
   };
   g.showModal();

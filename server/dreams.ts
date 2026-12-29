@@ -18,7 +18,7 @@ import type { Lang } from 'descaps-common';
 import { clip, fail, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { BY_LINK, chosenShares, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
-import { isKind, photoAddress, photoResponse, removePhoto, savePhoto, webPhoto } from './photos.ts';
+import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
 import type { Body, DreamRow, Env, ListRow } from './types.ts';
 
@@ -26,7 +26,7 @@ const YEAR = 31_536_000;
 
 const sinceOf = (d: DreamRow): Since => (d.since_known ? { kind: d.since_kind, at: d.since_at } : UNKNOWN);
 /** A dream as anyone who sees it gets it: never its audience, its journal, or that others see it. */
-function view(d: DreamRow, base?: string): Dream {
+function view(d: DreamRow, photos?: Photos): Dream {
   return {
     id: d.id,
     title: d.title,
@@ -40,13 +40,13 @@ function view(d: DreamRow, base?: string): Dream {
     thanks: d.thanks,
     memory: d.memory,
     steps: parseList<Step>(d.steps),
-    photo: photoAddress(d, 'dream', base),
-    memoryPhoto: photoAddress(d, 'memory', base),
+    photos: photos?.dream ?? [],
+    memoryPhotos: photos?.memory ?? [],
     created: d.created,
   };
 }
-const ownView = (d: DreamRow, shares: ShareView[] = [], notes: Note[] = []): Dream => ({
-  ...view(d),
+const ownView = (d: DreamRow, photos?: Photos, shares: ShareView[] = [], notes: Note[] = []): Dream => ({
+  ...view(d, photos),
   own: { audience: d.audience, inbox: !!d.inbox, shares, notes },
 });
 const oldest = (rows: DreamRow[]): DreamRow[] =>
@@ -71,7 +71,8 @@ async function answer(env: Env, me: Account, id: string, lang: Lang): Promise<Re
   const notes = await env.DB.prepare('SELECT id, text, created FROM dream_notes WHERE dream_id=? ORDER BY created DESC')
     .bind(id)
     .all<Note>();
-  return json(ownView(await mine(env, me, id), (await shareViews(env, me.id, lang)).get(id), notes.results));
+  const photos = (await photosOf(env, 'd.id=?', [id])).get(id);
+  return json(ownView(await mine(env, me, id), photos, (await shareViews(env, me.id, lang)).get(id), notes.results));
 }
 
 /** GET /api/list: my whole list. Dreams deleted more than 30 days ago are erased here. */
@@ -82,6 +83,7 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
     old = 'SELECT id FROM dreams WHERE owner=? AND deleted<?';
   await env.DB.batch(
     [
+      `DELETE FROM dream_images WHERE dream_id IN (${old})`,
       `DELETE FROM dream_photos WHERE dream_id IN (${old})`,
       `DELETE FROM dream_notes WHERE dream_id IN (${old})`,
       `DELETE FROM dream_shares WHERE dream_id IN (${old})`,
@@ -97,10 +99,11 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
       .all<Note & { dream_id: string }>()
   ).results)
     notes.set(dream_id, [...(notes.get(dream_id) ?? []), n]);
-  const shares = await shareViews(env, me.id, lang);
+  const shares = await shareViews(env, me.id, lang),
+    photos = await photosOf(env, 'd.owner=? AND d.deleted IS NULL', [me.id]);
   return json({
     name: list.name,
-    dreams: oldest(rows.results).map(d => ownView(d, shares.get(d.id), notes.get(d.id))),
+    dreams: oldest(rows.results).map(d => ownView(d, photos.get(d.id), shares.get(d.id), notes.get(d.id))),
     own: { shares: shares.get('') ?? [], hidden: parseList<string>(list.hidden).filter(isCategory), link: list.link },
   } satisfies ListView);
 }
@@ -125,15 +128,21 @@ export async function saveLink(env: Env, req: Request, b: Body): Promise<Respons
   await env.DB.prepare('UPDATE dream_lists SET link=? WHERE owner=?').bind(link, me.id).run();
   return json({ link });
 }
+/** The dreams of an owner that `where` lets someone see, their photos with them. */
+async function seen(env: Env, owner: string, where: string, binds: string[], base?: string): Promise<Dream[]> {
+  const only = `d.owner=? AND ${where}`,
+    rows = await env.DB.prepare(`SELECT d.* FROM dreams d WHERE ${only}`)
+      .bind(owner, ...binds)
+      .all<DreamRow>(),
+    photos = await photosOf(env, only, [owner, ...binds], base);
+  return oldest(rows.results).map(d => view(d, photos.get(d.id)));
+}
 /** GET /api/list/as/:member (« link » for the secret link): my list as that person sees it. */
 export async function listAs(env: Env, req: Request, who: string): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
   const { where, binds } = who === 'link' ? { where: BY_LINK, binds: [] } : visible((await reachOfMember(env, me, who)).targets);
-  const rows = await env.DB.prepare(`SELECT d.* FROM dreams d WHERE d.owner=? AND ${where}`)
-    .bind(me.id, ...binds)
-    .all<DreamRow>();
-  return json({ name: list.name, dreams: oldest(rows.results).map(d => view(d)) } satisfies ListView);
+  return json({ name: list.name, dreams: await seen(env, me.id, where, binds) } satisfies ListView);
 }
 
 /** GET /api/shared: the lists someone shares with me, whole or in part. */
@@ -151,20 +160,17 @@ export async function sharedList(env: Env, req: Request, id: string): Promise<Re
   const me = await needAccount(env, req),
     { where, binds } = visible((await reach(env, me.id)).targets);
   const list = (await env.DB.prepare('SELECT * FROM dream_lists WHERE id=?').bind(id).first<ListRow>()) || fail(404, 'list.notFound');
-  const rows = await env.DB.prepare(`SELECT d.* FROM dreams d WHERE d.owner=? AND ${where}`)
-    .bind(list.owner, ...binds)
-    .all<DreamRow>();
-  if (!rows.results.length) fail(404, 'list.notFound');
-  return json({ name: list.name, dreams: oldest(rows.results).map(d => view(d)) } satisfies ListView);
+  const dreams = await seen(env, list.owner, where, binds);
+  if (!dreams.length) fail(404, 'list.notFound');
+  return json({ name: list.name, dreams } satisfies ListView);
 }
 const byLink = async (env: Env, token: string): Promise<ListRow> =>
   (await env.DB.prepare('SELECT * FROM dream_lists WHERE link=?').bind(token).first<ListRow>()) || fail(404, 'list.noLink');
 /** GET /api/link/:token: the list behind a secret link, for anyone who has it. */
 export async function linkedList(env: Env, token: string): Promise<Response> {
   const list = await byLink(env, token);
-  const rows = await env.DB.prepare(`SELECT d.* FROM dreams d WHERE d.owner=? AND ${BY_LINK}`).bind(list.owner).all<DreamRow>();
-  const base = `/api/link/${encodeURIComponent(token)}`;
-  return json({ name: list.name, dreams: oldest(rows.results).map(d => view(d, base)) } satisfies ListView);
+  const dreams = await seen(env, list.owner, BY_LINK, [], `/api/link/${encodeURIComponent(token)}`);
+  return json({ name: list.name, dreams } satisfies ListView);
 }
 
 const oneOf = <T extends string>(all: readonly T[], x: unknown): T => (all.includes(x as T) ? (x as T) : fail(400, 'dream.bad'));
@@ -218,7 +224,7 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
   if (!added.meta.changes) fail(400, 'dream.tooMany', { max: LIMITS.dreams });
   // Its page's photo; without it, the dream is kept all the same.
   const bytes = b.photoUrl ? await webPhoto(b.photoUrl) : null;
-  if (bytes) await savePhoto(env, { id, owner: me.id }, 'dream', bytes).catch(e => console.log('photo:', (e as Error).message));
+  if (bytes) await addPhoto(env, { id, owner: me.id }, 'dream', bytes).catch(e => console.log('photo:', (e as Error).message));
   return answer(env, me, id, lang);
 }
 /** PUT /api/dreams/:id: changes what is given, and nothing else. */
@@ -278,40 +284,51 @@ export async function deleteNote(env: Env, req: Request, id: string, note: strin
   return answer(env, me, id, lang);
 }
 
-/** PUT /api/dreams/:id/photo/:kind: the image's bytes as the body. */
+/** PUT /api/dreams/:id/photo/:kind: one more photo, its bytes as the body. */
 export async function putPhoto(env: Env, req: Request, id: string, kind: string, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req),
     d = await mine(env, me, id);
   if (!isKind(kind)) return fail(404, 'request.notFound');
   if (Number(req.headers.get('content-length') || 0) > LIMITS.photoBytes) fail(413, 'photo.tooBig');
-  await savePhoto(env, d, kind, new Uint8Array(await req.arrayBuffer()));
+  await addPhoto(env, d, kind, new Uint8Array(await req.arrayBuffer()));
   return answer(env, me, id, lang);
 }
-export async function deletePhoto(env: Env, req: Request, id: string, kind: string, lang: Lang): Promise<Response> {
+/** PUT /api/dreams/:id/photos { order: ids }: those of the dream or of the memory, the main one first. */
+export async function sortPhotos(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
-  if (!isKind(kind)) return fail(404, 'request.notFound');
-  await removePhoto(env, id, kind);
+  await orderPhotos(env, id, b.order);
   return answer(env, me, id, lang);
 }
-/** GET /api/dreams/:id/photo/:kind: for its owner, and whoever sees the dream. */
-export async function getPhoto(env: Env, req: Request, id: string, kind: string): Promise<Response> {
+/** PUT /api/dreams/:id/photos/:photo { author, license, source } */
+export async function putCredit(env: Env, req: Request, id: string, photo: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
-  if (!isKind(kind)) return fail(404, 'request.notFound');
+  await mine(env, me, id);
+  await creditPhoto(env, id, photo, b);
+  return answer(env, me, id, lang);
+}
+export async function deletePhoto(env: Env, req: Request, id: string, photo: string, lang: Lang): Promise<Response> {
+  const me = await needAccount(env, req);
+  await mine(env, me, id);
+  await removePhoto(env, id, photo);
+  return answer(env, me, id, lang);
+}
+/** GET /api/dreams/:id/photos/:photo: for its owner, and whoever sees the dream. */
+export async function getPhoto(env: Env, req: Request, id: string, photo: string): Promise<Response> {
+  const me = await needAccount(env, req);
   const { where, binds } = visible((await reach(env, me.id)).targets);
   const seen = await env.DB.prepare(`SELECT 1 FROM dreams d WHERE d.id=? AND (d.owner=? OR ${where})`)
     .bind(id, me.id, ...binds)
     .first();
   if (!seen) fail(404, 'dream.notFound');
-  return photoResponse(env, id, kind, YEAR);
+  return photoResponse(env, id, photo, YEAR);
 }
-/** GET /api/link/:token/dreams/:id/photo/:kind. Kept an hour only: the link can be ended. */
-export async function linkedPhoto(env: Env, token: string, id: string, kind: string): Promise<Response> {
+/** GET /api/link/:token/dreams/:id/photos/:photo. Kept an hour only: the link can be ended. */
+export async function linkedPhoto(env: Env, token: string, id: string, photo: string): Promise<Response> {
   const list = await byLink(env, token);
-  if (!isKind(kind)) return fail(404, 'request.notFound');
   const seen = await env.DB.prepare(`SELECT 1 FROM dreams d WHERE d.id=? AND d.owner=? AND ${BY_LINK}`).bind(id, list.owner).first();
   if (!seen) fail(404, 'dream.notFound');
-  return photoResponse(env, id, kind, 3600);
+  return photoResponse(env, id, photo, 3600);
 }
 
 /** POST /api/read { url } */

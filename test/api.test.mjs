@@ -99,7 +99,8 @@ const JULES = 't-jules',
   FANNY = 't-fan',
   SAM = 't-sam',
   LEA = 't-lea',
-  MAX = 't-max';
+  MAX = 't-max',
+  NOE = 't-noe';
 /** Changes Potluck's database while the app runs: someone joins or leaves a group or a family. */
 const potluck = sql => wrangler('d1', 'execute', 'PL', '--command', sql);
 const own = sql => JSON.parse(wrangler('d1', 'execute', 'DB', '--json', '--command', sql).toString())[0].results;
@@ -167,9 +168,9 @@ test('nothing without an account', async () => {
     ['POST', '/dreams/x/restore'],
     ['POST', '/dreams/x/notes'],
     ['DELETE', '/dreams/x/notes/y'],
-    ['GET', '/dreams/x/photo/dream'],
+    ['GET', '/dreams/x/photos/x'],
     ['PUT', '/dreams/x/photo/dream'],
-    ['DELETE', '/dreams/x/photo/dream'],
+    ['DELETE', '/dreams/x/photos/x'],
   ])
     await no(401, 'account.loginRequired', m, p, m === 'POST' || m === 'PUT' ? {} : null);
 });
@@ -265,7 +266,9 @@ test('only the owner changes anything, even a dream that is shared', async () =>
     ['POST', p + '/restore', {}],
     ['POST', p + '/notes', { text: 'x' }],
     ['DELETE', `${p}/notes/${note}`],
-    ['DELETE', p + '/photo/dream'],
+    ['DELETE', p + '/photos/x'],
+    ['PUT', p + '/photos', { order: [] }],
+    ['PUT', p + '/photos/x', {}],
   ])
     await no(404, 'dream.notFound', m, path, b, FANNY);
   assert.equal((await putPhoto(p + '/photo/dream', FANNY)).status, 404);
@@ -297,7 +300,7 @@ test('photos: seen by those who see the dream, and nobody else', async () => {
   for (const k of ['boots', 'some', 'private', 'inbox']) {
     const r = await putPhoto(`/dreams/${D[k]}/photo/dream`, JULES);
     assert.equal(r.status, 200);
-    urls[k] = (await r.json()).photo;
+    urls[k] = (await r.json()).photos[0].url;
   }
   const status = async (k, who) => (await photo(urls[k], who)).status;
   for (const k of Object.keys(urls)) {
@@ -319,6 +322,99 @@ test('photos: seen by those who see the dream, and nobody else', async () => {
   assert.equal((await putPhoto(`/dreams/${D.boots}/photo/other`, JULES)).status, 404);
 });
 
+test('several photos: in the order chosen, with their credit, each on its own; only for the owner to change', async () => {
+  const p = `/dreams/${D.boots}`;
+  for (const k of ['boots', 'some', 'private', 'inbox'])
+    D[k + 'Photo'] = (await ok('GET', '/list', null, JULES)).dreams.find(d => d.id === D[k]).photos[0].id;
+  assert.equal((await putPhoto(p + '/photo/dream', JULES)).status, 200);
+  const d = await (await putPhoto(p + '/photo/memory', JULES)).json();
+  assert.deepEqual([d.photos.length, d.memoryPhotos.length], [2, 1]);
+  const [a, b] = d.photos.map(x => x.id),
+    m = d.memoryPhotos[0].id;
+  const order = async o => (await ok('PUT', p + '/photos', { order: o }, JULES)).photos.map(x => x.id);
+  assert.deepEqual(await order([b, a]), [b, a]);
+  assert.deepEqual(await order([a]), [a, b], 'one left out stays, after the others');
+  assert.deepEqual(await order([b, D.privatePhoto, 'nope']), [b, a], "another dream's is not moved here");
+  assert.deepEqual(await order([a, b]), [a, b]);
+  await no(400, 'dream.bad', 'PUT', p + '/photos', { order: 'x' }, JULES);
+  const credit = { author: ' Ana Ruiz ', license: 'CC BY 4.0', source: 'exemple.ca/photo' };
+  const c = (await ok('PUT', `${p}/photos/${a}`, credit, JULES)).photos[0];
+  assert.deepEqual([c.id, c.author, c.license, c.source], [a, 'Ana Ruiz', 'CC BY 4.0', 'https://exemple.ca/photo']);
+  await no(400, 'link.badUrl', 'PUT', `${p}/photos/${a}`, { source: 'javascript:alert(1)' }, JULES);
+  await no(404, 'photo.none', 'PUT', `${p}/photos/${D.privatePhoto}`, credit, JULES);
+  // Fanny sees the dream, its photos and their credit, and changes none of it.
+  const l = (await ok('GET', '/shared', null, FANNY))[0].id,
+    seenBy = (await ok('GET', '/shared/' + l, null, FANNY)).dreams.find(x => x.id === D.boots);
+  assert.deepEqual([seenBy.photos[0].author, seenBy.photos.length, seenBy.memoryPhotos.length], ['Ana Ruiz', 2, 1]);
+  for (const x of [a, b, m]) {
+    assert.equal((await photo(`/api${p}/photos/${x}`, FANNY)).status, 200);
+    assert.equal((await photo(`/api${p}/photos/${x}`, SAM)).status, 404);
+    assert.equal((await photo(`/api${p}/photos/${x}`)).status, 401);
+    await no(404, 'dream.notFound', 'DELETE', `${p}/photos/${x}`, null, FANNY);
+    await no(404, 'dream.notFound', 'PUT', `${p}/photos/${x}`, credit, FANNY);
+  }
+  await no(404, 'dream.notFound', 'PUT', p + '/photos', { order: [b, a] }, FANNY);
+  assert.equal((await putPhoto(p + '/photo/dream', FANNY)).status, 404);
+  assert.equal((await photo(`/api${p}/photos/${D.privatePhoto}`, FANNY)).status, 404, 'a private one, asked for through a dream one sees');
+});
+
+test('twelve photos at most, of a dream as of its memory, even when sent at once', async () => {
+  const { id } = await ok('POST', '/dreams', { title: 'Album', category: 'joy', since: year }, NOE);
+  const all = await Promise.all(Array.from({ length: 15 }, () => putPhoto(`/dreams/${id}/photo/dream`, NOE)));
+  assert.deepEqual(all.map(r => r.status).sort(), [...Array(12).fill(200), 400, 400, 400]);
+  const refused = await putPhoto(`/dreams/${id}/photo/dream`, NOE);
+  assert.equal((await refused.json()).code, 'photo.tooMany');
+  const d = await (await putPhoto(`/dreams/${id}/photo/memory`, NOE)).json();
+  assert.deepEqual([d.photos.length, d.memoryPhotos.length, new Set(d.photos.map(p => p.id)).size], [12, 1, 12]);
+  const less = await ok('DELETE', `/dreams/${id}/photos/${d.photos[3].id}`, null, NOE);
+  assert.deepEqual(
+    less.photos.map(p => p.id),
+    d.photos.filter((_, i) => i !== 3).map(p => p.id),
+  );
+  assert.equal((await photo(d.photos[3].url, NOE)).status, 404);
+  await no(404, 'photo.none', 'DELETE', `/dreams/${id}/photos/${d.photos[3].id}`, null, NOE);
+  await ok('DELETE', '/dreams/' + id, null, NOE);
+});
+
+test('photos stop at the room there is, for one account and for all', async () => {
+  const { id } = await ok('POST', '/dreams', { title: 'Lourd', category: 'joy', since: year }, NOE);
+  const heavy = (dream, bytes) =>
+    wrangler(
+      'd1',
+      'execute',
+      'DB',
+      '--command',
+      `INSERT OR REPLACE INTO dream_images (id,dream_id,kind,pos,type,bytes,data) VALUES ('heavy','${dream}','memory',0,'image/png',${bytes},x'00')`,
+    );
+  const code = async () => (await (await putPhoto(`/dreams/${id}/photo/dream`, NOE)).json()).code;
+  heavy(id, 59_999_990);
+  assert.equal(await code(), 'photo.full');
+  heavy(D.private, 299_999_990);
+  assert.equal(await code(), 'photo.noRoom');
+  wrangler('d1', 'execute', 'DB', '--command', "DELETE FROM dream_images WHERE id='heavy'");
+  assert.equal(await code(), undefined);
+  await ok('DELETE', '/dreams/' + id, null, NOE);
+});
+
+test('what the code from before writes in dream_photos follows in dream_images', async () => {
+  const { id } = await ok('POST', '/dreams', { title: 'Avant', category: 'joy', since: year }, NOE);
+  const of = () => own(`SELECT kind, type, bytes, hex(data) data FROM dream_images WHERE dream_id='${id}'`);
+  const old = sql => wrangler('d1', 'execute', 'DB', '--command', sql);
+  const save = data => `INSERT INTO dream_photos (dream_id, kind, type, data) VALUES ('${id}','dream','image/png',x'${data}')
+      ON CONFLICT (dream_id, kind) DO UPDATE SET type=excluded.type, data=excluded.data`;
+  old(save('AA'));
+  assert.deepEqual(of(), [{ kind: 'dream', type: 'image/png', bytes: 1, data: 'AA' }]);
+  old(save('BBCC'));
+  assert.deepEqual(of(), [{ kind: 'dream', type: 'image/png', bytes: 2, data: 'BBCC' }]);
+  old(`DELETE FROM dream_photos WHERE dream_id='${id}'`);
+  assert.deepEqual(of(), []);
+  // One removed here is removed from there too.
+  old(save('AA'));
+  await ok('DELETE', `/dreams/${id}/photos/${id}-dream`, null, NOE);
+  assert.deepEqual(own(`SELECT COUNT(*) n FROM dream_photos WHERE dream_id='${id}'`), [{ n: 0 }]);
+  await ok('DELETE', '/dreams/' + id, null, NOE);
+});
+
 test('the secret link: what follows the list only, without an account, until it is ended', async () => {
   const { link } = await ok('PUT', '/list/link', { on: true }, JULES);
   assert.ok(link.length >= 32);
@@ -326,15 +422,31 @@ test('the secret link: what follows the list only, without an account, until it 
   assert.deepEqual(titles(l), ['Aurores', 'Des bottes']);
   assert.ok(!JSON.stringify(l).includes('Secret du journal') && !('own' in l) && l.dreams.every(d => !('own' in d)));
   const boots = l.dreams.find(d => d.title === 'Des bottes');
-  assert.ok(boots.photo.startsWith('/api/link/'));
-  assert.equal((await photo(boots.photo)).status, 200);
-  for (const k of ['some', 'private', 'inbox']) assert.equal((await photo(`/api/link/${link}/dreams/${D[k]}/photo/dream`)).status, 404, k);
+  assert.deepEqual(
+    boots.photos.map(p => [p.author, p.license, p.source]),
+    [
+      ['Ana Ruiz', 'CC BY 4.0', 'https://exemple.ca/photo'],
+      [null, null, null],
+    ],
+    'the credits come with the photos',
+  );
+  for (const p of [...boots.photos, ...boots.memoryPhotos]) {
+    assert.ok(p.url.startsWith('/api/link/'));
+    assert.equal((await photo(p.url)).status, 200);
+  }
+  assert.equal(boots.memoryPhotos.length, 1);
+  // Someone who guesses the id of a photo the link does not show: neither at its dream, nor through one it shows.
+  for (const k of ['some', 'private', 'inbox']) {
+    const id = D[k + 'Photo'];
+    for (const dream of [D[k], D.boots]) assert.equal((await photo(`/api/link/${link}/dreams/${dream}/photos/${id}`)).status, 404, k);
+  }
   const again = (await ok('PUT', '/list/link', { on: true }, JULES)).link;
   assert.notEqual(again, link);
   await no(404, 'list.noLink', 'GET', '/link/' + link);
   await ok('PUT', '/list/link', { on: false }, JULES);
   await no(404, 'list.noLink', 'GET', '/link/' + again);
-  assert.equal((await photo(`/api/link/${again}/dreams/${D.boots}/photo/dream`)).status, 404);
+  assert.equal((await photo(boots.photos[0].url.replace(link, again))).status, 404);
+  assert.equal((await photo(boots.photos[0].url)).status, 404);
   for (const t of ['null', 'NULL', '%00']) assert.equal((await api('GET', '/link/' + t)).status, 404);
 });
 
@@ -380,7 +492,7 @@ test('the bin: out of sight, brought back whole, erased after 30 days', async ()
   const p = `/dreams/${D.boots}`;
   await ok('DELETE', p, null, JULES);
   assert.deepEqual(await seen(FANNY), ['Aurores', 'Pour Léa']);
-  assert.equal((await photo(`/api${p}/photo/dream`, FANNY)).status, 404);
+  assert.equal((await photo(`/api${p}/photos/${D.bootsPhoto}`, FANNY)).status, 404);
   assert.deepEqual(
     (await ok('GET', '/bin', null, JULES)).map(d => d.title),
     ['Des bottes'],
@@ -389,7 +501,8 @@ test('the bin: out of sight, brought back whole, erased after 30 days', async ()
   await no(404, 'dream.notFound', 'PUT', p, { title: 'X' }, JULES);
   const back = await ok('POST', p + '/restore', {}, JULES);
   assert.equal(back.own.notes[0].text, 'Secret du journal');
-  assert.ok(back.photo);
+  assert.equal(back.photos.length, 2);
+  assert.equal(back.memoryPhotos.length, 1);
   await ok('DELETE', p, null, JULES);
   wrangler('d1', 'execute', 'DB', '--command', `UPDATE dreams SET deleted='2020-01-01T00:00:00.000Z' WHERE id='${D.boots}'`);
   await ok('GET', '/list', null, FANNY);
@@ -398,7 +511,7 @@ test('the bin: out of sight, brought back whole, erased after 30 days', async ()
   assert.deepEqual(await ok('GET', '/bin', null, JULES), []);
   assert.deepEqual(
     own(
-      `SELECT (SELECT COUNT(*) FROM dream_notes WHERE dream_id='${D.boots}') n, (SELECT COUNT(*) FROM dream_photos WHERE dream_id='${D.boots}') p`,
+      `SELECT (SELECT COUNT(*) FROM dream_notes WHERE dream_id='${D.boots}') n, (SELECT COUNT(*) FROM dream_images WHERE dream_id='${D.boots}') p`,
     ),
     [{ n: 0, p: 0 }],
   );
@@ -443,5 +556,5 @@ test('unknown addresses and broken requests', async () => {
   await no(404, 'request.notFound', 'GET', '/nope', null, JULES);
   const r = await fetch(BASE + '/api/dreams', { method: 'POST', headers: { cookie: `pl_session=${JULES}` }, body: '{' });
   assert.equal(r.status, 400);
-  assert.equal((await api('GET', '/dreams/%/photo/dream', null, JULES)).status, 404);
+  assert.equal((await api('GET', '/dreams/%/photos/x', null, JULES)).status, 404);
 });

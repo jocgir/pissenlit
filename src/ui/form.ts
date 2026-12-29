@@ -9,9 +9,9 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go } from './nav.ts';
-import { shrink } from './photo.ts';
+import { filesOf, sendPhotos } from './photo.ts';
 import { pickerValue, sharePicker, wirePickers } from './share.ts';
-import { create, href, MINE, setPhoto, shareGroups, update } from './store.ts';
+import { create, href, MINE, shareGroups, update } from './store.ts';
 import { listNames, sinceText, today } from './words.ts';
 
 const thisYear = (): number => new Date().getFullYear();
@@ -121,7 +121,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   }
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}">${esc(e.why)}</textarea>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
-  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*">`}
+  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>`}
   <fieldset class="plain"><legend>${h('form.audience')}</legend>${radio('list', h('form.asList'), esc(listNames(o.list)))}${groups.length ? radio('some', h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>${radio('private', h('form.private'), h('form.privateHint'))}</fieldset>
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
@@ -164,23 +164,18 @@ export async function viewForm(id: string | null, category: string | null): Prom
         go(back.slice(1));
         return;
       }
-      const file = $<HTMLInputElement>('#file').files?.[0];
-      await plant(now, file ? await shrink(file) : null, () => dropDraft(draftKey));
+      await plant(now, filesOf($<HTMLInputElement>('#file')), () => dropDraft(draftKey));
     });
   };
 }
-/** Makes a dream, then sends its photo, then shows it: a photo refused does not lose the dream. */
-export async function plant(b: DreamInput, photo: Blob | null, made: () => void): Promise<void> {
+/** Makes a dream, then sends its photos, then shows it: a photo refused loses neither the dream nor the others. */
+export async function plant(b: DreamInput, photos: Blob[], made: () => void): Promise<void> {
   const d = await create(b);
   made();
   // The page's own photo, which the server fetches: too big or refused, it is said.
-  let why = b.photoUrl && !d.photo ? tx('photo.notSaved', { why: tx('photo.unreadable') }) : '';
-  if (photo)
-    try {
-      await setPhoto(d.id, 'dream', photo);
-    } catch (e) {
-      why = tx('photo.notSaved', { why: (e as Error).message });
-    }
+  const why =
+    (b.photoUrl && !d.photos.length ? tx('photo.notSaved', { why: tx('photo.unreadable') }) : '') ||
+    (await sendPhotos(d.id, 'dream', photos)).failed;
   go(b.inbox ? '' : href(MINE, 'd', d.id).slice(1));
   toast(why || tx(b.inbox ? 'link.kept' : 'dream.planted'), why ? 8000 : 2600, !!why);
 }

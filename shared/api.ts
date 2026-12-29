@@ -53,6 +53,14 @@ export interface Note {
   text: string;
   created: string;
 }
+/** A photo's address, and its credit if it has one. */
+export interface Photo {
+  id: string;
+  url: string;
+  author: string | null;
+  license: string | null;
+  source: string | null;
+}
 export interface Dream {
   id: string;
   title: string;
@@ -66,8 +74,9 @@ export interface Dream {
   thanks: string | null;
   memory: string | null;
   steps: Step[];
-  photo: string | null;
-  memoryPhoto: string | null;
+  /** In order, the main one first. */
+  photos: Photo[];
+  memoryPhotos: Photo[];
   created: string;
   /** What only its owner gets. */
   own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[] };

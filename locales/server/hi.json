@@ -18,6 +18,8 @@
   "photo.tooBig": "फ़ोटो बहुत बड़ी है।",
   "photo.badType": "यह फ़ाइल फ़ोटो नहीं है (JPEG, PNG, WebP या GIF)।",
   "photo.full": "आपकी फ़ोटो ने पूरी तय जगह भर दी है। नई जोड़ने के लिए कोई एक हटाएँ।",
+  "photo.tooMany": "अधिकतम {max} तस्वीरें। नई जोड़ने के लिए एक हटाएँ।",
+  "photo.noRoom": "अभी Pissenlit में नई तस्वीरों के लिए जगह नहीं है।",
   "photo.none": "इस सपने की कोई फ़ोटो नहीं है।",
   "link.badUrl": "यह वेब पता मान्य नहीं है।",
   "mail.appName": "Pissenlit"

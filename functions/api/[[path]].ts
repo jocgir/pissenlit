@@ -43,13 +43,15 @@ on('DELETE', '/dreams/:id', (env, req, b, { id }) => dreams.deleteDream(env, req
 on('POST', '/dreams/:id/restore', (env, req, b, { id }, lang) => dreams.restoreDream(env, req, id, lang));
 on('POST', '/dreams/:id/notes', (env, req, b, { id }, lang) => dreams.addNote(env, req, id, b, lang));
 on('DELETE', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dreams.deleteNote(env, req, id, note, lang));
-on('GET', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }) => dreams.getPhoto(env, req, id, kind));
 on('PUT', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.putPhoto(env, req, id, kind, lang), true);
-on('DELETE', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.deletePhoto(env, req, id, kind, lang));
+on('PUT', '/dreams/:id/photos', (env, req, b, { id }, lang) => dreams.sortPhotos(env, req, id, b, lang));
+on('GET', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }) => dreams.getPhoto(env, req, id, photo));
+on('PUT', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }, lang) => dreams.putCredit(env, req, id, photo, b, lang));
+on('DELETE', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }, lang) => dreams.deletePhoto(env, req, id, photo, lang));
 on('GET', '/shared', (env, req) => dreams.sharedLists(env, req));
 on('GET', '/shared/:id', (env, req, b, { id }) => dreams.sharedList(env, req, id));
 on('GET', '/link/:token', (env, req, b, { token }) => dreams.linkedList(env, token));
-on('GET', '/link/:token/dreams/:id/photo/:kind', (env, req, b, { token, id, kind }) => dreams.linkedPhoto(env, token, id, kind));
+on('GET', '/link/:token/dreams/:id/photos/:photo', (env, req, b, { token, id, photo }) => dreams.linkedPhoto(env, token, id, photo));
 
 const decoded = (v: string): string => {
   try {

@@ -1,18 +1,39 @@
-// The photos: at most one of the dream and one of the day it came true. They are kept in the database, in a table of
-// their own; only this module reads or writes them, so they could move elsewhere (R2) without touching the rest.
-// The page shrinks a photo before sending it; one from the web is kept as is, and skipped when too big. The type is
-// read from the bytes, never from what the sender says. A new photo has a new address, so each is cached long.
+// The photos: up to twelve of the dream and twelve of the day it came true, in order, the main one first; each may have
+// a credit. They are kept in the database, in a table of their own; only this module reads or writes them, so they could
+// move elsewhere (R2) without touching the rest. The page shrinks a photo before sending it; one from the web is kept as
+// is, and skipped when too big. The type is read from the bytes, never from what the sender says. A photo never changes
+// at its address, so each is cached long. Who may see one is checked by the callers: whoever sees its dream.
+import type { Photo } from '../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../shared/dream.ts';
-import { fail, safeUrl } from './util.ts';
-import type { DreamRow, Env } from './types.ts';
+import { clip, fail, rid, safeUrl } from './util.ts';
+import type { Body, DreamRow, Env } from './types.ts';
 
-export const isKind = (x: string): x is PhotoKind => x === 'dream' || x === 'memory';
-const COLUMN: Record<PhotoKind, 'photo' | 'memory_photo'> = { dream: 'photo', memory: 'memory_photo' };
+export const isKind = (x: unknown): x is PhotoKind => x === 'dream' || x === 'memory';
 
-/** The address of a dream's photo under `base` (the API's, or a secret link's), or null. */
-export function photoAddress(d: DreamRow, kind: PhotoKind, base = '/api'): string | null {
-  const v = d[COLUMN[kind]];
-  return v ? `${base}/dreams/${encodeURIComponent(d.id)}/photo/${kind}?v=${v}` : null;
+export type Photos = Record<PhotoKind, Photo[]>;
+interface PhotoRow extends Omit<Photo, 'url'> {
+  dream_id: string;
+  kind: PhotoKind;
+}
+/**
+ * The photos of the dreams « d » that `where` keeps, by dream: their addresses and credits, never their bytes. `base`: what
+ * the addresses start with (the API's, or a secret link's).
+ */
+export async function photosOf(env: Env, where: string, binds: string[], base = '/api'): Promise<Map<string, Photos>> {
+  const rows = await env.DB.prepare(`SELECT p.id, p.dream_id, p.kind, p.author, p.license, p.source
+    FROM dream_images p JOIN dreams d ON d.id=p.dream_id WHERE ${where} ORDER BY p.dream_id, p.kind, p.pos, p.id`)
+    .bind(...binds)
+    .all<PhotoRow>();
+  const of = new Map<string, Photos>();
+  for (const { dream_id, kind, id, ...credit } of rows.results) {
+    if (!of.has(dream_id)) of.set(dream_id, { dream: [], memory: [] });
+    of.get(dream_id)![kind].push({
+      id,
+      url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}`,
+      ...credit,
+    });
+  }
+  return of;
 }
 
 /** The image type of some bytes: JPEG, PNG, WebP or GIF, else null. */
@@ -25,34 +46,57 @@ export function imageType(b: Uint8Array): string | null {
   return null;
 }
 
-/** Keeps a photo in place of the one it had. */
-export async function savePhoto(env: Env, d: Pick<DreamRow, 'id' | 'owner'>, kind: PhotoKind, bytes: Uint8Array): Promise<void> {
+const COUNT = '(SELECT COUNT(*) FROM dream_images WHERE dream_id=?1 AND kind=?2)',
+  USED = '(SELECT COALESCE(SUM(p.bytes), 0) FROM dream_images p JOIN dreams d ON d.id=p.dream_id WHERE d.owner=?3)',
+  ALL = '(SELECT COALESCE(SUM(bytes), 0) FROM dream_images)';
+/** Adds a photo after those there are. The limits are checked as it is written: two sent at once cannot both pass. */
+export async function addPhoto(env: Env, d: Pick<DreamRow, 'id' | 'owner'>, kind: PhotoKind, bytes: Uint8Array): Promise<void> {
   if (!bytes.length) fail(400, 'photo.badType');
   if (bytes.length > LIMITS.photoBytes) fail(413, 'photo.tooBig');
-  const type = imageType(bytes) || fail(415, 'photo.badType');
-  const used = await env.DB.prepare(`SELECT COALESCE(SUM(LENGTH(p.data)), 0) n FROM dream_photos p JOIN dreams d ON d.id=p.dream_id
-    WHERE d.owner=? AND NOT (p.dream_id=? AND p.kind=?)`)
-    .bind(d.owner, d.id, kind)
-    .first<{ n: number }>();
-  if ((used?.n ?? 0) + bytes.length > LIMITS.accountBytes) fail(413, 'photo.full');
-  const col = COLUMN[kind];
-  await env.DB.batch([
-    env.DB.prepare(`INSERT INTO dream_photos (dream_id, kind, type, data) VALUES (?,?,?,?)
-      ON CONFLICT (dream_id, kind) DO UPDATE SET type=excluded.type, data=excluded.data`).bind(d.id, kind, type, bytes),
-    env.DB.prepare(`UPDATE dreams SET ${col}=MAX(${col}+1, ?) WHERE id=?`).bind(Date.now(), d.id),
-  ]);
+  const type = imageType(bytes) || fail(415, 'photo.badType'),
+    n = bytes.length;
+  const added = await env.DB.prepare(`INSERT INTO dream_images (id, dream_id, kind, pos, type, bytes, data)
+    SELECT ?4, ?1, ?2, (SELECT COALESCE(MAX(pos) + 1, 0) FROM dream_images WHERE dream_id=?1 AND kind=?2), ?5, ?6, ?7
+    WHERE ${COUNT} < ${LIMITS.photos} AND ${USED} + ?6 <= ${LIMITS.accountBytes} AND ${ALL} + ?6 <= ${LIMITS.allBytes}`)
+    .bind(d.id, kind, d.owner, rid(), type, n, bytes)
+    .run();
+  if (added.meta.changes) return;
+  const is = (await env.DB.prepare(`SELECT ${COUNT} count, ${USED} used`)
+    .bind(d.id, kind, d.owner)
+    .first<{ count: number; used: number }>())!;
+  if (is.count >= LIMITS.photos) fail(400, 'photo.tooMany', { max: LIMITS.photos });
+  fail(413, is.used + n > LIMITS.accountBytes ? 'photo.full' : 'photo.noRoom');
 }
-export async function removePhoto(env: Env, id: string, kind: PhotoKind): Promise<void> {
-  await env.DB.batch([
-    env.DB.prepare('DELETE FROM dream_photos WHERE dream_id=? AND kind=?').bind(id, kind),
-    env.DB.prepare(`UPDATE dreams SET ${COLUMN[kind]}=0 WHERE id=?`).bind(id),
+/** Removes one, and what dream_photos may still have of it. */
+export async function removePhoto(env: Env, dream: string, id: string): Promise<void> {
+  const [gone] = await env.DB.batch([
+    env.DB.prepare('DELETE FROM dream_images WHERE dream_id=? AND id=?').bind(dream, id),
+    env.DB.prepare("DELETE FROM dream_photos WHERE dream_id=? AND dream_id || '-' || kind=?").bind(dream, id),
   ]);
+  if (!gone.meta.changes) fail(404, 'photo.none');
+}
+/** Puts these first, in this order; any other (added meanwhile on another device) stays after them. */
+export async function orderPhotos(env: Env, dream: string, raw: unknown): Promise<void> {
+  if (!Array.isArray(raw) || raw.length > 2 * LIMITS.photos || raw.some(x => typeof x !== 'string')) fail(400, 'dream.bad');
+  const order = JSON.stringify(raw);
+  await env.DB.prepare(`UPDATE dream_images SET pos=COALESCE((SELECT key FROM json_each(?1) WHERE value=dream_images.id), pos + 1000)
+    WHERE dream_id=?2 AND kind IN (SELECT kind FROM dream_images WHERE dream_id=?2 AND id IN (SELECT value FROM json_each(?1)))`)
+    .bind(order, dream)
+    .run();
+}
+/** Says whose photo it is: author, license, where it comes from. Each may be left empty. */
+export async function creditPhoto(env: Env, dream: string, id: string, b: Body): Promise<void> {
+  const source = clip(b.source, LIMITS.url) && (safeUrl(b.source) || fail(400, 'link.badUrl'));
+  const r = await env.DB.prepare('UPDATE dream_images SET author=?, license=?, source=? WHERE dream_id=? AND id=?')
+    .bind(clip(b.author, LIMITS.credit), clip(b.license, LIMITS.credit), source, dream, id)
+    .run();
+  if (!r.meta.changes) fail(404, 'photo.none');
 }
 /** A photo's bytes, for whoever was checked to see its dream. `seconds`: how long their browser may keep it. */
-export async function photoResponse(env: Env, id: string, kind: PhotoKind, seconds: number): Promise<Response> {
+export async function photoResponse(env: Env, dream: string, id: string, seconds: number): Promise<Response> {
   const p =
-    (await env.DB.prepare('SELECT type, data FROM dream_photos WHERE dream_id=? AND kind=?')
-      .bind(id, kind)
+    (await env.DB.prepare('SELECT type, data FROM dream_images WHERE dream_id=? AND id=?')
+      .bind(dream, id)
       .first<{ type: string; data: ArrayBuffer | number[] }>()) || fail(404, 'photo.none');
   return new Response(p.data instanceof ArrayBuffer ? p.data : new Uint8Array(p.data), {
     headers: { 'content-type': p.type, 'cache-control': `private, max-age=${seconds}`, 'x-content-type-options': 'nosniff' },

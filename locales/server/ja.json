@@ -18,6 +18,8 @@
   "photo.tooBig": "写真が大きすぎます。",
   "photo.badType": "このファイルは写真ではありません（JPEG、PNG、WebP、GIF）。",
   "photo.full": "写真の保存容量がいっぱいです。追加するには1枚削除してください。",
+  "photo.tooMany": "写真は最大{max}枚です。追加するには1枚外してください。",
+  "photo.noRoom": "現在、Pissenlit に新しい写真を保存する空きがありません。",
   "photo.none": "この夢には写真がありません。",
   "link.badUrl": "このウェブアドレスは正しくありません。",
   "mail.appName": "Pissenlit"

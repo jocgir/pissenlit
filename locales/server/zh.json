@@ -18,6 +18,8 @@
   "photo.tooBig": "照片太大了。",
   "photo.badType": "这个文件不是照片（JPEG、PNG、WebP 或 GIF）。",
   "photo.full": "你的照片已占满可用空间。移除一张才能添加新的。",
+  "photo.tooMany": "最多 {max} 张照片。请先移除一张再添加。",
+  "photo.noRoom": "Pissenlit 目前没有空间存放新照片。",
   "photo.none": "这个梦想没有照片。",
   "link.badUrl": "这个网址无效。",
   "mail.appName": "Pissenlit"

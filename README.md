@@ -9,8 +9,10 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 ## What it does
 
 - **Dreams**, in fifteen categories (each may be hidden): since when (not
-  specified, a year, about so many years, childhood, an exact day), why, a link, a loose deadline, small steps, a photo.
-- **Come true**: the day, thanks to whom, a few words and a photo of the memory.
+  specified, a year, about so many years, childhood, an exact day), why, a link, a loose deadline, small steps.
+- **Come true**: the day, thanks to whom, a few words and photos of the memory.
+- **Photos**: up to twelve of a dream, and twelve of its memory, in the order chosen, each with an optional credit (author,
+  license, link). They take turns on the tiles, one at a time, unless less motion is asked for.
 - **A journal** per dream, for its owner alone.
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
@@ -41,8 +43,10 @@ app come from [descaps-common](https://github.com/jocgir/descaps-common).
 - `DB` is Pigeon's database, where Pissenlit has its own tables (`dream…`), tracked in `pissenlit_migrations`.
 - `PL` is the shared database of descaps.ca (Potluck's). Pissenlit reads the groups and signs people in; it never changes
   its schema.
-- Photos are kept in the database, shrunk by the page first; only [server/photos.ts](server/photos.ts) touches them, so
-  they can move elsewhere.
+- Photos are kept in the database, shrunk by the page first (about 300 KB each); an account may keep 60 MB of them, and
+  all the accounts together 300 MB, as the database is Pigeon's too and stops at 500 MB. Only
+  [server/photos.ts](server/photos.ts) touches them, so they can move elsewhere. `dream_photos`, from before there could
+  be several, is only kept as it was.
 
 ## Run it
 

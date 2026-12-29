@@ -1,21 +1,58 @@
-// Photos, made lighter in the page before they are sent. Drawn again, they also lose where they were taken (EXIF).
-import { LIMITS } from '../../shared/dream.ts';
+// Photos, made lighter in the page before they are sent, one by one: each is saved or refused on its own. Drawn again,
+// they also lose where they were taken (EXIF).
+import type { Dream } from '../../shared/api.ts';
+import { LIMITS, type PhotoKind } from '../../shared/dream.ts';
+import { toast } from './dom.ts';
 import { tx } from './lang.ts';
+import { setPhoto } from './store.ts';
 
-/** A photo made lighter: at most 1600 px on its longest side, JPEG, under the server's limit. */
+/** From the finest to the lightest: the longest side, and the JPEG quality. */
+const TRIES = [
+  [1600, 0.82],
+  [1600, 0.7],
+  [1280, 0.7],
+  [1280, 0.58],
+  [1024, 0.6],
+] as const;
+/** A photo made lighter: the finest that fits in LIMITS.photoTarget, or the lightest when none does. */
 export async function shrink(file: Blob): Promise<Blob> {
   const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => {
     throw new Error(tx('photo.unreadable'));
   });
-  const scale = Math.min(1, 1600 / Math.max(img.width, img.height));
   const c = document.createElement('canvas');
-  c.width = Math.round(img.width * scale);
-  c.height = Math.round(img.height * scale);
-  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
-  img.close();
-  for (const q of [0.85, 0.7, 0.55]) {
-    const b = await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', q));
-    if (b && b.size <= LIMITS.photoBytes) return b;
+  let best: Blob | null = null;
+  for (const [side, quality] of TRIES) {
+    const scale = Math.min(1, side / Math.max(img.width, img.height));
+    c.width = Math.max(1, Math.round(img.width * scale));
+    c.height = Math.max(1, Math.round(img.height * scale));
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    const b = await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', quality));
+    if (b && (!best || b.size < best.size)) best = b;
+    if (best && best.size <= LIMITS.photoTarget) break;
   }
-  throw new Error(tx('photo.tooBig'));
+  img.close();
+  if (!best || best.size > LIMITS.photoBytes) throw new Error(tx('photo.tooBig'));
+  return best;
 }
+
+/**
+ * Sends photos to a dream, one after the other, and says how far it is; one that fails does not stop the others. Gives the
+ * dream with those that made it (undefined when none did), and what to say of those that did not.
+ */
+export async function sendPhotos(id: string, kind: PhotoKind, files: Blob[]): Promise<{ dream?: Dream; failed: string }> {
+  let dream: Dream | undefined,
+    lost = 0,
+    why = '';
+  for (const [i, f] of files.entries()) {
+    if (files.length > 1) toast(tx('photos.sending', { n: i + 1, total: files.length }), 60_000);
+    try {
+      dream = await setPhoto(id, kind, await shrink(f));
+    } catch (e) {
+      lost++;
+      why ||= (e as Error).message;
+    }
+  }
+  if (files.length > 1) toast(tx('photos.added', { n: files.length - lost }));
+  return { dream, failed: lost ? tx('photos.failed', { n: lost, why }) : '' };
+}
+export const filesOf = (i: HTMLInputElement | null): File[] => [...(i?.files ?? [])];
