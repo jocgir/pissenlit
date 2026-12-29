@@ -402,8 +402,42 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       created: c.created,
       notes,
     };
+    /** Whether a dream in clear says all that this one does; its photos are counted apart. */
+    const isIt = (is: Dream): boolean =>
+      is.own?.audience === 'private' &&
+      words({ ...fromDream(is).what, notes: [] }) ===
+        words({ ...c, notes: [], created: is.created, doneOn: body.doneOn!, origin: undefined, moved: undefined }) &&
+      J(is.own.notes.map(n => n.text).sort()) === J(notes.map(n => n.text).sort());
+    /** Whether the photos of a dream in clear are the first ones of this entry, byte for byte. */
+    const within = async (is: Dream): Promise<boolean> => {
+      for (const [there, memory] of [
+        [is.photos, false],
+        [is.memoryPhotos, true],
+      ] as const) {
+        const here = photos.filter(p => !!p.shot.memory === memory);
+        for (const [n, p] of there.entries()) {
+          if (!here[n]) return false;
+          const credit = here[n].shot.credit;
+          // Cut before its credit was given back, it has none: nothing is lost with it.
+          if ((['author', 'license', 'source'] as const).some(k => p[k] && p[k] !== credit?.[k])) return false;
+          const r = await fetch(p.url, { credentials: 'same-origin', cache: 'no-store' });
+          if (!r.ok || b64(new Uint8Array(await r.arrayBuffer())) !== b64(new Uint8Array(await here[n].blob.arrayBuffer()))) return false;
+        }
+      }
+      return true;
+    };
     const before = new Set((await inClear()).map(d => d.id)),
-      made = async (): Promise<Dream | undefined> => (await inClear()).find(d => !before.has(d.id) && d.title === c.title);
+      // The title alone could be that of one written meanwhile on another device.
+      made = async (): Promise<Dream | undefined> =>
+        (await inClear()).find(
+          d =>
+            !before.has(d.id) &&
+            d.created === c.created &&
+            (!b.category || (d.custom?.id ?? d.category) === b.category) &&
+            !d.photos.length &&
+            !d.memoryPhotos.length &&
+            isIt(d),
+        );
     let d = await api<Dream>('POST', '/dreams', body).catch(async x => {
       // No answer: is it there?
       const is = unsure(x) ? await made() : undefined;
@@ -419,12 +453,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
         if (shot.credit) d = await api<Dream>('PUT', `${at(d.id)}/photos/${encodeURIComponent(p.id)}`, shot.credit);
       }
       const is = (await inClear()).find(x => x.id === d.id);
-      const whole =
-        is?.own?.audience === 'private' &&
-        words({ ...fromDream(is).what, notes: [] }) ===
-          words({ ...c, notes: [], created: is.created, doneOn: body.doneOn!, origin: undefined, moved: undefined }) &&
-        J(is.own.notes.map(n => n.text).sort()) === J(notes.map(n => n.text).sort()) &&
-        is.photos.length + is.memoryPhotos.length === photos.length;
+      const whole = is && isIt(is) && is.photos.length + is.memoryPhotos.length === photos.length;
       if (!whole) throw new Error(tx('garden.outFailed'));
       d = is!;
       removing = true;
@@ -440,7 +469,8 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       const is = await inClear()
         .then(l => l.find(y => y.id === d.id))
         .catch(() => d);
-      const gone = !is || (await erase(is).catch(() => false));
+      // What was added to it meanwhile, from the list say, is nowhere else: it stays, and that is said.
+      const gone = !is || (isIt(is) && (await within(is).catch(() => false)) && (await erase(is).catch(() => false)));
       if (!gone) throw new Error(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
       if (x instanceof Conflict) throw new Changed(x.theirs && toDream(x.theirs));
       throw x;

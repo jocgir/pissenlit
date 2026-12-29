@@ -377,6 +377,38 @@ test('out of the garden: asked first, private, whole; refused on the way, nothin
   assert.deepEqual(await byTitle('Pêcher la lune'), []);
 });
 
+test('out of the garden, a move that fails erases nothing of what was written in clear meanwhile', { skip }, async () => {
+  const g = await now();
+  const id = await g.save(null, 0, content('Bondir', 'tout doux'), [Uint8Array.from(PNG)]);
+  const move = `await edit('Bondir'); { const m = q('#category'); m.value = 'nature'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); } window.confirm = () => true; `,
+    said = `await until(() => q('#toast').textContent && !q('#dreamForm').inert); `;
+  // The request is lost; another device writes one with that title at the same moment.
+  await page(`q('[data-shut]').click(); ${enter} await until(() => entry('Bondir')); ${move} const real = window.fetch;
+    window.fetch = async (u, o) => { if (!String(u).endsWith('/api/dreams') || o?.method !== 'POST') return real(u, o);
+      await real(u, { ...o, body: JSON.stringify({ title: 'Bondir', why: 'autre chose', category: 'joy', since: JSON.parse(o.body).since, status: 'someday', audience: 'private' }) }); throw new TypeError('Failed to fetch'); };
+    q('#toast').textContent = ''; save(); ${said} window.fetch = real`);
+  const [other, ...rest] = await clear('Bondir');
+  assert.deepEqual([rest.length, other?.why, other?.category], [0, 'autre chose', 'joy']);
+  assert.equal((await byTitle('Bondir')).length, 1);
+  // A photo is added to the one made, while its own goes up.
+  await page(`hold('/photo/'); q('#toast').textContent = ''; save(); await asked('/photo/')`);
+  const made = (await clear('Bondir')).find(d => d.id !== other.id);
+  const r = await fetch(`${app.base}/api/dreams/${made.id}/photo/dream`, {
+    method: 'PUT',
+    headers: { cookie: 'pl_session=t-jules' },
+    body: new Uint8Array([...PNG, 9]),
+  });
+  assert.ok(r.ok);
+  await page(`free('/photo/'); ${said}`);
+  assert.equal((await clear('Bondir')).find(d => d.id === made.id)?.photos.length, 2);
+  assert.equal((await byTitle('Bondir')).length, 1);
+  // Out of the way of the tests after this one.
+  for (const d of await clear('Bondir'))
+    await fetch(`${app.base}/api/dreams/${d.id}`, { method: 'DELETE', headers: { cookie: 'pl_session=t-jules' } });
+  const e = (await now()).entries.get(id);
+  await (await now()).remove(e.id, e.version);
+});
+
 test('its name, its place and its tile, in the settings', { skip }, async () => {
   const r = await page(`
     await go('settings', '#showGarden'); q('[data-do=edit][data-id=garden]').click(); await until(() => q('#catName')); q('#catName').value = 'Mes nuages'; q('dialog .btn').click();
