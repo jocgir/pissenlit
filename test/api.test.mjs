@@ -5,95 +5,35 @@
 // Run: npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn, execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { hash, startApp } from './server.mjs';
 
-const PORT = 9191 + Math.floor(Math.random() * 100);
-const BASE = `http://127.0.0.1:${PORT}`;
-const DIR = mkdtempSync(join(tmpdir(), 'pissenlit-test-'));
-let server;
-const wrangler = (...args) => execFileSync('npx', ['wrangler', ...args, '--local', '--persist-to', DIR], { stdio: 'pipe' });
-const hash = t => createHash('sha256').update(t).digest('hex');
-const C = `'${new Date().toISOString()}'`;
+let app;
 
 before(async () => {
-  wrangler('d1', 'migrations', 'apply', 'DB');
-  wrangler('d1', 'execute', 'PL', '--file', 'node_modules/descaps-common/schema.sql');
   // Made-up people: Jules and Fanny are in the Tremblay group; Jules is also in another group; Sam is in none.
   // Addresses are confirmed (account_emails): membership goes through a confirmed address only.
   // Léa, Max and Zoé are in the Tremblay group too: Léa in its Gagnon sub-group, Max and Zoé in none (yet).
   // Léo's account is an old one made by a personal link: no address, tied to his member by account_id, which still
   // counts. Noé is tied by account_id to a member whose email is not his: that does not count.
   // Camille's address (the Tremblays have her as a member) is on no account yet: someone confirms it in a test below.
-  const people = [
-    ['jules', 'jules'],
-    ['fan', 'fan'],
-    ['sam', 'sam'],
-    ['lea', 'lea'],
-    ['max', 'max'],
-    ['zoe', 'zoe'],
-    ['noe', 'noe'],
-  ];
-  wrangler(
-    'd1',
-    'execute',
-    'PL',
-    '--command',
-    `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',${C},'acc-jules'), ('AUTRE','Bureau',${C},NULL);
-    INSERT INTO accounts (id,email,created) VALUES ${people.map(([a, e]) => `('acc-${a}','${e}@exemple.test',${C})`).join(', ')}, ('acc-leo',NULL,${C});
-    INSERT INTO account_emails (email,account_id,confirmed) VALUES ${people.map(([a, e]) => `('${e}@exemple.test','acc-${a}',${C})`).join(', ')};
-    INSERT INTO sessions (hash,account_id,created,seen,agent) VALUES ${[...people, ['leo']].map(([a]) => `('${hash('t-' + a)}','acc-${a}',${C},${C},NULL)`).join(', ')};
+  app = await startApp(
+    ['jules', 'fan', 'sam', 'lea', 'max', 'zoe', 'noe'],
+    `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules'), ('AUTRE','Bureau',$NOW,NULL);
+    INSERT INTO accounts (id,email,created) VALUES ('acc-leo',NULL,$NOW);
+    INSERT INTO sessions (hash,account_id,created,seen,agent) VALUES ('${hash('t-leo')}','acc-leo',$NOW,$NOW,NULL);
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
-      ('m-jules','PG','Jules','jules@exemple.test','acc-jules',1,1,0,${C}), ('m-fan','PG','Fanny','fan@exemple.test',NULL,0,1,0,${C}),
-      ('m-ailleurs','AUTRE','Jules','jules@exemple.test',NULL,1,1,0,${C}), ('m-parti','PG','Sam','sam@exemple.test',NULL,0,0,0,${C}),
-      ('m-lea','PG','Léa','lea@exemple.test',NULL,0,1,0,${C}), ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,${C}),
-      ('m-zoe','PG','Zoé','zoe@exemple.test',NULL,0,1,0,${C}), ('m-bob','AUTRE','Bob',NULL,NULL,0,1,0,${C}),
-      ('m-leo','PG','Léo',NULL,'acc-leo',0,1,0,${C}), ('m-autre','PG','Noé','pas-noe@exemple.test','acc-noe',0,1,0,${C}),
-      ('m-camille','PG','Camille','camille@exemple.test',NULL,0,1,0,${C});
+      ('m-jules','PG','Jules','jules@exemple.test','acc-jules',1,1,0,$NOW), ('m-fan','PG','Fanny','fan@exemple.test',NULL,0,1,0,$NOW),
+      ('m-ailleurs','AUTRE','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-parti','PG','Sam','sam@exemple.test',NULL,0,0,0,$NOW),
+      ('m-lea','PG','Léa','lea@exemple.test',NULL,0,1,0,$NOW), ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,$NOW),
+      ('m-zoe','PG','Zoé','zoe@exemple.test',NULL,0,1,0,$NOW), ('m-bob','AUTRE','Bob',NULL,NULL,0,1,0,$NOW),
+      ('m-leo','PG','Léo',NULL,'acc-leo',0,1,0,$NOW), ('m-autre','PG','Noé','pas-noe@exemple.test','acc-noe',0,1,0,$NOW),
+      ('m-camille','PG','Camille','camille@exemple.test',NULL,0,1,0,$NOW);
     INSERT INTO families (id,group_id,name,pos) VALUES ('f-gagnon','PG','Les Gagnon',1), ('f-roy','PG','Les Roy',2), ('f-bureau','AUTRE','Équipe',1);
     INSERT INTO member_families (member_id,family_id) VALUES ('m-lea','f-gagnon'), ('m-jules','f-roy'), ('m-bob','f-bureau');`,
   );
-  server = spawn(
-    'npx',
-    [
-      'wrangler',
-      'pages',
-      'dev',
-      'public',
-      '--ip',
-      '127.0.0.1',
-      '--port',
-      String(PORT),
-      '--persist-to',
-      DIR,
-      '--binding',
-      'DEV=1',
-      '--binding',
-      'OFFLINE=1',
-      '--binding',
-      'ACCOUNTS_SECRET=test-secret',
-      '--show-interactive-dev-session=false',
-    ],
-    { stdio: 'ignore', detached: true },
-  );
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(BASE + '/')).ok) return;
-    } catch {}
-    await new Promise(r => setTimeout(r, 250));
-  }
-  throw new Error('Test server did not start');
 });
-after(() => {
-  try {
-    process.kill(-server.pid);
-  } catch {}
-  rmSync(DIR, { recursive: true, force: true });
-});
+after(() => app?.stop());
 
 const JULES = 't-jules',
   FANNY = 't-fan',
@@ -102,15 +42,15 @@ const JULES = 't-jules',
   MAX = 't-max',
   NOE = 't-noe';
 /** Changes Potluck's database while the app runs: someone joins or leaves a group or a family. */
-const potluck = sql => wrangler('d1', 'execute', 'PL', '--command', sql);
-const own = sql => JSON.parse(wrangler('d1', 'execute', 'DB', '--json', '--command', sql).toString())[0].results;
+const potluck = sql => app.sql('PL', sql);
+const own = sql => app.sql('DB', sql);
 const group = id => ({ kind: 'group', id }),
   family = id => ({ kind: 'family', id }),
   person = id => ({ kind: 'member', id });
 async function api(method, path, body, who, extra = {}) {
   const headers = { 'content-type': 'application/json', 'accept-language': 'fr', ...extra };
   if (who) headers.cookie = `pl_session=${who}`;
-  const r = await fetch(BASE + '/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  const r = await fetch(app.base + '/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
   return { status: r.status, body: await r.json().catch(() => null) };
 }
 const ok = async (...args) => {
@@ -124,12 +64,12 @@ const no = async (status, code, ...args) => {
   assert.equal(r.body.code, code);
 };
 /** A photo's bytes, or its status, for someone. */
-const photo = async (url, who) => fetch(BASE + url, { headers: who ? { cookie: `pl_session=${who}` } : {} });
+const photo = async (url, who) => fetch(app.base + url, { headers: who ? { cookie: `pl_session=${who}` } : {} });
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c =>
   c.charCodeAt(0),
 );
 const putPhoto = (path, who, bytes = PNG) =>
-  fetch(BASE + '/api' + path, { method: 'PUT', headers: { cookie: `pl_session=${who}`, 'content-type': 'image/png' }, body: bytes });
+  fetch(app.base + '/api' + path, { method: 'PUT', headers: { cookie: `pl_session=${who}`, 'content-type': 'image/png' }, body: bytes });
 const year = { kind: 'year', at: '2014' };
 const D = {};
 const titles = l => l.dreams.map(d => d.title).sort();
@@ -387,11 +327,7 @@ test('twelve photos at most, of a dream as of its memory, even when sent at once
 test('photos stop at the room there is, for one account and for all', async () => {
   const { id } = await ok('POST', '/dreams', { title: 'Lourd', category: 'joy', since: year }, NOE);
   const heavy = (dream, bytes) =>
-    wrangler(
-      'd1',
-      'execute',
-      'DB',
-      '--command',
+    own(
       `INSERT OR REPLACE INTO dream_images (id,dream_id,kind,pos,type,bytes,data) VALUES ('heavy','${dream}','memory',0,'image/png',${bytes},x'00')`,
     );
   const code = async () => (await (await putPhoto(`/dreams/${id}/photo/dream`, NOE)).json()).code;
@@ -399,7 +335,7 @@ test('photos stop at the room there is, for one account and for all', async () =
   assert.equal(await code(), 'photo.full');
   heavy(D.private, 299_999_990);
   assert.equal(await code(), 'photo.noRoom');
-  wrangler('d1', 'execute', 'DB', '--command', "DELETE FROM dream_images WHERE id='heavy'");
+  own("DELETE FROM dream_images WHERE id='heavy'");
   assert.equal(await code(), undefined);
   await ok('DELETE', '/dreams/' + id, null, NOE);
 });
@@ -407,7 +343,7 @@ test('photos stop at the room there is, for one account and for all', async () =
 test('what the code from before writes in dream_photos follows in dream_images', async () => {
   const { id } = await ok('POST', '/dreams', { title: 'Avant', category: 'joy', since: year }, NOE);
   const of = () => own(`SELECT kind, type, bytes, hex(data) data FROM dream_images WHERE dream_id='${id}'`);
-  const old = sql => wrangler('d1', 'execute', 'DB', '--command', sql);
+  const old = sql => own(sql);
   const save = data => `INSERT INTO dream_photos (dream_id, kind, type, data) VALUES ('${id}','dream','image/png',x'${data}')
       ON CONFLICT (dream_id, kind) DO UPDATE SET type=excluded.type, data=excluded.data`;
   old(save('AA'));
@@ -481,7 +417,7 @@ test('« See as… » shows exactly what that person gets', async () => {
     assert.ok(!('own' in l), 'nor which are hidden');
     assert.ok(!/career|legacy|Discret/.test(JSON.stringify(l)));
   }
-  for (const id of quiet) wrangler('d1', 'execute', 'DB', '--command', `DELETE FROM dreams WHERE id='${id}'`);
+  for (const id of quiet) own(`DELETE FROM dreams WHERE id='${id}'`);
   await no(404, 'share.bad', 'GET', '/list/as/m-bob', null, FANNY);
   await no(404, 'share.bad', 'GET', '/list/as/m-parti', null, JULES);
   await ok('PUT', '/list/link', { on: false }, JULES);
@@ -530,7 +466,7 @@ test('a new dream is private unless it says otherwise; private ones are made vis
   await no(401, 'account.loginRequired', 'PUT', '/list/open', { ids });
   for (const d of [a, b, find]) {
     await ok('DELETE', '/dreams/' + d.id, null, JULES);
-    wrangler('d1', 'execute', 'DB', '--command', `DELETE FROM dreams WHERE id='${d.id}'`);
+    own(`DELETE FROM dreams WHERE id='${d.id}'`);
   }
 });
 
@@ -550,7 +486,7 @@ test('the bin: out of sight, brought back whole, erased after 30 days', async ()
   assert.equal(back.photos.length, 2);
   assert.equal(back.memoryPhotos.length, 1);
   await ok('DELETE', p, null, JULES);
-  wrangler('d1', 'execute', 'DB', '--command', `UPDATE dreams SET deleted='2020-01-01T00:00:00.000Z' WHERE id='${D.boots}'`);
+  own(`UPDATE dreams SET deleted='2020-01-01T00:00:00.000Z' WHERE id='${D.boots}'`);
   await ok('GET', '/list', null, FANNY);
   assert.equal((await ok('GET', '/bin', null, JULES)).length, 1, "someone else's visit erases nothing of mine");
   await ok('GET', '/list', null, JULES);
@@ -640,7 +576,7 @@ test('reading a page: refused addresses, a site that does not answer', async () 
 
 test('unknown addresses and broken requests', async () => {
   await no(404, 'request.notFound', 'GET', '/nope', null, JULES);
-  const r = await fetch(BASE + '/api/dreams', { method: 'POST', headers: { cookie: `pl_session=${JULES}` }, body: '{' });
+  const r = await fetch(app.base + '/api/dreams', { method: 'POST', headers: { cookie: `pl_session=${JULES}` }, body: '{' });
   assert.equal(r.status, 400);
   assert.equal((await api('GET', '/dreams/%/photos/x', null, JULES)).status, 404);
 });
@@ -648,7 +584,7 @@ test('unknown addresses and broken requests', async () => {
 test('passkeys: the app’s router lets their routes through, signing in without a session and adding only with one', async () => {
   // Passkeys work on localhost, not on an IP address.
   const post = (path, body = {}) =>
-    fetch(BASE.replace('127.0.0.1', 'localhost') + '/api/' + path, {
+    fetch(app.base.replace('127.0.0.1', 'localhost') + '/api/' + path, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),

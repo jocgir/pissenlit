@@ -2,9 +2,9 @@
 // opens large, and the search is a magnifier until it is used. A computer keeps its large dandelion.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cdp, page, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
+import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
 import { startApp } from './server.mjs';
-import { buildUi } from '../scripts/build-ui.mjs';
+import { buildUi } from './ui.mjs';
 
 let app;
 async function api(method, path, body) {
@@ -32,20 +32,11 @@ after(async () => {
   await stopChrome();
   app?.stop();
 });
-/** Opens the home page at this size and in this language, asked for again when the local server drops a request of it. */
+/** Opens the home page at this size and in this language. */
 async function home(width, height, lang = 'fr') {
   await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
   await cdp('Network.setCookie', { name: 'lang', value: lang, url: app.base });
-  for (let tries = 3; tries; tries--) {
-    await cdp('Page.navigate', { url: 'about:blank' });
-    await cdp('Page.navigate', { url: app.base + '/' });
-    for (let i = 0; i < 80; i++) {
-      if (await page("return location.href !== 'about:blank' && !!window.tap && !!q('.tile') && !!q('.small-flower')").catch(() => false))
-        return;
-      await sleep(50);
-    }
-  }
-  assert.fail('the page did not open');
+  await visit(app.base + '/', '.tile', '.small-flower');
 }
 const key = async (k, code) => {
   for (const type of ['keyDown', 'keyUp'])

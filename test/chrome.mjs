@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { keep, release } from './keeper.mjs';
 
 const CHROME = [
   process.env.CHROME,
@@ -69,6 +70,17 @@ const TOOLS = `(() => {
   window.save = () => q('#dreamForm .btn').click();
   window.drafts = () => document.querySelectorAll('[data-resume]').length;
 })();`;
+/** Opens an address, and waits until these are on the page. */
+export async function visit(url, ...ready) {
+  await cdp('Page.navigate', { url: 'about:blank' });
+  await cdp('Page.navigate', { url });
+  for (let i = 0; i < 400; i++) {
+    if (await page(`return location.href !== 'about:blank' && !!window.tap && ${JSON.stringify(ready)}.every(q)`).catch(() => false))
+      return;
+    await sleep(50);
+  }
+  assert.fail(`${url} did not open`);
+}
 export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',
@@ -82,9 +94,18 @@ export async function drag(on, { files = [], items = [] }, drop = true) {
   for (const type of ['dragEnter', 'dragOver', ...(drop ? ['drop'] : [])]) await cdp('Input.dispatchDragEvent', { type, ...at, data });
 }
 
+/** Started once and closed before the tests: the first start on a new machine takes long, and several files would wait for it at once. */
+export async function warmChrome() {
+  if (skip) return;
+  await startChrome('http://127.0.0.1', 'nobody');
+  await page("document.body.textContent = 'ready'; await new Promise(r => document.createElement('canvas').toBlob(r))");
+  await stopChrome();
+}
+
 /** Opens it, signed in to the app as this session. */
 export async function startChrome(base, session) {
   dir = mkdtempSync(join(tmpdir(), 'pissenlit-chrome-'));
+  keep(dir);
   chrome = spawn(
     CHROME,
     [
@@ -92,11 +113,15 @@ export async function startChrome(base, session) {
       '--remote-debugging-port=0',
       `--user-data-dir=${dir}`,
       '--no-first-run',
-      ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : []),
+      // Without the graphics card: a Mac whose screen turns off takes it away, and pictures are then never drawn.
+      '--disable-gpu',
+      ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
       'about:blank',
     ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
+    // A group of its own, stopped whole by the keeper: Chrome is many processes.
+    { stdio: ['ignore', 'ignore', 'pipe'], detached: true },
   );
+  keep(-chrome.pid);
   let target,
     told = '';
   chrome.stderr.on('data', x => (told += x));
@@ -121,13 +146,23 @@ export async function startChrome(base, session) {
   await cdp('Page.enable');
   await cdp('Network.setCookie', { name: 'pl_session', value: session, url: base });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TOOLS });
+  return { pid: chrome.pid, dir };
 }
 export async function stopChrome() {
   socket?.close();
-  if (chrome) {
+  if (!chrome) return;
+  // One that stopped by itself says so no more.
+  if (chrome.exitCode === null && chrome.signalCode === null) {
     const gone = new Promise(r => chrome.once('exit', r));
     chrome.kill();
+    const late = setTimeout(() => chrome.kill('SIGKILL'), 5000);
     await gone;
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    clearTimeout(late);
   }
+  release(-chrome.pid);
+  // Else the keeper erases it: what else is to be stopped does not wait for it.
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    release(dir);
+  } catch {}
 }

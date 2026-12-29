@@ -5,9 +5,9 @@ import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cdp, drag, page, PNG, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
+import { cdp, drag, page, PNG, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
 import { startApp } from './server.mjs';
-import { buildUi } from '../scripts/build-ui.mjs';
+import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 
 const HEIC = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(40)]);
@@ -44,18 +44,9 @@ after(async () => {
 beforeEach(async () => {
   if (!skip) dream = (await api('POST', '/dreams', { title: 'Un rêve', category: 'travel', since: UNKNOWN })).id;
 });
-/** Opens a page. The local server at times drops a request made as another page is left: that page is asked for again. */
 async function open(hash, ready) {
-  for (let tries = 3; tries; tries--) {
-    await cdp('Page.navigate', { url: 'about:blank' });
-    await cdp('Page.navigate', { url: app.base + '/' + hash });
-    for (let i = 0; i < 80; i++) {
-      if (await page(`localStorage.clear(); return location.href !== 'about:blank' && !!window.tap && !!q('${ready}')`).catch(() => false))
-        return;
-      await sleep(50);
-    }
-  }
-  assert.fail(`${hash} did not open`);
+  await cdp('Storage.clearDataForOrigin', { origin: app.base, storageTypes: 'local_storage' });
+  await visit(app.base + '/' + hash, ready);
 }
 const photos = async (kind = 'photos') => (await api('GET', '/list')).dreams.find(d => d.id === dream)[kind].length;
 const until = async f => {
@@ -63,7 +54,7 @@ const until = async f => {
     if (await f()) return;
     await sleep(50);
   }
-  assert.fail('waited for ' + f);
+  assert.fail(`waited for ${f}; the page says: ${await said().catch(String)}`);
 };
 const said = () => page("return q('#toast').textContent");
 

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LANGS } from 'descaps-common/pwa/build';
 import { distFetch, loadServiceWorker } from 'descaps-common/pwa/testing';
-import { buildUi } from '../scripts/build-ui.mjs';
+import { buildUi } from './ui.mjs';
 import { buildInstallable } from '../scripts/pwa.mjs';
 import { sharedHash } from '../shared/address.ts';
 
