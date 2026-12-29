@@ -2,6 +2,7 @@
 // each, the one person it is open to, its bin, and what makes it an ordinary one again. A guest finds only their own passphrase here.
 import { $, $$, app, esc, oops, toast, val } from '../dom.ts';
 import { h, tx } from '../lang.ts';
+import { personMenu, wirePerson } from '../person.ts';
 import { shareGroups } from '../store.ts';
 import { longDate, today } from '../words.ts';
 import { GARDEN, type GardenGuest } from '../../../shared/garden.ts';
@@ -250,13 +251,12 @@ async function guest(g: Garden): Promise<void> {
   const people = groups.filter(x => x.members.length);
   host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">${h('garden.guestHint')}</p>${
     people.length
-      ? `<form class="add mt" id="gInvite"><select id="gWho" aria-label="${h('share.person')}">${people.map(x => `<optgroup label="${esc(x.name)}">${x.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn">${h('garden.invite')}</button></form>`
+      ? `<form class="add who mt" id="gInvite">${personMenu('gWho', people)}<button class="btn">${h('garden.invite')}</button></form>`
       : `<p class="mt">${h('garden.guestNobody')}</p>`
   }`;
   if (people.length)
-    submit('gInvite', () => {
-      const who = $<HTMLSelectElement>('#gWho');
-      void inviteNow(g, host, button('gInvite'), who.value, who.selectedOptions[0].text);
+    wirePerson($<HTMLFormElement>('#gInvite'), (id, name, b) => {
+      if (confirm(tx('garden.inviteAsk', { name, category: nameOf(g) }))) void inviteNow(g, host, b, id, name);
     });
 }
 const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, member: string, name: string): Promise<void> =>

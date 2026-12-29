@@ -673,8 +673,18 @@ dialog[data-over] {
   margin-top: 8px;
   align-items: flex-start;
 }
-.add.wide {
+.add.wide,
+.add.who {
   flex-wrap: wrap;
+}
+/* As wide as its longest words: the button goes under it rather than cut them. */
+.add.who select {
+  flex: 1 1 auto;
+  width: auto;
+  max-width: 100%;
+}
+.add.who .btn {
+  flex: none;
 }
 .add.wide input {
   flex: 1 1 280px;
