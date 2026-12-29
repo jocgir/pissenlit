@@ -237,6 +237,9 @@ test('a device that does not give the secret: said, and nothing is turned on', {
   try {
     const said = await page(`${turnOn(`await until(() => ${told})`)} return ${told}`);
     assert.match(said, /secret/);
+    // Tried again on the same screen: one useless passkey at most, not one more each time.
+    await page(`q('#toast').textContent = ''; q('#gDevice .btn').click(); await until(() => ${told})`);
+    assert.equal((await face.keys()).length, 1);
     assert.deepEqual(await slots(), []);
   } finally {
     await face.gone();
@@ -320,6 +323,7 @@ test('no answer from the server while turning on: the passkey it may have kept i
     await page(`const real = window.fetch; let down = false;
       window.fetch = async (u, o) => { if (down) throw new TypeError('offline'); const r = await real(u, o); if (String(u).endsWith('/devices')) { down = true; throw new TypeError('offline'); } return r; };
       ${turnOn(`await until(() => ${told})`)}`);
+    assert.match(await page(`return ${told}`), /in the list|dans la liste/);
     const [slot] = await slots(),
       keys = await face.keys();
     assert.deepEqual(
@@ -342,6 +346,23 @@ test('given up before the second answer: said, with what stays on the device', {
         navigator.credentials.get = async () => ({ rawId: new ArrayBuffer(16), response: { authenticatorData: new Uint8Array(37).fill(4).buffer }, getClientExtensionResults: () => ({}) });
         await until(() => q('#gDevicePass')); { ${turnOn(`await until(() => ${told})`)} } return [cancelled, ${told}]`);
     for (const said of left) assert.match(said, /Pissenlit/);
+    assert.deepEqual(await slots(), []);
+  } finally {
+    await face.gone();
+  }
+});
+
+test('the page left while the device asks: nothing is turned on, and the garden is not said to be closed', { skip }, async () => {
+  const face = await faceId();
+  try {
+    const r =
+      await page(`const real = navigator.credentials.create.bind(navigator.credentials); let answer; const later = new Promise(r => (answer = r));
+      window.names = []; navigator.credentials.create = async o => { names.push(o.publicKey.user.name); const c = await real(o); await later; return c; };
+      ${turnOn("const no = q('#gDeviceNo').disabled")}; await back('#gAdd'); answer(); await until(() => ${told}); return { no, said: ${told}, open: !!q('#gAdd'), names }`);
+    assert.deepEqual([r.no, r.open], [true, true]);
+    assert.doesNotMatch(r.said, /closed|fermé/);
+    assert.match(r.said, /Pissenlit/);
+    assert.match(r.names[0], /\d:\d\d/, 'its name tells when it was made');
     assert.deepEqual(await slots(), []);
   } finally {
     await face.gone();

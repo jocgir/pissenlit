@@ -394,5 +394,7 @@
   "garden.deviceLeft": "The “Pissenlit” passkey left on this device opens nothing: you can delete it from its passwords.",
   "garden.deviceHintGuest": "Open this garden on this device without typing your passphrase, which still works. If you forget it, ask for a new invitation.",
   "garden.deviceStayGuest": "Changing your passphrase does not remove the devices turned on.",
-  "garden.deviceOthers": "Any other face or finger enrolled on the device opens it too."
+  "garden.deviceOthers": "Any other face or finger enrolled on the device opens it too.",
+  "garden.deviceMaybe": "If this device is not in the list, you can delete its “Pissenlit” passkey.",
+  "garden.devicesMax": "At most {max} devices can open the garden. Remove one first."
 }

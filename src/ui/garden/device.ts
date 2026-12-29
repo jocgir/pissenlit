@@ -1,10 +1,10 @@
 // The garden by Face ID, Touch ID or a fingerprint, on the page: the button that opens it, and the devices turned on.
 import { $, $$, esc, toast, val } from '../dom.ts';
-import { h, tx } from '../lang.ts';
+import { h, lang, tx } from '../lang.ts';
 import { longDate } from '../words.ts';
-import type { DeviceSlot } from '../../../shared/garden.ts';
+import { GARDEN, type DeviceSlot } from '../../../shared/garden.ts';
 import { Already, ask, deviceName, make, NoPrf, NotGiven, possible } from './passkey.ts';
-import { Unopened } from './crypto.ts';
+import { random, Unopened } from './crypto.ts';
 import { unsure, type DeviceSecret, type Garden } from './vault.ts';
 import { attempt, passField, passForm } from './view.ts';
 
@@ -20,7 +20,7 @@ class Left extends Error {
 const said = (e: unknown, opening = false): unknown => {
   if (e instanceof NoPrf) return new Error(tx(e.made ? 'garden.deviceNoPrfMade' : 'garden.deviceNoPrf'));
   if (e instanceof Left)
-    return new Error(`${e.why instanceof Unopened ? tx('garden.closed') : (e.why as Error).message} ${tx('garden.deviceLeft')}`);
+    return new Error(`${e.why instanceof Unopened ? tx('garden.deviceNotMade') : (e.why as Error).message} ${tx('garden.deviceLeft')}`);
   if (e instanceof Already) return new Error(tx('garden.deviceAlready'));
   if (e instanceof NotGiven) return new Error(tx(opening ? 'garden.deviceNot' : 'garden.deviceNotMade'));
   return e;
@@ -82,9 +82,11 @@ export async function drawDevices(g: Garden, label: string, host: HTMLElement): 
     .join(
       '',
     )}${devices.length ? `<p class="hint">${h(g.owner ? 'garden.deviceStay' : 'garden.deviceStayGuest')} ${h('garden.deviceLost')}</p>` : ''}${
-    can
-      ? `<p class="notice mt">${h('garden.deviceWarn')} ${h('garden.deviceOthers')}</p>${passForm('gDevice', passField('gDevicePass', 'garden.passNow'), h('garden.deviceGo'))}`
-      : `<p class="mt">${h('garden.deviceNone')}</p>`
+    can && devices.length >= GARDEN.devices
+      ? `<p class="mt">${h('garden.devicesMax', { max: GARDEN.devices })}</p>`
+      : can
+        ? `<p class="notice mt">${h('garden.deviceWarn')} ${h('garden.deviceOthers')}</p>${passForm('gDevice', passField('gDevicePass', 'garden.passNow'), h('garden.deviceGo'))}`
+        : `<p class="mt">${h('garden.deviceNone')}</p>`
   }`;
   for (const b of $$<HTMLButtonElement>('[data-device]', host))
     b.onclick = () => {
@@ -96,7 +98,7 @@ export async function drawDevices(g: Garden, label: string, host: HTMLElement): 
         toast(tx('garden.deviceRemoved'), 6000);
       });
     };
-  if (!can) return;
+  if (!$('#gDevice')) return;
   $<HTMLFormElement>('#gDevice').onsubmit = e => {
     e.preventDefault();
     // The passphrase first: deriving its key takes longer than a click allows before the device's own question.
@@ -112,6 +114,9 @@ export async function drawDevices(g: Garden, label: string, host: HTMLElement): 
   };
 }
 function name(g: Garden, label: string, host: HTMLElement, have: string[], again: () => Promise<void>): void {
+  // Tried again from here, the passkey takes the place of the one that was of no use. The time tells it from older ones.
+  const who = random(32),
+    title = `${label}, ${new Date().toLocaleString(lang(), { dateStyle: 'medium', timeStyle: 'short' })}`;
   const step = (text: string, field: string, button: string): void => {
     host.innerHTML = `<h2>${h('garden.device')}</h2><p class="mt">${text}</p><form id="gDevice">${field}<div class="row mt"><button class="btn">${button}</button><button type="button" class="btn ghost" id="gDeviceNo">${h('common.cancel')}</button></div></form>`;
     $('#gDeviceNo').onclick = () => void again();
@@ -119,7 +124,14 @@ function name(g: Garden, label: string, host: HTMLElement, have: string[], again
   const submit = (fn: () => Promise<void>): void => {
     $<HTMLFormElement>('#gDevice').onsubmit = e => {
       e.preventDefault();
-      void attempt($<HTMLButtonElement>('#gDevice .btn'), () => words(fn()));
+      const no = $<HTMLButtonElement>('#gDeviceNo');
+      // Under way, only the device's own question can be cancelled: past it, the passkey may be in use already.
+      no.disabled = true;
+      void attempt($<HTMLButtonElement>('#gDevice .btn'), () =>
+        words(fn()).finally(() => {
+          no.disabled = false;
+        }),
+      );
     };
   };
   const done = async (s: DeviceSecret, called: string): Promise<void> => {
@@ -128,7 +140,7 @@ function name(g: Garden, label: string, host: HTMLElement, have: string[], again
     } catch (e) {
       if (host.isConnected) await again();
       // A refusal: the passkey opens nothing. Without an answer it may well be there, and says so in the list then.
-      throw unsure(e) && !(e instanceof Unopened) ? e : new Left(e);
+      throw unsure(e) && !(e instanceof Unopened) ? new Error(`${(e as Error).message} ${tx('garden.deviceMaybe')}`) : new Left(e);
     }
     if (host.isConnected) await again();
     toast(tx('garden.deviceDone'));
@@ -140,7 +152,7 @@ function name(g: Garden, label: string, host: HTMLElement, have: string[], again
   );
   submit(async () => {
     const called = val('#gDeviceName').trim();
-    const { device, prf } = await make(g.id, label, have);
+    const { device, prf } = await make(g.id, who, title, have);
     if (prf) return done({ device, prf }, called);
     // Made, but its secret is only given when asked again: at once, or after another click where the browser wants one.
     const second = async (): Promise<void> => {

@@ -394,5 +394,7 @@
   "garden.deviceLeft": "この端末に残った「Pissenlit」のパスキーでは何も開けません。パスワードから削除できます。",
   "garden.deviceHintGuest": "この端末では、パスフレーズを入力せずにこの庭を開けます。パスフレーズも引き続き使えます。忘れたときは、新しい招待を頼んでください。",
   "garden.deviceStayGuest": "パスフレーズを変えても、有効にした端末は外れません。",
-  "garden.deviceOthers": "端末に登録されたほかの顔や指でも開きます。"
+  "garden.deviceOthers": "端末に登録されたほかの顔や指でも開きます。",
+  "garden.deviceMaybe": "この端末が一覧になければ、端末の「Pissenlit」のパスキーを削除できます。",
+  "garden.devicesMax": "庭を開ける端末は最大 {max} 台です。先に一台外してください。"
 }

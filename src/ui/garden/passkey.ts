@@ -54,15 +54,15 @@ function secretOf(c: PublicKeyCredential, data: ArrayBuffer): Bytes | null {
 
 /**
  * Makes a passkey on this device. `prf`: null when the secret is only given at the next question (`ask`), as some do.
+ * `who`: a passkey made with the same one takes the place of the first, so it is another for each that may be of use.
  * To be called from a click, before anything else that takes time.
  */
-export async function make(garden: string, label: string, have: string[]): Promise<{ device: string; prf: Bytes | null }> {
+export async function make(garden: string, who: Bytes, label: string, have: string[]): Promise<{ device: string; prf: Bytes | null }> {
   const c = (await navigator.credentials
     .create({
       publicKey: {
         rp: { id: location.hostname, name: 'Pissenlit' },
-        // Never the same twice: a passkey made with the id of another one would take its place.
-        user: { id: random(32), name: label, displayName: label },
+        user: { id: who, name: label, displayName: label },
         challenge: random(32),
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },

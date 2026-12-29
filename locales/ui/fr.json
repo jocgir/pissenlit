@@ -394,5 +394,7 @@
   "garden.deviceLeft": "La clé d'accès « Pissenlit » restée sur cet appareil n'ouvre rien : vous pouvez l'effacer de ses mots de passe.",
   "garden.deviceHintGuest": "Ouvrez ce jardin sur cet appareil sans taper votre phrase secrète, qui fonctionne toujours. Si vous l'oubliez, demandez une nouvelle invitation.",
   "garden.deviceStayGuest": "Changer votre phrase secrète ne retire pas les appareils activés.",
-  "garden.deviceOthers": "Tout autre visage ou doigt enregistré sur l'appareil l'ouvre aussi."
+  "garden.deviceOthers": "Tout autre visage ou doigt enregistré sur l'appareil l'ouvre aussi.",
+  "garden.deviceMaybe": "Si cet appareil n'apparaît pas dans la liste, vous pouvez effacer sa clé d'accès « Pissenlit ».",
+  "garden.devicesMax": "Au plus {max} appareils peuvent ouvrir le jardin. Retirez-en un d'abord."
 }

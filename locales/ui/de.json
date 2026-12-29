@@ -394,5 +394,7 @@
   "garden.deviceLeft": "Der auf diesem Gerät verbliebene Passkey „Pissenlit“ öffnet nichts: Sie können ihn aus den Passwörtern löschen.",
   "garden.deviceHintGuest": "Öffnen Sie diesen Garten auf diesem Gerät, ohne Ihre Passphrase einzugeben; sie funktioniert weiterhin. Wenn Sie sie vergessen, bitten Sie um eine neue Einladung.",
   "garden.deviceStayGuest": "Eine neue Passphrase entfernt die aktivierten Geräte nicht.",
-  "garden.deviceOthers": "Auch jedes andere auf dem Gerät registrierte Gesicht oder jeder andere Finger öffnet ihn."
+  "garden.deviceOthers": "Auch jedes andere auf dem Gerät registrierte Gesicht oder jeder andere Finger öffnet ihn.",
+  "garden.deviceMaybe": "Wenn dieses Gerät nicht in der Liste steht, können Sie seinen Passkey „Pissenlit“ löschen.",
+  "garden.devicesMax": "Höchstens {max} Geräte können den Garten öffnen. Entfernen Sie zuerst eines."
 }

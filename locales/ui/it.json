@@ -394,5 +394,7 @@
   "garden.deviceLeft": "La passkey «Pissenlit» rimasta su questo dispositivo non apre nulla: può eliminarla dalle sue password.",
   "garden.deviceHintGuest": "Apra questo giardino su questo dispositivo senza scrivere la frase segreta, che funziona sempre. Se la dimentica, chieda un nuovo invito.",
   "garden.deviceStayGuest": "Cambiare la frase segreta non rimuove i dispositivi attivati.",
-  "garden.deviceOthers": "Lo apre anche qualsiasi altro volto o dito registrato sul dispositivo."
+  "garden.deviceOthers": "Lo apre anche qualsiasi altro volto o dito registrato sul dispositivo.",
+  "garden.deviceMaybe": "Se questo dispositivo non è nell'elenco, può eliminare la sua passkey «Pissenlit».",
+  "garden.devicesMax": "Al massimo {max} dispositivi possono aprire il giardino. Ne rimuova prima uno."
 }
