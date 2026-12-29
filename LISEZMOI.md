@@ -52,7 +52,8 @@ quand, état, photos) est chiffré par le navigateur, avec WebCrypto, avant d'ê
 - **Ce que le serveur a** : des octets opaques, des identifiants, des tailles (celles des entrées, au kilo-octet près), des
   heures, le nombre de photos d'une entrée, et qui est la personne invitée. Il refuse ce qui n'a pas l'air chiffré
   ([server/garden.ts](server/garden.ts)). Une entrée modifiée, échangée, ramenée à une version plus ancienne ou cachée se
-  remarque; un jardin entier ramené en arrière aussi, sur un appareil qui en a vu une version plus récente.
+  remarque; un jardin entier ramené en arrière aussi, sur un appareil qui en a vu une version plus récente :
+  rien n'est écrit par-dessus avant que son propriétaire l'accepte.
 - **Une autre personne** des groupes du propriétaire peut le lire, avec sa propre phrase secrète. Le propriétaire lui donne
   un code autrement que par Pissenlit : il ouvre la clé de données une fois, et le serveur ne le voit jamais. Terminer
   l'accès le coupe tout de suite, puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a
@@ -77,7 +78,7 @@ Cloudflare Pages et Functions, D1, TypeScript; aucun cadriciel dans la page. Les
 installable viennent de [descaps-common](https://github.com/jocgir/descaps-common).
 
 - `DB` est la base de Pigeon, où Pissenlit a ses propres tables (`dream…`), suivies dans `pissenlit_migrations`.
-- Les photos du jardin ont leur propre place : 20 Mo par jardin, 60 Mo pour tous.
+- Les photos du jardin ont leur propre place : 20 Mo par personne, 60 Mo pour tout le monde.
 - `PL` est la base partagée de descaps.ca (celle de Potluck). Pissenlit y lit les groupes et y connecte les gens; elle n'en
   change jamais le schéma.
 - Les photos sont dans la base, réduites d'abord par la page (environ 300 Ko chacune); un compte peut en garder 60 Mo, et

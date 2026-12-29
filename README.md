@@ -49,7 +49,7 @@ browser, with WebCrypto, before it is sent.
 - **What the server has**: opaque bytes, ids, sizes (of entries, by whole kilobytes), times, how many photos an entry has,
   and who the guest is. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
   changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
-  a later one.
+  a later one: nothing is written over it until its owner accepts it.
 - **One other person** of the owner's groups may read it, with a passphrase of their own. The owner gives them a code by
   another way than Pissenlit: it opens the data key once, and the server never sees it. Ending the access cuts them off at
   once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
@@ -71,7 +71,7 @@ Cloudflare Pages and Functions, D1, TypeScript; no framework in the page. Accoun
 app come from [descaps-common](https://github.com/jocgir/descaps-common).
 
 - `DB` is Pigeon's database, where Pissenlit has its own tables (`dream…`), tracked in `pissenlit_migrations`.
-- The garden's photos have room of their own: 20 MB per garden, 60 MB for all of them.
+- The garden's photos have room of their own: 20 MB per person, 60 MB for everyone.
 - `PL` is the shared database of descaps.ca (Potluck's). Pissenlit reads the groups and signs people in; it never changes
   its schema.
 - Photos are kept in the database, shrunk by the page first (about 300 KB each); an account may keep 60 MB of them, and
