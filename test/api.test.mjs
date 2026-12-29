@@ -214,6 +214,23 @@ test('a dream is checked and cleaned', async () => {
   assert.equal(l.own.link, null);
 });
 
+test('since when may be left unsaid: sorted last, and changed either way', async () => {
+  const add = async (title, since) => (await ok('POST', '/dreams', { title, category: 'joy', since }, LEA)).id;
+  const id = await add('Sans date', { kind: 'unknown', at: '1990' });
+  await add('Cette année', { kind: 'year', at: '2026' });
+  await add('Petite', { kind: 'childhood' });
+  const list = async () => (await ok('GET', '/list', null, LEA)).dreams;
+  const since = async s => {
+    assert.deepEqual((await ok('PUT', '/dreams/' + id, { since: s }, LEA)).since, { at: null, ...s });
+    return (await list()).map(d => d.title);
+  };
+  assert.deepEqual((await list()).at(-1).since, { kind: 'unknown', at: null });
+  assert.deepEqual(await since({ kind: 'year', at: '1950' }), ['Petite', 'Sans date', 'Cette année']);
+  assert.deepEqual(await since({ kind: 'unknown' }), ['Petite', 'Cette année', 'Sans date']);
+  // Another field changed alone leaves it as it is.
+  assert.deepEqual((await ok('PUT', '/dreams/' + id, { why: 'Encore' }, LEA)).since, { kind: 'unknown', at: null });
+});
+
 test('nobody sees anything before it is shared; then each only what is for them', async () => {
   for (const who of [FANNY, SAM, MAX]) assert.equal(await seen(who), null);
   assert.deepEqual(await seen(LEA), ['Pour Léa'], 'a family chosen for one dream');

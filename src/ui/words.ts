@@ -15,8 +15,9 @@ export function longDate(s: string): string {
   const day = /^\d{4}-\d\d-\d\d$/.test(s);
   return new Intl.DateTimeFormat(locale(lang()), { dateStyle: 'long', ...(day ? { timeZone: 'UTC' } : {}) }).format(new Date(s));
 }
-/** « J'en rêve depuis environ 10 ans » ; once done, for how long it was dreamed of. */
+/** « J'en rêve depuis environ 10 ans » ; once done, for how long it was dreamed of; empty when not specified. */
 export function sinceText(since: Since, doneOn: string | null = null): string {
+  if (since.kind === 'unknown') return '';
   const n = yearsSince(since, doneOn ?? today());
   if (n === null) return tx(doneOn ? 'since.doneChildhood' : 'since.childhood');
   if (since.kind === 'day') return tx(doneOn ? 'since.doneExact' : 'since.exact', { n });

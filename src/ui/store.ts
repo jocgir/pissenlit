@@ -1,7 +1,7 @@
 // The lists: mine, mine as someone sees it, one shared with me, one behind a secret link. All are drawn by the same
 // views; only mine has buttons that change something.
 import type { Dream, DreamInput, ListView, ShareGroup } from '../../shared/api.ts';
-import type { PhotoKind } from '../../shared/dream.ts';
+import { sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
 
 export type Place = { kind: 'mine' } | { kind: 'as' | 'list' | 'link'; id: string };
@@ -56,7 +56,7 @@ function put(d: Dream): Dream {
   if (kept?.path !== '/list') return d;
   const at = kept.list.dreams.findIndex(x => x.id === d.id);
   // A new dream, or a « since when » changed: the server sorts, at the next read.
-  if (at < 0 || kept.list.dreams[at].since.at !== d.since.at) kept = null;
+  if (at < 0 || sinceRank(kept.list.dreams[at].since) !== sinceRank(d.since)) kept = null;
   else kept.list.dreams[at] = d;
   return d;
 }

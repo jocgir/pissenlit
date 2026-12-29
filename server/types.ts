@@ -26,7 +26,9 @@ export interface DreamRow {
   owner: string;
   title: string;
   category: Category;
-  since_kind: Since['kind'];
+  /** 0 when not specified: since_kind and since_at then mean nothing. */
+  since_known: number;
+  since_kind: Exclude<Since['kind'], 'unknown'>;
   since_at: string | null;
   why: string | null;
   url: string | null;

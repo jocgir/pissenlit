@@ -2,7 +2,7 @@
 // sort. The system's share menu opens it too (main.ts).
 import type { PageRead } from '../../shared/api.ts';
 import { addressIn, importAddress, importHash } from '../../shared/address.ts';
-import { LIMITS, type Category } from '../../shared/dream.ts';
+import { LIMITS, UNKNOWN, type Category } from '../../shared/dream.ts';
 import { $, app, busy, esc, oops, val } from './dom.ts';
 import { api } from './api.ts';
 import { device } from './device.ts';
@@ -57,7 +57,7 @@ function found(page: PageRead): void {
   $('#found').innerHTML =
     `<div class="dream"><div><div class="ph" id="shot"></div><label class="btn ghost file mt">${h('link.otherPhoto')}<input type="file" id="other" accept="image/*"></label></div>
   <form id="foundForm">${page.blocked ? `<p class="notice">${h('link.blocked')}</p>` : ''}<label class="f" for="title">${h('form.title')}</label><input type="text" id="title" required maxlength="${LIMITS.title}" value="${esc(page.title)}">
-  <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(page.category)}</select>${sinceFields({ kind: 'year', at: String(new Date().getFullYear()) })}<p class="hint url">${esc(page.site)}</p>
+  <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(page.category)}</select>${sinceFields(UNKNOWN)}<p class="hint url">${esc(page.site)}</p>
   <div class="row mt"><button class="btn">${h('form.plant')}</button><button class="btn ghost" value="keep">${h('link.keep')}</button></div></form></div>`;
   /** The page's photo, straight from its site and without saying where it is asked from; a drawing when it does not come. */
   const show = (): void => {

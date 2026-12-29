@@ -8,8 +8,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 
 ## What it does
 
-- **Dreams**, in fifteen categories (each may be hidden): since when (a year, about so many years, childhood, an exact
-  day), why, a link, a loose deadline, small steps, a photo.
+- **Dreams**, in fifteen categories (each may be hidden): since when (not
+  specified, a year, about so many years, childhood, an exact day), why, a link, a loose deadline, small steps, a photo.
 - **Come true**: the day, thanks to whom, a few words and a photo of the memory.
 - **A journal** per dream, for its owner alone.
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is

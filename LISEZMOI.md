@@ -8,7 +8,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 
 ## Ce qu'elle fait
 
-- **Des rêves**, dans quinze catégories (chacune peut être masquée) : depuis quand (une année, environ tant d'années,
+- **Des rêves**, dans quinze catégories (chacune peut être masquée) : depuis quand (non précisé, une année, environ tant d'années,
   l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes, une photo.
 - **Accompli** : le jour, grâce à qui, quelques mots et une photo du souvenir.
 - **Un journal** par rêve, pour son propriétaire seulement.

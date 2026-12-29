@@ -45,8 +45,9 @@ export async function open(p: Place): Promise<{ list: ListView; bar: string; nav
   }
 }
 
-const card = (d: Dream, p: Place, small = sinceOf(d) + (d.status === 'someday' ? '' : ' · ' + tx(`status.${d.status}`))): string =>
-  `<li><a href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d))}</div><div><b>${esc(d.title)}</b><small>${esc(small)}</small></div></a></li>`;
+const sinceAndStatus = (d: Dream): string => [sinceOf(d), d.status !== 'someday' && tx(`status.${d.status}`)].filter(Boolean).join(' · ');
+const card = (d: Dream, p: Place, small = sinceAndStatus(d)): string =>
+  `<li><a href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d))}</div><div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
 export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): string =>
   ds.length ? `<ul class="list">${ds.map(d => card(d, p, small?.(d))).join('')}</ul>` : `<p class="soft none">${h('home.nothing')}</p>`;
 

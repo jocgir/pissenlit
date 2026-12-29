@@ -9,7 +9,9 @@ import {
   readSince,
   sinceRank,
   STATUSES,
+  UNKNOWN,
   type Audience,
+  type Since,
   type Status,
 } from '../shared/dream.ts';
 import type { Lang } from 'descaps-common';
@@ -22,13 +24,14 @@ import type { Body, DreamRow, Env, ListRow } from './types.ts';
 
 const YEAR = 31_536_000;
 
+const sinceOf = (d: DreamRow): Since => (d.since_known ? { kind: d.since_kind, at: d.since_at } : UNKNOWN);
 /** A dream as anyone who sees it gets it: never its audience, its journal, or that others see it. */
 function view(d: DreamRow, base?: string): Dream {
   return {
     id: d.id,
     title: d.title,
     category: d.category,
-    since: { kind: d.since_kind, at: d.since_at },
+    since: sinceOf(d),
     why: d.why,
     url: d.url,
     status: d.status,
@@ -47,11 +50,7 @@ const ownView = (d: DreamRow, shares: ShareView[] = [], notes: Note[] = []): Dre
   own: { audience: d.audience, inbox: !!d.inbox, shares, notes },
 });
 const oldest = (rows: DreamRow[]): DreamRow[] =>
-  rows.sort(
-    (a, b) =>
-      sinceRank({ kind: a.since_kind, at: a.since_at }).localeCompare(sinceRank({ kind: b.since_kind, at: b.since_at })) ||
-      a.created.localeCompare(b.created),
-  );
+  rows.sort((a, b) => sinceRank(sinceOf(a)).localeCompare(sinceRank(sinceOf(b))) || a.created.localeCompare(b.created));
 
 /** My list's row, made at the first visit; its name follows mine in the groups. */
 async function myList(env: Env, me: Account): Promise<ListRow> {
@@ -185,7 +184,8 @@ function columns(b: Body): Partial<DreamRow> {
   if (b.category !== undefined) c.category = oneOf(CATEGORIES, b.category);
   if (b.since !== undefined) {
     const s = readSince(b.since) || fail(400, 'dream.badSince');
-    c.since_kind = s.kind;
+    c.since_known = s.kind === 'unknown' ? 0 : 1;
+    c.since_kind = s.kind === 'unknown' ? 'year' : s.kind;
     c.since_at = s.at;
   }
   for (const k of ['why', 'due', 'thanks', 'memory'] as const) if (b[k] !== undefined) c[k] = clip(b[k], LIMITS[k]);

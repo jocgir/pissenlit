@@ -59,7 +59,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
     done = d.status === 'done',
     kind: PhotoKind = done ? 'memory' : 'dream',
     photo = done ? d.memoryPhoto : d.photo,
-    detail = sinceDetail(d);
+    [since, detail] = [sinceOf(d), sinceDetail(d)].filter(Boolean);
   pageTitle(d.title);
   app.innerHTML = `${top(nav)}${bar}<main class="wrap"><p><a href="${href(p, 'c', d.category)}">‹ ${esc(categoryName(d.category))}</a></p><div class="dream"><div>
   <div class="ph" id="big">${picture(cover(d))}</div>
@@ -69,7 +69,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
       : ''
   }</div>
   ${done ? `<section><h2>${h('dream.memory')}</h2>${d.memory ? lines(d.memory) : `<p class="soft">${h('dream.noMemory')}</p>`}</section>` : ''}
-  </div><div><h1>${esc(d.title)}</h1><div class="since">${esc(sinceOf(d))}${detail ? `<small>${esc(detail)}</small>` : ''}</div>
+  </div><div><h1>${esc(d.title)}</h1>${since ? `<div class="since">${esc(since)}${detail ? `<small>${esc(detail)}</small>` : ''}</div>` : ''}
   ${d.why ? lines(d.why) : ''}${d.url ? `<p class="url">${h('dream.link')} <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url.replace(/^https?:\/\//, ''))}</a></p>` : ''}
   ${done ? '' : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${d.due ? ` · ${esc(d.due)}` : ''}</p>`}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}

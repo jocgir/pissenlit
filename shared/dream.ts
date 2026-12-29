@@ -47,11 +47,13 @@ export const LIMITS = {
   binDays: 30,
 } as const;
 
-/** Since when: a year, about a year, childhood, or a day. `at`: « 2014 » or « 2014-05-31 »; null for childhood. */
+/** Since when: not specified, a year, about a year, childhood, or a day. `at`: « 2014 » or « 2014-05-31 »; null without one. */
 export interface Since {
-  kind: 'year' | 'about' | 'childhood' | 'day';
+  kind: 'unknown' | 'year' | 'about' | 'childhood' | 'day';
   at: string | null;
 }
+/** What a new dream starts with. */
+export const UNKNOWN: Since = { kind: 'unknown', at: null };
 
 /** A real day, as YYYY-MM-DD. */
 export function isDay(x: unknown): x is string {
@@ -63,21 +65,21 @@ export function isDay(x: unknown): x is string {
 /** What a request says of « since when », or null when it makes no sense. */
 export function readSince(x: unknown): Since | null {
   const { kind, at } = (x ?? {}) as Partial<Record<keyof Since, unknown>>;
-  if (kind === 'childhood') return { kind, at: null };
+  if (kind === 'unknown' || kind === 'childhood') return { kind, at: null };
   if (kind === 'day') return isDay(at) && at >= '1900' ? { kind, at } : null;
   if (kind === 'year' || kind === 'about') return /^(19|20)\d\d$/.test(String(at)) ? { kind, at: String(at) } : null;
   return null;
 }
 
-/** The full years from then to a day (YYYY-MM-DD); null for childhood. A year alone counts from year to year. */
+/** The full years from then to a day (YYYY-MM-DD); null for childhood or not specified. A year alone counts from year to year. */
 export function yearsSince(s: Since, to: string): number | null {
   if (!s.at) return null;
   const n = Number(to.slice(0, 4)) - Number(s.at.slice(0, 4));
   return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5) ? n - 1 : n);
 }
 
-/** What sorts the oldest dreams first: childhood before any year. */
-export const sinceRank = (s: Since): string => s.at ?? '';
+/** What sorts the oldest dreams first: childhood before any year, not specified after them all. */
+export const sinceRank = (s: Since): string => (s.kind === 'unknown' ? '9999' : (s.at ?? ''));
 
 /** Words, in French and in English, that say a category: for a page's title and address, without accents. */
 const HINTS: [Category, RegExp][] = [

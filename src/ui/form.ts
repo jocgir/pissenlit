@@ -1,7 +1,7 @@
 // A dream's form: a new one (#new[&c=category]) or one of mine (#edit=id). What is typed is kept in this browser until it
 // is saved or cancelled; saving a dream sends only what changed, so another device's changes are left alone.
 import type { Dream, DreamInput } from '../../shared/api.ts';
-import { isCategory, LIMITS, STATUSES, type Audience, type Category, type Since, type Status } from '../../shared/dream.ts';
+import { isCategory, LIMITS, STATUSES, UNKNOWN, type Audience, type Category, type Since, type Status } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { categoryOptions, discard } from './inbox.ts';
@@ -18,10 +18,11 @@ const thisYear = (): number => new Date().getFullYear();
 const checked = (name: string): string => $<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? '';
 const on = (x: boolean): string => (x ? 'checked' : '');
 
-/** « Since when? »: a year, about so many years, childhood, or a day. */
+/** « Since when? »: not specified, a year, about so many years, childhood, or a day. */
 export function sinceFields(s: Since): string {
   const y = thisYear(),
     kinds = [
+      ['unknown', 'form.unknown'],
       ['year', 'form.year'],
       ['about', 'form.about'],
       ['childhood', 'form.childhood'],
@@ -35,7 +36,7 @@ export function sinceFields(s: Since): string {
 }
 export function sinceValue(): Since {
   const kind = checked('since') as Since['kind'];
-  if (kind === 'childhood') return { kind, at: null };
+  if (kind === 'unknown' || kind === 'childhood') return { kind, at: null };
   if (kind === 'day') return { kind, at: val('#sDay') || today() };
   return { kind, at: String(kind === 'year' ? Number(val('#sYear')) || thisYear() : thisYear() - (Number(val('#sAgo')) || 1)) };
 }
@@ -107,7 +108,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   app.innerHTML = `${top(o.nav)}<main class="wrap narrow"><h1>${h(d ? 'form.edit' : 'form.new')}</h1><form id="dreamForm">
   <label class="f" for="title">${h('form.title')}</label><input type="text" id="title" required maxlength="${LIMITS.title}" value="${esc(e.title)}" placeholder="${h('form.titleHint')}">
   <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(e.category ?? (isCategory(category) ? category : 'travel'))}</select>
-  ${sinceFields(e.since ?? { kind: 'year', at: String(thisYear()) })}
+  ${sinceFields(e.since ?? UNKNOWN)}
   ${
     done
       ? `<label class="f" for="doneOn">${h('done.on')}</label><input type="date" id="doneOn" max="${today()}" value="${esc(e.doneOn)}" required>
