@@ -5,7 +5,7 @@ import { CATEGORIES, isCategory, placeIn, type Status } from '../../shared/dream
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
-import { dandelion, welcomeDandelion } from './dandelion.ts';
+import { dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
@@ -18,6 +18,8 @@ import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures
 export const pageTitle = (t: string): void => {
   document.title = `${t} · ${tx('layout.appName')}`;
 };
+const LOUPE =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>';
 const FILTERS = ['planned', 'ongoing', 'done'] as const;
 let query = '',
   filter: Status | '' = '';
@@ -129,21 +131,22 @@ export async function viewList(p: Place): Promise<void> {
   const { list, bar, nav } = o,
     ds = list.dreams.filter(d => !d.own?.inbox),
     gone = ds.filter(d => d.status === 'done').length,
+    toDream = (id: string): string => href(p, 'd', id),
     title = p.kind === 'mine' ? tx('home.title') : tx('home.titleOf', { name: list.name });
   pageTitle(title);
   const state =
     ds.length || p.kind !== 'mine' ? `${h('home.seeds', { n: ds.length - gone })} ${h('home.flown', { n: gone })}` : h('home.empty');
   app.innerHTML = `${top(
     nav,
-    `<div class="hero"><div><h1>${esc(title)}</h1><p>${state}</p>${
+    `<div class="hero${ds.length ? ' compact' : ''}"><div><h1>${esc(title)}</h1><p>${state}</p>${
       p.kind === 'mine'
         ? `<div class="row"><a class="btn" href="#new">${h('home.addDream')}</a><a class="btn line" href="#import">${h('home.addLink')}</a></div>`
         : ''
-    }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, id => href(p, 'd', id))}</div>`,
+    }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, toDream)}${ds.length ? smallDandelion(ds) : ''}</div>`,
   )}${bar}<main class="wrap">${p.kind === 'mine' ? inbox(list) : ''}
   ${
     ds.length
-      ? `<div class="row bar"><input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"><div class="row">${(
+      ? `<div class="row bar"><label class="find">${LOUPE}<input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"></label><div class="row">${(
           ['', ...FILTERS] as const
         )
           .map(
@@ -168,14 +171,9 @@ export async function viewList(p: Place): Promise<void> {
       for (const x of $$('[data-f]')) x.setAttribute('aria-pressed', String(x === b));
       drawResults(host, list, p);
     };
-  const tip = (e: Event): void => {
-    const s = (e.target as Element).closest<SVGElement>('.seed'),
-      t = $('#tip');
-    if (s && t) t.textContent = s.dataset.title ?? '';
-  };
-  const hero = $('.hero');
-  hero.addEventListener('pointerover', tip);
-  hero.addEventListener('focusin', tip);
+  if (!ds.length) return;
+  nameSeeds($('.hero'), $('#tip'));
+  $('.small-flower').onclick = () => openDandelion(ds, toDream);
 }
 /** A search belongs to the list it was made in: forgotten when another one opens. */
 export const forgetSearch = (): void => {

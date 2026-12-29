@@ -7,6 +7,7 @@
   --ink: light-dark(#12332a, #eef6e4);
   --soft: light-dark(#4d6a5e, #a9c4b4);
   --line: light-dark(#cfdcc0, #2c5444);
+  --side: max(18px, env(safe-area-inset-left), env(safe-area-inset-right));
   --deep: #12483a;
   --night: #12332a;
   --sun: #ffcb1f;
@@ -72,16 +73,32 @@ button {
 .soft {
   color: var(--soft);
 }
-/* The top bar */
+/* The top bar. Installed on an iPhone, the page goes under the clock and the battery: the bar leaves them their place, and a
+   band of its green stays there while the page scrolls. */
 .top {
   background: var(--deep);
   color: #fff;
   overflow: hidden;
+  padding-top: env(safe-area-inset-top);
+}
+body::before {
+  content: "";
+  position: fixed;
+  z-index: 7;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top);
+  background: var(--deep);
+}
+/* On an iPhone or iPad only: Safari takes the colour around its own bar from what is fixed at the top, not from theme-color. */
+@supports (-webkit-touch-callout: none) {
+  body::before {
+    height: max(4px, env(safe-area-inset-top));
+  }
 }
 .nav {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 12px 18px;
+  padding: 12px var(--side);
   display: flex;
   align-items: center;
   gap: 8px 12px;
@@ -162,8 +179,8 @@ button {
     margin-top: -8px;
   }
   .nav a.l {
-    padding: 8px 10px;
-    font-size: 15px;
+    padding: 8px;
+    font-size: 14.5px;
   }
   .nav {
     column-gap: 4px;
@@ -173,7 +190,7 @@ button {
 .hero {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 0 18px;
+  padding: 0 var(--side);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
   align-items: center;
@@ -221,6 +238,156 @@ a.seed:focus-visible > g {
     padding-top: 10px;
   }
 }
+.small-flower {
+  display: none;
+}
+/* On a phone, a list that has dreams: its title and a small dandelion side by side, then what adds one; the search is a
+   magnifier until it is used, and the filters are on its row. The dreams are seen without scrolling. */
+@media (max-width: 620px), (max-height: 500px) {
+  .nav {
+    padding-block: 8px;
+    row-gap: 4px;
+  }
+  .brand svg {
+    width: 34px;
+    height: 34px;
+  }
+  .compact {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0 12px;
+    padding-block: 4px 12px;
+  }
+  .compact > div {
+    display: contents;
+  }
+  .compact > svg,
+  .compact .tip {
+    display: none;
+  }
+  .compact h1 {
+    font-size: 25px;
+    align-self: end;
+  }
+  .compact p {
+    font-size: 15px;
+    line-height: 1.3;
+    margin: 4px 0 0;
+    align-self: start;
+  }
+  .small-flower {
+    display: block;
+    grid-area: 1 / 2 / 3 / 3;
+    width: 124px;
+    padding: 0;
+    border: 0;
+    border-radius: 14px;
+    background: none;
+  }
+  .small-flower .seed > g {
+    stroke-width: 3.4;
+  }
+  .compact .row {
+    grid-column: 1 / -1;
+    margin-top: 10px;
+    flex-wrap: nowrap;
+  }
+  .compact .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+    padding: 4px 12px;
+    font-size: 15px;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .top:has(.compact) ~ .wrap {
+    padding-top: 12px;
+  }
+  .row.bar {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin: 0 calc(-1 * var(--side)) 8px;
+    padding: 4px var(--side);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .top:has(.compact) ~ .wrap h2 {
+    font-size: 21px;
+  }
+  .between:has(> #empties) {
+    flex-wrap: nowrap;
+    & h2 {
+      flex: none;
+    }
+  }
+  #empties {
+    font-size: 14px;
+    line-height: 1.25;
+    text-align: end;
+  }
+  .bar .row {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .bar .chip {
+    padding: 0 13px;
+    font-size: 15px;
+  }
+  .bar .find {
+    flex: 0 0 48px;
+  }
+  .bar .find:not(:focus-within, :has(input:not(:placeholder-shown))) input {
+    padding: 0;
+    color: transparent;
+    cursor: pointer;
+    &::placeholder {
+      color: transparent;
+    }
+  }
+  .bar .find:is(:focus-within, :has(input:not(:placeholder-shown))) {
+    flex-basis: 100%;
+  }
+  .bar .find:not(:focus-within, :has(input:not(:placeholder-shown))) svg {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 22px;
+    height: 22px;
+    margin: auto;
+    pointer-events: none;
+  }
+}
+/* The dandelion opened large, on a phone */
+.flower {
+  width: min(420px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 8px 14px 14px;
+  border: 0;
+  border-radius: 22px;
+  background: var(--deep);
+  color: #fff;
+}
+.flower .row {
+  flex-wrap: nowrap;
+}
+.flower .tip {
+  flex: 1;
+  font-weight: 800;
+  color: var(--sun);
+  overflow-wrap: anywhere;
+}
+.flower .x {
+  color: #fff;
+  font-size: 30px;
+  line-height: 1;
+}
+.flower .x:hover {
+  background: #ffffff24;
+}
+.flower svg {
+  display: block;
+  width: 100%;
+}
 #fly {
   position: fixed;
   inset: 0;
@@ -237,7 +404,7 @@ a.seed:focus-visible > g {
 .wrap {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 28px 18px 70px;
+  padding: 28px var(--side) 70px;
 }
 .narrow {
   max-width: 720px;
@@ -515,9 +682,12 @@ dialog[data-over] {
 .bar {
   margin-bottom: 22px;
 }
-.bar input {
+.find {
+  position: relative;
   flex: 1 1 240px;
-  width: auto;
+}
+.find svg {
+  display: none;
 }
 .none {
   margin: 14px 0 40px;
@@ -720,9 +890,9 @@ dialog[data-over] {
 }
 .viewer {
   border: 0;
-  padding: 0;
   width: 100vw;
   height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   max-width: none;
   max-height: none;
   background: #06120e;
@@ -1012,7 +1182,7 @@ dialog::backdrop {
 .toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom));
   translate: -50% 20px;
   display: flex;
   align-items: center;
@@ -1053,7 +1223,7 @@ footer {
   color: var(--soft);
   font-size: 14px;
   text-align: center;
-  padding: 0 18px 40px;
+  padding: 0 var(--side) calc(40px + env(safe-area-inset-bottom));
 }
 @media (prefers-reduced-motion: reduce) {
   * {
