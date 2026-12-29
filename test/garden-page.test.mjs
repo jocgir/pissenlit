@@ -260,6 +260,7 @@ const faceId = async (options = {}) => {
 };
 const told = "document.querySelector('#toast').textContent";
 const turnOn = (then = "await until(() => q('[data-device]'))") => `
+  q('#toast').textContent = '';
   if (!q('#gDevice')) await tap('#gManage');
   await until(() => q('#gDevicePass')); q('#gDevicePass').value = ${JSON.stringify(PASS)}; q('#gDevice .btn').click();
   await until(() => q('#gDeviceName')); const suggested = q('#gDeviceName').value; type('#gDeviceName', 'Mon appareil');
@@ -353,6 +354,75 @@ test('a secret only given when asked again: one more answer, and it opens', { sk
       ${turnOn()} q('#gClose').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden); q('#gKey').click(); await until(() => q('#gAdd'))`);
     assert.equal((await slots()).length, 1);
     await (await now()).removeDevice((await slots())[0].id);
+  } finally {
+    await face.gone();
+  }
+});
+
+test('opened with the passphrase while the passkey is slow to answer: what is typed stays', { skip }, async () => {
+  const face = await faceId();
+  try {
+    const r = await page(`${turnOn()} q('#gClose').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden);
+      const real = navigator.credentials.get.bind(navigator.credentials); let answer; const wait1 = new Promise(r => (answer = r));
+      navigator.credentials.get = async o => { const c = await real(o); await wait1; return c; };
+      q('#gKey').click(); q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen').requestSubmit(); await add('En cours', 'des mots');
+      answer(); await wait(800); return q('#gText')?.value`);
+    assert.equal(r, 'des mots');
+  } finally {
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
+
+test('a device turned on elsewhere since the page was drawn: known, and its passkey is not replaced', { skip }, async () => {
+  const face = await faceId();
+  try {
+    await page(turnOn());
+    const [first] = await slots();
+    // The page as it was before: its list is empty.
+    const said = await page(`q('[data-home]').click(); await until(() => q('#gAdd')); const real = window.fetch; let once = true;
+      window.fetch = async (u, o) => { const r = await real(u, o); if (!once || !String(u).endsWith('/api/garden')) return r;
+        const v = await r.json(); v.mine.devices = []; if (q('#gDevicePass')) once = false; return new Response(JSON.stringify(v)); };
+      await tap('#gManage'); await until(() => q('#gDevicePass')); once = false; const listed = document.querySelectorAll('[data-device]').length;
+      ${turnOn(`await until(() => ${told})`)} return { listed, said: ${told} }`);
+    assert.equal(said.listed, 0);
+    assert.match(said.said, /passkey|clé d'accès/);
+    assert.deepEqual([(await slots()).map(d => d.id), (await face.keys()).length], [[first.id], 1]);
+  } finally {
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
+
+test('no answer from the server while turning on: the passkey it may have kept is left alone', { skip }, async () => {
+  const face = await faceId();
+  try {
+    await page(`const real = window.fetch; let down = false;
+      window.fetch = async (u, o) => { if (down) throw new TypeError('offline'); const r = await real(u, o); if (String(u).endsWith('/devices')) { down = true; throw new TypeError('offline'); } return r; };
+      ${turnOn(`await until(() => ${told})`)}`);
+    const [slot] = await slots(),
+      keys = await face.keys();
+    assert.deepEqual(
+      keys.map(k => Buffer.from(k.credentialId, 'base64').toString('base64url')),
+      [slot.id],
+    );
+  } finally {
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
+
+test('given up before the second answer: said, with what stays on the device', { skip }, async () => {
+  const face = await faceId();
+  try {
+    const half = `navigator.credentials.create = async o => { const c = await create(o); c.getClientExtensionResults = () => ({ prf: { enabled: true } }); return c; };`,
+      left = await page(`const create = navigator.credentials.create.bind(navigator.credentials); ${half}
+        navigator.credentials.get = async () => { throw new DOMException('no', 'NotAllowedError'); };
+        { ${turnOn("await until(() => !q('#gDeviceName') && q('#gDeviceNo'))")} } q('#gDeviceNo').click(); await until(() => ${told}); const cancelled = ${told}; q('#toast').textContent = '';
+        navigator.credentials.get = async () => ({ rawId: new ArrayBuffer(16), response: { authenticatorData: new Uint8Array(37).fill(4).buffer }, getClientExtensionResults: () => ({}) });
+        await until(() => q('#gDevicePass')); { ${turnOn(`await until(() => ${told})`)} } return [cancelled, ${told}]`);
+    for (const said of left) assert.match(said, /Pissenlit/);
+    assert.deepEqual(await slots(), []);
   } finally {
     await face.gone();
   }

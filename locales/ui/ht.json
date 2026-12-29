@@ -383,5 +383,9 @@
   "settings.restored": "Rèv la tounen.",
   "settings.export": "Yon kopi rèv mwen yo",
   "settings.exportHint": "Yon fichye tèks ak tout sa ou ekri, jounal la tou. Foto yo pa ladan l.",
-  "settings.download": "Telechaje"
+  "settings.download": "Telechaje",
+  "garden.deviceLeft": "Kle aksè « Pissenlit » ki rete sou aparèy sa a pa louvri anyen: ou ka efase l nan modpas li yo.",
+  "garden.deviceHintGuest": "Louvri jaden sa a sou aparèy sa a san ou pa tape fraz sekrè ou, ki toujou mache. Si ou bliye l, mande yon nouvo envitasyon.",
+  "garden.deviceStayGuest": "Chanje fraz sekrè ou pa retire aparèy ki aktive yo.",
+  "garden.deviceOthers": "Nenpòt lòt vizaj oswa dwèt ki anrejistre sou aparèy la louvri l tou."
 }

@@ -383,5 +383,9 @@
   "settings.restored": "Il sogno è tornato.",
   "settings.export": "Una copia dei miei sogni",
   "settings.exportHint": "Un file di testo con tutto quello che hai scritto, diario compreso. Le foto non ci sono.",
-  "settings.download": "Scarica"
+  "settings.download": "Scarica",
+  "garden.deviceLeft": "La passkey «Pissenlit» rimasta su questo dispositivo non apre nulla: può eliminarla dalle sue password.",
+  "garden.deviceHintGuest": "Apra questo giardino su questo dispositivo senza scrivere la frase segreta, che funziona sempre. Se la dimentica, chieda un nuovo invito.",
+  "garden.deviceStayGuest": "Cambiare la frase segreta non rimuove i dispositivi attivati.",
+  "garden.deviceOthers": "Lo apre anche qualsiasi altro volto o dito registrato sul dispositivo."
 }

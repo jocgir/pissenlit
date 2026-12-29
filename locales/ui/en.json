@@ -383,5 +383,9 @@
   "settings.restored": "The dream is back.",
   "settings.export": "A copy of my dreams",
   "settings.exportHint": "A text file with everything you wrote, journal included. The photos are not in it.",
-  "settings.download": "Download"
+  "settings.download": "Download",
+  "garden.deviceLeft": "The “Pissenlit” passkey left on this device opens nothing: you can delete it from its passwords.",
+  "garden.deviceHintGuest": "Open this garden on this device without typing your passphrase, which still works. If you forget it, ask for a new invitation.",
+  "garden.deviceStayGuest": "Changing your passphrase does not remove the devices turned on.",
+  "garden.deviceOthers": "Any other face or finger enrolled on the device opens it too."
 }

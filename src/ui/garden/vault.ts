@@ -98,7 +98,7 @@ export class Older extends Error {}
 
 const codeOf = (e: unknown): string => (e as { code?: string })?.code ?? '';
 /** No answer that says anything: the change may have been made or not. */
-const unsure = (e: unknown): boolean => !codeOf(e) || codeOf(e) === 'request.serverError';
+export const unsure = (e: unknown): boolean => !codeOf(e) || codeOf(e) === 'request.serverError';
 const TRIES = 4;
 /** The garden is no longer as it was read. */
 const changed = (): Error => Object.assign(new Error(), { code: 'garden.changed' });
@@ -695,8 +695,11 @@ export class Garden {
       })),
     );
   }
-  /** Holds the key for the passkey about to be made. The passphrase is asked: an open garden is not enough to add a device. */
-  async holdKey(passphrase: string): Promise<void> {
+  /**
+   * Holds the key for the passkey about to be made. The passphrase is asked: an open garden is not enough to add a device.
+   * Gives the passkeys there are now, of which this device may have one.
+   */
+  async holdKey(passphrase: string): Promise<string[]> {
     await this.load();
     const v = await this.#slots(),
       raw = 'invite' in v ? await dataOf(v, { passphrase }) : await masterOf(v, { passphrase });
@@ -707,6 +710,7 @@ export class Garden {
       throw changed();
     }
     this.#raw = raw;
+    return v.devices.map(d => d.id);
   }
   dropKey(): void {
     this.#raw?.fill(0);
@@ -714,14 +718,17 @@ export class Garden {
   }
   /** Turns a passkey on: the key held is encrypted by its secret, checked, and sent. */
   async addDevice({ device: id, prf }: DeviceSecret, name: string): Promise<void> {
-    const raw = this.#raw,
+    // A copy: closing the garden erases the one held, which must not be encrypted as zeros.
+    const raw = this.#raw?.slice(),
+      nameKey = this.#nameKey,
       { gen } = this,
       token = this.#token;
+    this.dropKey();
     if (!raw) throw new Unopened();
     try {
       const at = this.#deviceAt(id, gen),
         wrap = await lockWithDevice(prf, at, raw),
-        send: DeviceInput = { id, gen, wrap, name: b64(await sealJson(this.#nameKey, ['device-name', this.id, id], name.slice(0, 60))) },
+        send: DeviceInput = { id, gen, wrap, name: b64(await sealJson(nameKey, ['device-name', this.id, id], name.slice(0, 60))) },
         back = await openWithDevice(prf, at, wrap);
       if (b64(back) !== b64(raw)) throw new Damaged();
       back.fill(0);
@@ -735,7 +742,7 @@ export class Garden {
       }
     } finally {
       prf.fill(0);
-      this.dropKey();
+      raw.fill(0);
     }
   }
   async removeDevice(id: string): Promise<void> {

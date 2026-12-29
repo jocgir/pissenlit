@@ -383,5 +383,9 @@
   "settings.restored": "Le rêve est de retour.",
   "settings.export": "Une copie de mes rêves",
   "settings.exportHint": "Un fichier texte avec tout ce que vous avez écrit, journal compris. Les photos n'y sont pas.",
-  "settings.download": "Télécharger"
+  "settings.download": "Télécharger",
+  "garden.deviceLeft": "La clé d'accès « Pissenlit » restée sur cet appareil n'ouvre rien : vous pouvez l'effacer de ses mots de passe.",
+  "garden.deviceHintGuest": "Ouvrez ce jardin sur cet appareil sans taper votre phrase secrète, qui fonctionne toujours. Si vous l'oubliez, demandez une nouvelle invitation.",
+  "garden.deviceStayGuest": "Changer votre phrase secrète ne retire pas les appareils activés.",
+  "garden.deviceOthers": "Tout autre visage ou doigt enregistré sur l'appareil l'ouvre aussi."
 }

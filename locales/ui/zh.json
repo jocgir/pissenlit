@@ -383,5 +383,9 @@
   "settings.restored": "梦想回来了。",
   "settings.export": "我的梦想副本",
   "settings.exportHint": "一个包含你所写全部内容（含日记）的文本文件，不含照片。",
-  "settings.download": "下载"
+  "settings.download": "下载",
+  "garden.deviceLeft": "留在此设备上的“Pissenlit”通行密钥打不开任何内容：您可以从其密码中删除。",
+  "garden.deviceHintGuest": "在此设备上打开这个花园，无需输入密码短语；密码短语仍然有效。如果忘记，请索取新的邀请。",
+  "garden.deviceStayGuest": "更改密码短语不会移除已启用的设备。",
+  "garden.deviceOthers": "设备上登记的任何其他面孔或指纹也能打开它。"
 }

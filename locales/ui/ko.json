@@ -383,5 +383,9 @@
   "settings.restored": "꿈이 돌아왔어요.",
   "settings.export": "내 꿈 사본",
   "settings.exportHint": "일기를 포함해 내가 쓴 모든 내용이 담긴 텍스트 파일이에요. 사진은 들어 있지 않아요.",
-  "settings.download": "다운로드"
+  "settings.download": "다운로드",
+  "garden.deviceLeft": "이 기기에 남은 ‘Pissenlit’ 패스키로는 아무것도 열리지 않아요. 암호에서 삭제해도 돼요.",
+  "garden.deviceHintGuest": "이 기기에서 암호 문구를 입력하지 않고 이 정원을 열어요. 암호 문구도 계속 쓸 수 있어요. 잊었다면 새 초대를 부탁하세요.",
+  "garden.deviceStayGuest": "암호 문구를 바꿔도 켜 둔 기기는 제거되지 않아요.",
+  "garden.deviceOthers": "기기에 등록된 다른 얼굴이나 손가락으로도 열려요."
 }

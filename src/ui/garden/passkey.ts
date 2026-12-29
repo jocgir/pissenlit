@@ -7,7 +7,7 @@
 // /.well-known/webauthn); the passphrase and the recovery code still open the garden there.
 //
 // The server checks nothing of WebAuthn, since the passkey signs nobody in: what it gives is the secret, never sent.
-import { b64, prfInput, unb64, type Bytes } from './crypto.ts';
+import { b64, prfInput, random, unb64, type Bytes } from './crypto.ts';
 import type { DeviceSecret } from './vault.ts';
 
 /** This device or browser cannot give the secret. `made`: it kept a passkey, of no use. */
@@ -24,8 +24,6 @@ export class Already extends Error {}
 export class NotGiven extends Error {}
 
 const LONGEST = 90_000;
-const utf8 = (s: string): Bytes => new TextEncoder().encode(s);
-const challenge = (): Bytes => crypto.getRandomValues(new Uint8Array(32));
 
 /** Whether to offer it at all. What the browser's name promises does not count: the PRF is known by trying. */
 export async function possible(): Promise<boolean> {
@@ -58,14 +56,14 @@ function secretOf(c: PublicKeyCredential, data: ArrayBuffer): Bytes | null {
  * Makes a passkey on this device. `prf`: null when the secret is only given at the next question (`ask`), as some do.
  * To be called from a click, before anything else that takes time.
  */
-export async function make(garden: string, guest: boolean, label: string, have: string[]): Promise<{ device: string; prf: Bytes | null }> {
+export async function make(garden: string, label: string, have: string[]): Promise<{ device: string; prf: Bytes | null }> {
   const c = (await navigator.credentials
     .create({
       publicKey: {
         rp: { id: location.hostname, name: 'Pissenlit' },
-        // The same person's for the same garden: one made again replaces the useless one, and the guest's is not the owner's.
-        user: { id: utf8(`${guest ? 'guest' : 'garden'}:${garden}`), name: label, displayName: label },
-        challenge: challenge(),
+        // Never the same twice: a passkey made with the id of another one would take its place.
+        user: { id: random(32), name: label, displayName: label },
+        challenge: random(32),
         pubKeyCredParams: [
           { type: 'public-key', alg: -7 },
           { type: 'public-key', alg: -257 },
@@ -79,10 +77,7 @@ export async function make(garden: string, guest: boolean, label: string, have: 
     .catch(failed)) as PublicKeyCredential;
   const device = b64(new Uint8Array(c.rawId)),
     prf = secretOf(c, (c.response as AuthenticatorAttestationResponse).getAuthenticatorData());
-  if (!prf && !c.getClientExtensionResults().prf?.enabled) {
-    forget(device);
-    throw new NoPrf(true);
-  }
+  if (!prf && !c.getClientExtensionResults().prf?.enabled) throw new NoPrf(true);
   return { device, prf };
 }
 /** Asks one of these passkeys for its secret. To be called from a click. */
@@ -91,7 +86,7 @@ export async function ask(garden: string, devices: string[]): Promise<DeviceSecr
     .get({
       publicKey: {
         rpId: location.hostname,
-        challenge: challenge(),
+        challenge: random(32),
         // On this device: no code to scan with another one.
         allowCredentials: devices.map(id => ({ type: 'public-key', id: unb64(id), transports: ['internal'] })),
         userVerification: 'required',
@@ -103,13 +98,6 @@ export async function ask(garden: string, devices: string[]): Promise<DeviceSecr
   const prf = secretOf(c, (c.response as AuthenticatorAssertionResponse).authenticatorData);
   if (!prf) throw new NoPrf();
   return { device: b64(new Uint8Array(c.rawId)), prf };
-}
-/** Tells this device's passwords that a passkey is of no use any more, where the browser knows how. */
-export function forget(device: string): void {
-  const api = globalThis.PublicKeyCredential as unknown as {
-    signalUnknownCredential?: (x: { rpId: string; credentialId: string }) => Promise<void>;
-  };
-  void api?.signalUnknownCredential?.({ rpId: location.hostname, credentialId: device }).catch(() => {});
 }
 /** What to call this device, for a start. */
 export function deviceName(): string {

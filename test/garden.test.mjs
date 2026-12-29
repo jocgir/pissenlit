@@ -1003,6 +1003,17 @@ test('passkeys on the server: only with the token, encrypted, at most ten, and e
   assert.deepEqual(app.sql('DB', 'SELECT id FROM dream_garden_keys'), []);
 });
 
+test('a garden closed while a passkey is turned on: what is sent still opens it', async () => {
+  const g = await open(),
+    k = passkey();
+  await g.holdKey(PASS);
+  const sent = g.addDevice(k.say(), 'Un');
+  g.close();
+  await sent;
+  assert.ok((await openMine(J, device(), (await readGardens(J)).mine, k.say())).entries.size);
+  await (await open()).removeDevice(k.device);
+});
+
 test('an answer lost while a passkey is turned on: it is there, once', async () => {
   const g = await openMine(J, device(), (await readGardens(J)).mine, { passphrase: PASS }),
     k = passkey();

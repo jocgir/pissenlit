@@ -383,5 +383,9 @@
   "settings.restored": "夢が戻りました。",
   "settings.export": "夢のコピー",
   "settings.exportHint": "日記を含め、書いた内容すべてが入ったテキストファイルです。写真は含まれません。",
-  "settings.download": "ダウンロード"
+  "settings.download": "ダウンロード",
+  "garden.deviceLeft": "この端末に残った「Pissenlit」のパスキーでは何も開けません。パスワードから削除できます。",
+  "garden.deviceHintGuest": "この端末では、パスフレーズを入力せずにこの庭を開けます。パスフレーズも引き続き使えます。忘れたときは、新しい招待を頼んでください。",
+  "garden.deviceStayGuest": "パスフレーズを変えても、有効にした端末は外れません。",
+  "garden.deviceOthers": "端末に登録されたほかの顔や指でも開きます。"
 }

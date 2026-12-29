@@ -383,5 +383,9 @@
   "settings.restored": "Der Traum ist wieder da.",
   "settings.export": "Eine Kopie meiner Träume",
   "settings.exportHint": "Eine Textdatei mit allem, was du geschrieben hast, samt Tagebuch. Die Fotos sind nicht enthalten.",
-  "settings.download": "Herunterladen"
+  "settings.download": "Herunterladen",
+  "garden.deviceLeft": "Der auf diesem Gerät verbliebene Passkey „Pissenlit“ öffnet nichts: Sie können ihn aus den Passwörtern löschen.",
+  "garden.deviceHintGuest": "Öffnen Sie diesen Garten auf diesem Gerät, ohne Ihre Passphrase einzugeben; sie funktioniert weiterhin. Wenn Sie sie vergessen, bitten Sie um eine neue Einladung.",
+  "garden.deviceStayGuest": "Eine neue Passphrase entfernt die aktivierten Geräte nicht.",
+  "garden.deviceOthers": "Auch jedes andere auf dem Gerät registrierte Gesicht oder jeder andere Finger öffnet ihn."
 }

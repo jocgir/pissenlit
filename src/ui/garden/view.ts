@@ -261,8 +261,8 @@ export async function viewGarden(which: string): Promise<void> {
 }
 const draftNote = (id: string): string => (draftsOf(id).length ? `<p class="notice mt">${h('garden.draftClosed')}</p>` : '');
 function opened(g: Garden, name = ''): void {
-  // The page was left while it opened.
-  if (here() !== (g.owner ? '' : g.id)) {
+  // The page was left while it opened, or it was opened another way meanwhile.
+  if (open || here() !== (g.owner ? '' : g.id)) {
     g.close();
     return;
   }
@@ -407,6 +407,8 @@ export function refresh(): void {
 }
 export function draw(): void {
   if (!open) return;
+  // A device being turned on is given up when the page changes.
+  open.dropKey();
   // What is typed goes with the page: it is taken first.
   readForm();
   const g = open,

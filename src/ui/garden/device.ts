@@ -3,13 +3,24 @@ import { $, $$, esc, toast, val } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { longDate } from '../words.ts';
 import type { DeviceSlot } from '../../../shared/garden.ts';
-import { Already, ask, deviceName, forget, make, NoPrf, NotGiven, possible } from './passkey.ts';
-import type { DeviceSecret, Garden } from './vault.ts';
+import { Already, ask, deviceName, make, NoPrf, NotGiven, possible } from './passkey.ts';
+import { Unopened } from './crypto.ts';
+import { unsure, type DeviceSecret, type Garden } from './vault.ts';
 import { attempt, passField, passForm } from './view.ts';
 
+/** Refused once a passkey was made: it stays on the device, where only the person can erase it. */
+class Left extends Error {
+  why: unknown;
+  constructor(why: unknown) {
+    super('left');
+    this.why = why;
+  }
+}
 /** What the passkey refused, in words. */
 const said = (e: unknown, opening = false): unknown => {
   if (e instanceof NoPrf) return new Error(tx(e.made ? 'garden.deviceNoPrfMade' : 'garden.deviceNoPrf'));
+  if (e instanceof Left)
+    return new Error(`${e.why instanceof Unopened ? tx('garden.closed') : (e.why as Error).message} ${tx('garden.deviceLeft')}`);
   if (e instanceof Already) return new Error(tx('garden.deviceAlready'));
   if (e instanceof NotGiven) return new Error(tx(opening ? 'garden.deviceNot' : 'garden.deviceNotMade'));
   return e;
@@ -52,7 +63,7 @@ export async function wireDevice(garden: string, devices: DeviceSlot[], open: (s
 /** The card of the devices, in an open garden. */
 export async function drawDevices(g: Garden, label: string, host: HTMLElement): Promise<void> {
   g.dropKey();
-  const head = `<h2>${h('garden.device')}</h2><p class="soft mt">${h('garden.deviceHint')}</p>`;
+  const head = `<h2>${h('garden.device')}</h2><p class="soft mt">${h(g.owner ? 'garden.deviceHint' : 'garden.deviceHintGuest')}</p>`;
   host.innerHTML = `${head}<p class="soft mt">…</p>`;
   let devices: Awaited<ReturnType<Garden['devices']>>, can: boolean;
   try {
@@ -68,9 +79,11 @@ export async function drawDevices(g: Garden, label: string, host: HTMLElement): 
       d =>
         `<div class="row between bin"><span><b>${d.name === null ? h('garden.deviceNoName') : esc(d.name)}</b><small class="soft">${h('garden.deviceSince', { when: longDate(d.created) })}</small></span><button type="button" class="btn ghost sm" data-device="${esc(d.id)}">${h('garden.deviceRemove')}</button></div>`,
     )
-    .join('')}${devices.length ? `<p class="hint">${h('garden.deviceStay')} ${h('garden.deviceLost')}</p>` : ''}${
+    .join(
+      '',
+    )}${devices.length ? `<p class="hint">${h(g.owner ? 'garden.deviceStay' : 'garden.deviceStayGuest')} ${h('garden.deviceLost')}</p>` : ''}${
     can
-      ? `<p class="notice mt">${h('garden.deviceWarn')}</p>${passForm('gDevice', passField('gDevicePass', 'garden.passNow'), h('garden.deviceGo'))}`
+      ? `<p class="notice mt">${h('garden.deviceWarn')} ${h('garden.deviceOthers')}</p>${passForm('gDevice', passField('gDevicePass', 'garden.passNow'), h('garden.deviceGo'))}`
       : `<p class="mt">${h('garden.deviceNone')}</p>`
   }`;
   for (const b of $$<HTMLButtonElement>('[data-device]', host))
@@ -79,7 +92,6 @@ export async function drawDevices(g: Garden, label: string, host: HTMLElement): 
       if (!confirm(tx('garden.deviceRemoveAsk', { name: d.name ?? tx('garden.deviceNoName') }))) return;
       void attempt(b, async () => {
         await g.removeDevice(d.id);
-        forget(d.id);
         if (host.isConnected) await again();
         toast(tx('garden.deviceRemoved'), 6000);
       });
@@ -91,15 +103,15 @@ export async function drawDevices(g: Garden, label: string, host: HTMLElement): 
     void attempt(
       $<HTMLButtonElement>('#gDevice .btn'),
       async () => {
-        await g.holdKey(val('#gDevicePass'));
-        if (host.isConnected) name(g, label, host, devices, again);
+        const have = await g.holdKey(val('#gDevicePass'));
+        if (host.isConnected) name(g, label, host, have, again);
         else g.dropKey();
       },
       'garden.wrong',
     );
   };
 }
-function name(g: Garden, label: string, host: HTMLElement, devices: { id: string }[], again: () => Promise<void>): void {
+function name(g: Garden, label: string, host: HTMLElement, have: string[], again: () => Promise<void>): void {
   const step = (text: string, field: string, button: string): void => {
     host.innerHTML = `<h2>${h('garden.device')}</h2><p class="mt">${text}</p><form id="gDevice">${field}<div class="row mt"><button class="btn">${button}</button><button type="button" class="btn ghost" id="gDeviceNo">${h('common.cancel')}</button></div></form>`;
     $('#gDeviceNo').onclick = () => void again();
@@ -114,10 +126,9 @@ function name(g: Garden, label: string, host: HTMLElement, devices: { id: string
     try {
       await g.addDevice(s, called);
     } catch (e) {
-      // Not kept by the server: the passkey opens nothing.
-      forget(s.device);
       if (host.isConnected) await again();
-      throw e;
+      // A refusal: the passkey opens nothing. Without an answer it may well be there, and says so in the list then.
+      throw unsure(e) && !(e instanceof Unopened) ? e : new Left(e);
     }
     if (host.isConnected) await again();
     toast(tx('garden.deviceDone'));
@@ -129,21 +140,25 @@ function name(g: Garden, label: string, host: HTMLElement, devices: { id: string
   );
   submit(async () => {
     const called = val('#gDeviceName').trim();
-    const { device, prf } = await make(
-      g.id,
-      !g.owner,
-      label,
-      devices.map(d => d.id),
-    );
+    const { device, prf } = await make(g.id, label, have);
     if (prf) return done({ device, prf }, called);
     // Made, but its secret is only given when asked again: at once, or after another click where the browser wants one.
-    const second = async (): Promise<void> => done(await ask(g.id, [device]), called);
+    const second = async (): Promise<void> => {
+      const s = await ask(g.id, [device]).catch(e => {
+        throw e instanceof NoPrf ? new NoPrf(true) : e;
+      });
+      await done(s, called);
+    };
     try {
       await second();
     } catch (e) {
       if (!(e instanceof NotGiven) || !host.isConnected) throw e;
       step(h('garden.deviceAgain'), '', h('garden.deviceConfirm'));
       submit(second);
+      $('#gDeviceNo').onclick = () => {
+        toast(`${tx('garden.deviceNotMade')} ${tx('garden.deviceLeft')}`, 8000, true);
+        void again();
+      };
     }
   });
 }
