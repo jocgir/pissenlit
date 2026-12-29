@@ -22,5 +22,13 @@
   "photo.noRoom": "Pa gen plas pou nouvo foto nan Pissenlit kounye a.",
   "photo.none": "Rèv sa a pa gen foto.",
   "link.badUrl": "Adrès wèb sa a pa valab.",
+  "garden.notFound": "Jaden sa a pa egziste, oswa li pa louvri pou ou ankò.",
+  "garden.bad": "Chanjman sa a pa valab. Rechaje paj la epi eseye ankò.",
+  "garden.exists": "Ou gen yon jaden deja. Rechaje paj la.",
+  "garden.changed": "Jaden an chanje sou yon lòt aparèy. Eseye ankò.",
+  "garden.locked": "Louvri jaden an ak fraz sekrè ou anvan.",
+  "garden.tooMany": "Jaden ou rive nan limit {max, number} antre.",
+  "garden.noAccount": "Moun sa a poko gen yon kont descaps.ca ak adrès gwoup la konnen an. Mande li konekte yon premye fwa.",
+  "garden.guestTaken": "Jaden an deja louvri pou yon moun. Mete fen nan aksè sa a anvan.",
   "mail.appName": "Pissenlit"
 }

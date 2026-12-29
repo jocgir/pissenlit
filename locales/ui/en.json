@@ -242,7 +242,7 @@
   "garden.codeKeep": "It opens the garden if you forget your passphrase. Keep it in your password manager: it will not be shown again.",
   "garden.copy": "Copy the code",
   "garden.copied": "Code copied.",
-  "garden.codeBack": "Once the code is saved, type its groups {a} and {b} again",
+  "garden.codeBack": "Once the code is saved, type its groups {first} and {second} again",
   "garden.codeBackWrong": "Those are not the two groups of four characters. Check the code you saved.",
   "garden.codeNew": "Get a new code",
   "garden.codeNewHint": "The old code stops working once you have confirmed the new one.",

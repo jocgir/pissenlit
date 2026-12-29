@@ -18,6 +18,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   in the system's Share menu.
 - **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
   secret link that can be ended. « See as… » shows what someone really sees.
+- **A garden** (optional, in the settings): a page apart whose entries are encrypted on the device; see below.
 - A deleted dream can be brought back for 30 days; everything written can be downloaded as text.
 - Twelve languages, light and dark, installable.
 
@@ -33,7 +34,35 @@ Only the owner changes anything. The journal never leaves for anyone else. Who i
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
 
-The texts are not encrypted in the database: whoever administers it can read them.
+The texts are not encrypted in the database: whoever administers it can read them. The garden's are.
+
+## The garden
+
+Off until someone turns it on in the settings. It never appears in the list, the counts, the sharing, « See as… », the
+secret link, the bin or the text copy. Everything in an entry (title, text, since when, status, photos) is encrypted by the
+browser, with WebCrypto, before it is sent.
+
+- **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key
+  encrypts the data key; the passphrase (PBKDF2-SHA-256, a million iterations) and the recovery code (140 random bits) each
+  encrypt the master key. The format is described, and numbered, in [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
+- **What the server has**: opaque bytes, ids, sizes (of entries, by whole kilobytes), times, how many photos an entry has,
+  and who the guest is. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
+  changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
+  a later one.
+- **One other person** of the owner's groups may read it, with a passphrase of their own. The owner gives them a code by
+  another way than Pissenlit: it opens the data key once, and the server never sees it. Ending the access cuts them off at
+  once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
+- **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
+  for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.
+- **It closes** after five minutes without a gesture, one minute out of sight, or when the page is left. Keys and texts are
+  only ever in the page's memory.
+
+What it does not protect against: losing both the passphrase and the recovery code; a device with a spy on it, or left with
+the garden open; and whoever publishes Pissenlit's code, since the page that encrypts comes from the server: a changed page
+could send the passphrase elsewhere. The server can also delete a garden: keep a copy.
+
+A garden belongs to an account, not to a list: when a list changes owner (`dreams.owner`), it stays where it is. To hand one
+over, its owner gives the encrypted copy and what opens it; the other person creates a garden and restores the copy there.
 
 ## How it is built
 
@@ -41,6 +70,7 @@ Cloudflare Pages and Functions, D1, TypeScript; no framework in the page. Accoun
 app come from [descaps-common](https://github.com/jocgir/descaps-common).
 
 - `DB` is Pigeon's database, where Pissenlit has its own tables (`dream…`), tracked in `pissenlit_migrations`.
+- The garden's photos have room of their own: 20 MB per garden, 60 MB for all of them.
 - `PL` is the shared database of descaps.ca (Potluck's). Pissenlit reads the groups and signs people in; it never changes
   its schema.
 - Photos are kept in the database, shrunk by the page first (about 300 KB each); an account may keep 60 MB of them, and

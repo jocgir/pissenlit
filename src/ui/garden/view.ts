@@ -65,6 +65,7 @@ export function closeGarden(say = false): void {
   open.close();
   open = null;
   form = null;
+  homeward = false;
   screens = [{ at: 'list' }];
   for (const url of pictures.values()) URL.revokeObjectURL(url);
   pictures.clear();
@@ -106,7 +107,8 @@ addEventListener('beforeunload', e => {
 });
 addEventListener('popstate', () => {
   if (here() === null || !open) return;
-  const n = (history.state as { garden?: number } | null)?.garden ?? 0;
+  const n = homeward ? 0 : ((history.state as { garden?: number } | null)?.garden ?? 0);
+  homeward = false;
   putAside();
   form = null;
   screens.length = Math.min(screens.length, n + 1);
@@ -119,10 +121,12 @@ export function enter(s: Screen): void {
   draw();
   scrollTo(0, 0);
 }
-/** Back to the list, whatever the depth. */
+/** Back to the list, whatever the depth, and wherever the browser's history lands. */
+let homeward = false;
 function home(): void {
   form = null;
-  if (screens.length > 1) history.go(1 - screens.length);
+  homeward = screens.length > 1;
+  if (homeward) history.go(1 - screens.length);
   else draw();
 }
 
@@ -180,7 +184,7 @@ export function wireCode(code: string): void {
 /** Shows a new recovery code, and asks for two of its groups before `then`. */
 export function askCode(host: HTMLElement, code: string, button: MessageKey, then: () => Promise<void>): void {
   const [a, b] = [2, 5];
-  host.innerHTML = `<h2>${h('garden.code')}</h2><p class="mt">${h('garden.codeKeep')}</p>${codeBox(code)}<form id="gCheck"><label class="f" for="gBack">${h('garden.codeBack', { a, b })}</label><input type="text" id="gBack" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="____ ____"><div class="row mt"><button class="btn">${h(button)}</button></div></form>`;
+  host.innerHTML = `<h2>${h('garden.code')}</h2><p class="mt">${h('garden.codeKeep')}</p>${codeBox(code)}<form id="gCheck"><label class="f" for="gBack">${h('garden.codeBack', { first: a, second: b })}</label><input type="text" id="gBack" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="____ ____"><div class="row mt"><button class="btn">${h(button)}</button></div></form>`;
   wireCode(code);
   $<HTMLFormElement>('#gCheck').onsubmit = e => {
     e.preventDefault();
@@ -238,6 +242,8 @@ function opened(g: Garden, name = ''): void {
   history.replaceState(null, '', location.hash);
   if (draft && draft.garden !== g.id) draft = null;
   watch(() => closeGarden(true));
+  // A refusal shown a moment ago (the wrong passphrase) has been answered.
+  $('#toast').classList.remove('on');
   draw();
 }
 function onSubmit(id: string, fn: () => Promise<void>, unopened: MessageKey): void {
