@@ -62,12 +62,12 @@ test('making one: a name, a drawing, and dreams in it', async () => {
 
 test("nobody uses, changes or removes someone else's", async () => {
   await list('fan');
-  await no(400, 'dream.bad', 'fan', 'POST', '/dreams', { title: 'X', category: boat, since: UNKNOWN });
+  await no(404, 'category.notFound', 'fan', 'POST', '/dreams', { title: 'X', category: boat, since: UNKNOWN });
   await no(404, 'category.notFound', 'fan', 'PUT', '/categories/' + boat, { name: 'X', drawing: 'tent' });
   await no(404, 'category.notFound', 'fan', 'POST', `/categories/${boat}/remove`, { to: 'joy' });
   const mine = (await make('fan', 'À moi')).id;
   await plant('fan', 'Le mien', mine);
-  await no(400, 'dream.bad', 'fan', 'POST', `/categories/${mine}/remove`, { to: boat });
+  await no(404, 'category.notFound', 'fan', 'POST', `/categories/${mine}/remove`, { to: boat });
   assert.deepEqual(inIt(await list('fan'), mine), ['Le mien']);
   assert.equal(find(await list('jules'), boat).name, 'Voile <b>');
 });
@@ -85,6 +85,7 @@ test("naming: mine, and the app's for this list only, with a way back", async ()
   await ok('jules', 'PUT', '/categories/travel', { name: null });
   assert.equal(find(await list('jules'), 'travel').name, null);
   assert.equal(find(await list('jules'), 'food').name, "L'assiette « $.x »");
+  await no(400, 'category.nameRequired', 'jules', 'PUT', '/categories/food', { name: '  ' });
   await no(404, 'category.notFound', 'jules', 'PUT', '/categories/nope', { name: 'X', drawing: 'tent' });
 });
 
@@ -149,7 +150,7 @@ test('removing one moves its dreams first: those to sort and in the bin too', as
     before = all();
   assert.equal(secret.count, 3);
   await no(409, 'category.notEmpty', 'jules', 'POST', at, {});
-  await no(400, 'dream.bad', 'jules', 'POST', at, { to: 'nope' });
+  await no(404, 'category.notFound', 'jules', 'POST', at, { to: 'nope' });
   await no(400, 'dream.bad', 'jules', 'POST', at, { to: secret.id });
   assert.equal((await list('jules')).categories.find(c => c.id === secret.id).count, 3, 'a refusal changes nothing');
   await ok('jules', 'POST', at, { to: boat });
@@ -162,6 +163,40 @@ test('removing one moves its dreams first: those to sort and in the bin too', as
   const bin = (await ok('jules', 'GET', '/bin'))[0];
   assert.equal((await ok('jules', 'POST', `/dreams/${bin.id}/restore`, {})).category, 'legacy');
   for (const id of ['travel', 'joy']) await no(404, 'category.notFound', 'jules', 'POST', `/categories/${id}/remove`, { to: 'dare' });
+});
+
+test("a page from before sends the app's category with the rest: the dream stays in mine", async () => {
+  const c = (await make('noe', 'Voile', 'fjord')).id,
+    p = '/dreams/' + (await plant('noe', 'Trouvé', c, { inbox: true })).id;
+  assert.equal((await ok('noe', 'PUT', p, { inbox: false, category: 'travel' })).custom.id, c);
+  assert.equal((await ok('noe', 'PUT', p, { category: 'travel', custom: null })).custom, null, "today's page says it means it");
+  await ok('noe', 'PUT', p, { category: c });
+  assert.equal((await ok('noe', 'PUT', p, { category: 'food' })).category, 'food', 'another one is a choice');
+  await ok('noe', 'DELETE', p);
+  await ok('noe', 'POST', `/categories/${c}/remove`, {});
+});
+
+test('a dream put in a category as another device removes it: both, or a refusal, never lost on the way', async () => {
+  for (let i = 0; i < 25; i++) {
+    const [a, b] = [(await make('noe', 'A', 'fjord')).id, (await make('noe', 'B', 'tent')).id];
+    const [held, free] = [await plant('noe', 'Dedans', a), await plant('noe', 'Dehors', 'joy')];
+    const r = await Promise.all([
+      api('noe', 'POST', `/categories/${a}/remove`, { to: b }),
+      api('noe', 'POST', `/categories/${b}/remove`, { to: 'legacy' }),
+      api('noe', 'PUT', '/dreams/' + free.id, { title: 'Changé', category: b }),
+      api('noe', 'POST', '/dreams', { title: 'Neuf', category: b, since: UNKNOWN }),
+    ]);
+    const at = Object.fromEntries(
+      rows("SELECT id, title, category, custom FROM dreams WHERE owner='acc-noe' AND deleted IS NULL").map(d => [d.id, d]),
+    );
+    const left = new Set(rows("SELECT id FROM dream_categories WHERE owner='acc-noe'").map(c => c.id));
+    for (const d of Object.values(at)) assert.ok(!d.custom || left.has(d.custom), 'no dream in one that is gone');
+    if (r[0].status === 200 && r[1].status === 200) assert.equal(at[held.id].category, 'legacy');
+    if (r[2].status !== 200)
+      assert.deepEqual([at[free.id].title, at[free.id].category], ['Dehors', 'joy'], 'refused, nothing of it is written');
+    for (const id of Object.keys(at)) await ok('noe', 'DELETE', '/dreams/' + id);
+    for (const id of left) await ok('noe', 'POST', `/categories/${id}/remove`, { to: 'joy' });
+  }
 });
 
 test('one that is gone all the same leaves its dreams in sight', async () => {
@@ -196,7 +231,7 @@ test('a list that changes hands keeps its categories, and those of whoever recei
   await ok('noe', 'PUT', '/list', { order: ['legacy', 'joy'] });
   await ok('noe', 'PUT', '/categories/food', { name: 'Table de Noé' });
   const [from, to] = [await list('jules'), await list('noe')];
-  for (const t of ['dreams', 'dream_categories']) rows(`UPDATE ${t} SET owner='acc-noe' WHERE owner='acc-jules'`);
+  for (const t of ['dreams', 'dream_shares', 'dream_categories']) rows(`UPDATE ${t} SET owner='acc-noe' WHERE owner='acc-jules'`);
   const l = await list('noe');
   assert.deepEqual(l.dreams.map(d => d.id).sort(), [...from.dreams, ...to.dreams].map(d => d.id).sort());
   assert.deepEqual(inIt(l, kept), ['Le cap Horn']);
@@ -209,7 +244,8 @@ test('a list that changes hands keeps its categories, and those of whoever recei
   await no(400, 'category.tooMany', 'noe', 'POST', '/categories', { name: 'X', drawing: 'tree' });
   await ok('noe', 'PUT', '/categories/' + kept, { name: 'Voile encore', drawing: 'fjord' });
   // To someone without a list yet, its row goes too: the names and the order with it.
-  for (const t of ['dreams', 'dream_categories', 'dream_lists']) rows(`UPDATE ${t} SET owner='acc-new' WHERE owner='acc-noe'`);
+  for (const t of ['dreams', 'dream_shares', 'dream_categories', 'dream_lists'])
+    rows(`UPDATE ${t} SET owner='acc-new' WHERE owner='acc-noe'`);
   assert.deepEqual(rows("SELECT names, json_extract(category_order,'$[0]') first FROM dream_lists WHERE owner='acc-new'"), [
     { names: '{"food":"Table de Noé"}', first: 'legacy' },
   ]);

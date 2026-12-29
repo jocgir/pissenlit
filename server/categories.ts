@@ -12,18 +12,22 @@ export interface Own {
   id: string;
   name: string;
   drawing: Drawing;
-  /** Its dreams, those to sort and those in the bin included. */
-  count: number;
 }
 /** An owner's own categories, the oldest first. */
 export async function ownCategories(env: Env, owner: string): Promise<Own[]> {
-  const rows = await env.DB.prepare(`SELECT id, name, drawing,
-      (SELECT COUNT(*) FROM dreams d WHERE d.owner=c.owner AND d.custom=c.id) count
-    FROM dream_categories c WHERE owner=? ORDER BY created, id`)
+  const rows = await env.DB.prepare('SELECT id, name, drawing FROM dream_categories WHERE owner=? ORDER BY created, id')
     .bind(owner)
     .all<Own>();
   // A drawing the app no longer has.
   return rows.results.map(c => ({ ...c, drawing: isDrawing(c.drawing) ? c.drawing : 'sprout' }));
+}
+/** How many dreams each of them holds, those to sort and those in the bin included. */
+export async function countDreams(env: Env, owner: string, own: Own[]): Promise<(Own & { count: number })[]> {
+  if (!own.length) return [];
+  const rows = await env.DB.prepare('SELECT custom id, COUNT(*) n FROM dreams WHERE owner=? AND custom IS NOT NULL GROUP BY custom')
+    .bind(owner)
+    .all<{ id: string; n: number }>();
+  return own.map(c => ({ ...c, count: rows.results.find(r => r.id === c.id)?.n ?? 0 }));
 }
 const namesOf = (list: ListRow): Record<string, unknown> => {
   try {
@@ -50,8 +54,30 @@ export const seenCategories = (all: CategoryView[], dreams: Dream[]): CategoryVi
 /** Where a request puts a dream: the columns for one of the app's categories, or for one of the owner's own. */
 export async function place(env: Env, owner: string, id: unknown): Promise<{ category: Category; custom: string | null }> {
   if (isCategory(id)) return { category: id, custom: null };
-  const c = typeof id === 'string' && (await ownCategories(env, owner)).find(x => x.id === id);
-  return c ? { category: baseOf(c.drawing), custom: c.id } : fail(400, 'dream.bad');
+  if (typeof id !== 'string') return fail(400, 'dream.bad');
+  const c = (await ownCategories(env, owner)).find(x => x.id === id) || fail(404, 'category.notFound');
+  return { category: baseOf(c.drawing), custom: c.id };
+}
+/**
+ * Writes all of it or nothing, with dreams put in `custom`: nothing when that category is gone by then, removed on another
+ * device since place() read it. The last statement then fails, which takes back those before it.
+ */
+export async function writeIn(
+  env: Env,
+  owner: string,
+  custom: string | null | undefined,
+  stmts: D1PreparedStatement[],
+): Promise<D1Result[]> {
+  if (!custom) return env.DB.batch(stmts);
+  const there = env.DB.prepare(
+    "SELECT CASE WHEN EXISTS (SELECT 1 FROM dream_categories WHERE id=?1 AND owner=?2) THEN 1 ELSE json('gone ' || ?1) END",
+  ).bind(custom, owner);
+  try {
+    return await env.DB.batch([...stmts, there]);
+  } catch (e) {
+    if (/malformed JSON/i.test((e as Error).message)) return fail(404, 'category.notFound');
+    throw e;
+  }
 }
 const nameIn = (b: Body): string => clip(b.name, LIMITS.category) || fail(400, 'category.nameRequired');
 const drawingIn = (b: Body): Drawing => (isDrawing(b.drawing) ? b.drawing : fail(400, 'dream.bad'));
@@ -72,7 +98,7 @@ export async function saveCategory(env: Env, req: Request, id: string, b: Body):
   const me = await needAccount(env, req);
   if (isCategory(id)) {
     // The id is one of the app's: safe in a JSON path. One name at a time, so that two devices lose nothing.
-    const name = clip(b.name, LIMITS.category),
+    const name = b.name === null || b.name === '' ? null : nameIn(b),
       at = `$.${id}`;
     await (name
       ? env.DB.prepare('UPDATE dream_lists SET names=json_set(names, ?, ?) WHERE owner=?').bind(at, name, me.id)
@@ -98,14 +124,14 @@ export async function removeCategory(env: Env, req: Request, id: string, b: Body
   if (!(await ownCategories(env, me.id)).some(c => c.id === id)) fail(404, 'category.notFound');
   if (b.to === id) fail(400, 'dream.bad');
   const to = b.to ? await place(env, me.id, b.to) : null;
-  const done = await env.DB.batch([
+  const done = await writeIn(env, me.id, to?.custom, [
     ...(to
       ? [env.DB.prepare('UPDATE dreams SET category=?, custom=? WHERE owner=? AND custom=?').bind(to.category, to.custom, me.id, id)]
       : []),
     env.DB.prepare(`DELETE FROM dream_categories WHERE id=?1 AND owner=?2
       AND NOT EXISTS (SELECT 1 FROM dreams WHERE owner=?2 AND custom=?1)`).bind(id, me.id),
   ]);
-  if (!done.at(-1)!.meta.changes) fail(409, 'category.notEmpty');
+  if (!done[to ? 1 : 0].meta.changes) fail(409, 'category.notEmpty');
   return json({ ok: true });
 }
 /** The order a request asks for: ids that are mine or the app's, each once. */

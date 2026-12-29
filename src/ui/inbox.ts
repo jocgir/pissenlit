@@ -32,11 +32,12 @@ export async function discard(id: string, said: string): Promise<void> {
 export function bindInbox(list: ListView): void {
   for (const f of $$('.found')) {
     const d = list.dreams.find(x => x.id === f.dataset.id)!,
-      menu = f.querySelector('select')!;
+      menu = f.querySelector('select')!,
+      was = menu.value;
     bindNew(menu, list);
     f.querySelector<HTMLButtonElement>('[data-plant]')!.onclick = e =>
       busy(e.currentTarget as HTMLButtonElement, async () => {
-        await update(d.id, { inbox: false, category: menu.value });
+        await update(d.id, { inbox: false, ...(menu.value === was ? {} : { category: menu.value }) });
         go(href(MINE, 'd', d.id).slice(1));
         toast(tx('dream.planted'));
       });

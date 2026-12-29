@@ -2,7 +2,7 @@
 // order, hides the app's and removes one's own. Removing never loses a dream: those it holds go where one says first.
 import type { CategoryView, ListView, Ok } from '../../shared/api.ts';
 import { DRAWINGS, isCategory, LIMITS, type Drawing } from '../../shared/dream.ts';
-import { $, $$, busy, esc, oops, toast, val } from './dom.ts';
+import { $, $$, busy, esc, oops, toast, val, warn } from './dom.ts';
 import { api } from './api.ts';
 import { h, tx } from './lang.ts';
 import { drawing } from './scenes.ts';
@@ -38,6 +38,15 @@ export function bindNew(menu: HTMLSelectElement, list: ListView): void {
   });
 }
 
+const sending = (g: HTMLDialogElement, b: HTMLButtonElement, fn: () => Promise<void>): Promise<void> =>
+  busy(b, async () => {
+    try {
+      await fn();
+    } catch (e) {
+      if (!g.isConnected) throw e;
+      warn(g, (e as Error).message);
+    }
+  });
 /** A form in a dialog, closed by « Cancel », Escape or another page; `save` closes it when it worked. */
 function dialog(html: string, save: (g: HTMLDialogElement) => Promise<void>): HTMLDialogElement {
   const g = document.createElement('dialog'),
@@ -52,7 +61,7 @@ function dialog(html: string, save: (g: HTMLDialogElement) => Promise<void>): HT
   $('[data-no]', g).onclick = close;
   $<HTMLFormElement>('form', g).onsubmit = e => {
     e.preventDefault();
-    void busy($<HTMLButtonElement>('.btn:not([type=button])', g), () => save(g));
+    void sending(g, $<HTMLButtonElement>('.btn:not([type=button])', g), () => save(g));
   };
   g.showModal();
   return g;
@@ -87,7 +96,7 @@ function ask(c: CategoryView | null, list: ListView, done: (c: CategoryView) => 
   );
   $('[name=drawing]:checked', g)?.scrollIntoView({ block: 'nearest' });
   const reset = $<HTMLButtonElement>('[data-reset]', g);
-  if (reset) reset.onclick = () => busy(reset, () => save(g, ''));
+  if (reset) reset.onclick = () => sending(g, reset, () => save(g, ''));
 }
 
 function askRemove(c: CategoryView, list: ListView, done: () => void): void {
@@ -123,13 +132,21 @@ export function manageCategories(host: HTMLElement, first: ListView): void {
       })
       .catch(async e => {
         oops(e);
-        await again().catch(() => {});
+        await reload().catch(() => {});
       });
   };
-  const again = async (focus = ''): Promise<void> => {
+  const reload = async (focus = ''): Promise<void> => {
     forgetList();
     list = await load(MINE);
     draw(focus);
+  };
+  /** Once what was sent is saved, or it would show what was there before. */
+  const again = async (focus = ''): Promise<void> => {
+    for (let sent: Promise<void> | null = null; sent !== saving; ) {
+      sent = saving;
+      await sent;
+    }
+    await reload(focus);
   };
   const button = (what: string, c: CategoryView, label: string, says: string, off = false): string =>
     `<button type="button" class="${label.length > 1 ? 'chip' : 'x'}" data-do="${what}" data-id="${esc(c.id)}" aria-label="${esc(says)}" ${off ? 'disabled' : ''}>${esc(label)}</button>`;

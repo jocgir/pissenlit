@@ -26,5 +26,16 @@ async function send<T>(method: string, path: string, body?: BodyInit, type?: str
 /** `more`: what fetch takes besides (other headers, keepalive). */
 export const api = <T = Ok>(method: string, path: string, body?: unknown, more?: RequestInit): Promise<T> =>
   send<T>(method, path, body === undefined ? undefined : JSON.stringify(body), body === undefined ? undefined : 'application/json', more);
+/** Asks for a file's bytes; an error's message is not read. */
+export async function download(path: string, body: unknown): Promise<Blob> {
+  const r = await fetch('/api' + path, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+    credentials: 'same-origin',
+  });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.blob();
+}
 /** Sends a file's bytes as the body (a photo). */
 export const upload = <T = Ok>(path: string, blob: Blob): Promise<T> => send<T>('PUT', path, blob, blob.type || 'application/octet-stream');

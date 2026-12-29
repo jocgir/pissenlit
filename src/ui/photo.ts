@@ -14,10 +14,27 @@ const TRIES = [
   [1280, 0.58],
   [1024, 0.6],
 ] as const;
+/** iPhone's format, which only some browsers read; its type may be missing, its first bytes are not. */
+export const isHeic = async (f: Blob): Promise<boolean> =>
+  /^ftyp(hei|hev|mif1|msf1)/.test(
+    await f
+      .slice(4, 12)
+      .text()
+      .catch(() => ''),
+  );
+/** Whether this browser opens an image. */
+export const readable = (f: Blob): Promise<boolean> =>
+  createImageBitmap(f).then(
+    i => {
+      i.close();
+      return true;
+    },
+    () => false,
+  );
 /** A photo made lighter: the finest that fits in LIMITS.photoTarget, or the lightest when none does. */
 export async function shrink(file: Blob): Promise<Blob> {
-  const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => {
-    throw new Error(tx('photo.unreadable'));
+  const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(async () => {
+    throw new Error(tx((await isHeic(file)) ? 'photo.heic' : 'photo.unreadable'));
   });
   const c = document.createElement('canvas');
   let best: Blob | null = null;

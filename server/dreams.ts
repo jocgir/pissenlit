@@ -18,8 +18,19 @@ import type { Lang } from 'descaps-common';
 import { clip, fail, inJson, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { BY_LINK, chosenShares, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
-import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
-import { allCategories, orderIn, ownCategories, place, seenCategories, type Own } from './categories.ts';
+import { allCategories, countDreams, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
+import {
+  addPhoto,
+  creditPhoto,
+  imageType,
+  isKind,
+  orderPhotos,
+  photoResponse,
+  photosOf,
+  removePhoto,
+  webPhoto,
+  type Photos,
+} from './photos.ts';
 import { readPage } from './page.ts';
 import type { Body, DreamRow, Env, ListRow } from './types.ts';
 
@@ -110,7 +121,7 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
   return json({
     name: list.name,
     dreams: oldest(rows.results).map(d => ownView(d, categories, photos.get(d.id), shares.get(d.id), notes.get(d.id))),
-    categories: allCategories(list, categories),
+    categories: allCategories(list, await countDreams(env, me.id, categories)),
     own: { shares: shares.get('') ?? [], hidden: parseList<string>(list.hidden).filter(isCategory), link: list.link },
   } satisfies ListView);
 }
@@ -238,7 +249,7 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
     c = { audience: 'private', ...(await columns(env, me, b)), id, owner: me.id, created: at, updated: at };
   const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares);
   const names = Object.keys(c);
-  const [added] = await env.DB.batch([
+  const [added] = await writeIn(env, me.id, c.custom, [
     env.DB.prepare(`INSERT INTO dreams (${names.join(', ')}) SELECT ${names.map(() => '?').join(', ')}
       WHERE (SELECT COUNT(*) FROM dreams WHERE owner=?) < ${LIMITS.dreams}`).bind(...Object.values(c), me.id),
     ...shareStmts(env, me.id, id, shares),
@@ -252,8 +263,12 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
 /** PUT /api/dreams/:id: changes what is given, and nothing else. */
 export async function updateDream(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
-  await mine(env, me, id);
-  const c = { ...(await columns(env, me, b)), updated: now() };
+  const is = await mine(env, me, id);
+  // A page from before there were categories of one's own knows only the app's it goes by, and sends it with the rest: that
+  // is no wish to leave. Today's page says `custom: null` for one.
+  const { category, ...rest } = b,
+    stays = is.custom && category === is.category && b.custom !== null;
+  const c = { ...(await columns(env, me, stays ? rest : b)), updated: now() };
   const stmts = [
     env.DB.prepare(
       `UPDATE dreams SET ${Object.keys(c)
@@ -262,7 +277,7 @@ export async function updateDream(env: Env, req: Request, id: string, b: Body, l
     ).bind(...Object.values(c), id, me.id),
   ];
   if (b.shares !== undefined) stmts.push(...shareStmts(env, me.id, id, await chosenShares(env, me, id, b.shares)));
-  await env.DB.batch(stmts);
+  await writeIn(env, me.id, c.custom, stmts);
   return answer(env, me, id, lang);
 }
 /** DELETE /api/dreams/:id: to the bin, for 30 days. */
@@ -357,6 +372,14 @@ export async function linkedPhoto(env: Env, token: string, id: string, photo: st
 export async function readLink(env: Env, req: Request, b: Body): Promise<Response> {
   await needAccount(env, req);
   return json(await readPage(req, b.url));
+}
+/** POST /api/photo { url }: an image dragged from another site, for the page to make lighter. */
+export async function readPhoto(env: Env, req: Request, b: Body): Promise<Response> {
+  await needAccount(env, req);
+  const bytes = (await webPhoto(b.url, LIMITS.webPhotoBytes)) || fail(404, 'photo.none');
+  return new Response(bytes, {
+    headers: { 'content-type': imageType(bytes)!, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+  });
 }
 export const options = async (env: Env, req: Request, lang: Lang): Promise<Response> =>
   json(await shareOptions(env, await needAccount(env, req), lang));

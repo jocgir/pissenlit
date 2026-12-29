@@ -6,6 +6,7 @@ import { $, $$, app, busy, esc, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { bindNew, categoryOptions } from './category.ts';
 import { discard } from './inbox.ts';
+import { dropHint, takePhotos } from './drop.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
@@ -123,7 +124,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   }
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}">${esc(e.why)}</textarea>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
-  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>`}
+  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>${dropHint()}`}
   <fieldset class="plain"><legend>${h('form.audience')}</legend>${radio('list', h('form.asList'), esc(listNames(o.list)))}${groups.length ? radio('some', h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>${radio('private', h('form.private'), h('form.privateHint'))}</fieldset>
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
@@ -136,6 +137,8 @@ export async function viewForm(id: string | null, category: string | null): Prom
   const before = input(done),
     draft = readDraft(draftKey);
   if (draft) {
+    // From before there were categories of one's own: it names the app's the dream went by, not a choice.
+    if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
     write(draft);
     // The one chosen then is gone.
     if (!val('#category')) $<HTMLSelectElement>('#category').value = inCategory;
@@ -144,9 +147,10 @@ export async function viewForm(id: string | null, category: string | null): Prom
   }
   bindNew($('#category'), o.list);
   const f = $<HTMLFormElement>('#dreamForm');
+  if (!d) takePhotos(f, '#file', { waits: true });
   f.addEventListener('input', () => {
     sync();
-    keepDraft(draftKey, read());
+    keepDraft(draftKey, { ...read(), v: '2' });
   });
   $('#cancel').onclick = () => dropDraft(draftKey);
   if ($('#delete'))

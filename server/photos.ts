@@ -102,8 +102,8 @@ export async function photoResponse(env: Env, dream: string, id: string, seconds
     headers: { 'content-type': p.type, 'cache-control': `private, max-age=${seconds}`, 'x-content-type-options': 'nosniff' },
   });
 }
-/** A photo's bytes from the web, or null: no answer, too big, or not a photo. */
-export async function webPhoto(raw: unknown): Promise<Uint8Array | null> {
+/** A photo's bytes from the web, or null: no answer, more than `max`, or not a photo. */
+export async function webPhoto(raw: unknown, max: number = LIMITS.photoBytes): Promise<Uint8Array | null> {
   const url = safeUrl(raw);
   if (!url) return null;
   try {
@@ -111,9 +111,9 @@ export async function webPhoto(raw: unknown): Promise<Uint8Array | null> {
       headers: { accept: 'image/*', 'user-agent': 'Mozilla/5.0 (compatible; Pissenlit; +https://pissenlit.descaps.ca)' },
       signal: AbortSignal.timeout(10000),
     });
-    if (!r.ok || Number(r.headers.get('content-length') || 0) > LIMITS.photoBytes) return null;
+    if (!r.ok || Number(r.headers.get('content-length') || 0) > max) return null;
     const bytes = new Uint8Array(await r.arrayBuffer());
-    return bytes.length <= LIMITS.photoBytes && imageType(bytes) ? bytes : null;
+    return bytes.length <= max && imageType(bytes) ? bytes : null;
   } catch (e) {
     console.log('photo:', (e as Error).message);
     return null;

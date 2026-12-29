@@ -17,6 +17,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Photos**: up to twelve of a dream, and twelve of its memory, in the order chosen, each with an optional credit (author,
   license, link). They take turns on the tiles, one at a time, unless less motion is asked for.
 - **A journal** per dream, for its owner alone.
+- **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
+  Photos app. The garden never asks the server for an image by its address.
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
 - **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a

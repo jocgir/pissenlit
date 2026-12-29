@@ -124,6 +124,8 @@ export interface DreamInput {
   title?: string;
   /** One of the app's, or the id of one of mine. */
   category?: string;
+  /** Null with one of the app's: out of my own, even into the one it went by. */
+  custom?: null;
   since?: Since;
   why?: string | null;
   url?: string | null;
