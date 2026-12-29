@@ -1,0 +1,550 @@
+// The garden: entries their owner alone, and at most one person they choose, can read. The browser encrypts all of it
+// (src/ui/garden/crypto.ts); here are only ids, sizes, times and opaque bytes. A request with anything else is refused, so
+// that a mistake in the page never leaves a word in clear in the database.
+//
+// Who may do what:
+// - the owner reads with their session. To change anything they also show the token derived from the garden's master key: a
+//   session left open on a device is not enough to damage a closed garden. Turning it off is the exception (someone who
+//   forgot everything must be able to start again); it can be undone for 30 days;
+// - the guest reads, as long as they and the owner are in the same group, and sets their own passphrase;
+// - for anyone else a garden does not exist: 404, whether it does or not.
+//
+// Changes that go together are one D1 batch (a transaction) whose every statement asks for the revision they were made
+// from: another device's change in between makes the whole batch do nothing, and the page is told (409).
+import type { EntriesView, GardenGuest, GardensView, GuestView, PassSlot } from '../shared/garden.ts';
+import { GARDEN, isGardenId, TOKEN_HEADER } from '../shared/garden.ts';
+import { memberOfMine, reach } from './access.ts';
+import { displayName, needAccount, type Account } from './account.ts';
+import { fail, inJson, json, now, rid } from './util.ts';
+import type { Body, Env } from './types.ts';
+
+type Blob = ArrayBuffer | number[];
+interface GardenRow {
+  id: string;
+  owner: string;
+  pass: Blob;
+  salt: Blob;
+  iterations: number;
+  recovery: Blob;
+  data_key: Blob;
+  token: string;
+  gen: number;
+  rev: number;
+  keys_rev: number;
+  idx: Blob;
+  rotation: string | null;
+}
+interface GuestRow {
+  garden: string;
+  account: string;
+  member: string;
+  gen: number;
+  invite: Blob | null;
+  expires: string | null;
+  wrap: Blob | null;
+  salt: Blob | null;
+  iterations: number | null;
+  ended: string | null;
+}
+interface EntryRow {
+  id: string;
+  version: number;
+  data: Blob;
+}
+const DAY = 86_400_000;
+const ago = (days: number): string => new Date(Date.now() - days * DAY).toISOString();
+
+// What a request may hold.
+const bad = (): never => fail(400, 'garden.bad');
+/** The fields of an object, refused when it has any other. */
+function only(x: unknown, fields: string[]): Record<string, unknown> {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return bad();
+  if (Object.keys(x).some(k => !fields.includes(k))) bad();
+  return x as Record<string, unknown>;
+}
+const count = (x: unknown): number => (Number.isSafeInteger(x) && (x as number) > 0 ? (x as number) : bad());
+const gardenId = (x: unknown): string => (isGardenId(x) ? x : bad());
+function list<T>(x: unknown, max: number, one: (y: unknown) => T): T[] {
+  if (x === undefined) return [];
+  return Array.isArray(x) && x.length <= max ? x.map(one) : bad();
+}
+function bytes(x: unknown): Uint8Array {
+  if (typeof x !== 'string' || !/^[\w-]+$/.test(x)) return bad();
+  try {
+    return Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+  } catch {
+    return bad();
+  }
+}
+/** Encrypted bytes: the format's number, the IV and the tag, 29 bytes in all, around what is hidden. */
+const HEAD = 29;
+/** A key of 32 bytes, encrypted. */
+const sealedKey = (x: unknown): Uint8Array => {
+  const b = bytes(x);
+  return b[0] === 1 && b.length === HEAD + 32 ? b : bad();
+};
+/** An index or an entry, encrypted: whole kilobytes. */
+const sealedText = (x: unknown, max: number): Uint8Array => {
+  const b = bytes(x);
+  return b[0] === 1 && b.length <= max && b.length > HEAD && (b.length - HEAD) % 1024 === 0 ? b : bad();
+};
+function passSlot(x: unknown): { wrap: Uint8Array; salt: Uint8Array; iterations: number } {
+  const p = only(x, ['wrap', 'salt', 'iterations']),
+    salt = bytes(p.salt),
+    iterations = count(p.iterations);
+  if (salt.length !== 32 || iterations < GARDEN.minIterations || iterations > GARDEN.maxIterations) bad();
+  return { wrap: sealedKey(p.wrap), salt, iterations };
+}
+
+function out(b: Blob): string {
+  const u = new Uint8Array(b);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+const slot = (wrap: Blob, salt: Blob, iterations: number): PassSlot => ({ wrap: out(wrap), salt: out(salt), iterations });
+
+/** The token of the request, as it is kept. */
+async function tokenHash(req: Request): Promise<string> {
+  const t = req.headers.get(TOKEN_HEADER) ?? '';
+  if (!/^[\w-]{43}$/.test(t)) return fail(403, 'garden.locked');
+  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
+  return Array.from(h, x => x.toString(16).padStart(2, '0')).join('');
+}
+const myGarden = async (env: Env, me: Account, id: string): Promise<GardenRow | null> =>
+  env.DB.prepare('SELECT * FROM dream_gardens WHERE id=? AND owner=? AND deleted IS NULL').bind(id, me.id).first<GardenRow>();
+/** My garden, opened: needed for anything that changes it. */
+async function opened(env: Env, req: Request, id: string): Promise<{ me: Account; g: GardenRow }> {
+  const me = await needAccount(env, req),
+    g = (await myGarden(env, me, id)) || fail(404, 'garden.notFound');
+  if ((await tokenHash(req)) !== g.token) fail(403, 'garden.locked');
+  return { me, g };
+}
+
+/** A guest still sees the garden while they are that active person, in a group its owner is in too. */
+async function sees(env: Env, owner: string, guest: Pick<GuestRow, 'account' | 'member' | 'ended'>): Promise<boolean> {
+  if (guest.ended || !env.PL) return false;
+  const theirs = await reach(env, guest.account);
+  if (!theirs.members.includes(guest.member)) return false;
+  const at = await env.PL.prepare('SELECT group_id FROM members WHERE id=?').bind(guest.member).first<{ group_id: string }>();
+  return !!at && (await reach(env, owner)).groups.includes(at.group_id);
+}
+/** A garden I may read, mine or opened to me; 404 otherwise. */
+async function readable(env: Env, req: Request, id: string): Promise<{ g: GardenRow; mine: boolean }> {
+  const me = await needAccount(env, req);
+  const g = (await env.DB.prepare('SELECT * FROM dream_gardens WHERE id=? AND deleted IS NULL').bind(id).first<GardenRow>()) || none();
+  if (g.owner === me.id) return { g, mine: true };
+  const guest = await env.DB.prepare('SELECT * FROM dream_garden_guests WHERE garden=? AND account=? AND wrap IS NOT NULL')
+    .bind(id, me.id)
+    .first<GuestRow>();
+  return guest && (await sees(env, g.owner, guest)) ? { g, mine: false } : none();
+}
+const none = (): never => fail(404, 'garden.notFound');
+
+/** Erases, of my gardens, what was deleted more than 30 days ago, and the photos sent for an entry that was never saved. */
+async function sweep(env: Env, me: Account): Promise<void> {
+  const old = ago(GARDEN.binDays),
+    all = 'SELECT id FROM dream_gardens WHERE owner=?',
+    gone = `${all} AND deleted<?`;
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM dream_garden_photos WHERE garden IN (${all}) AND kept=0 AND created<?`).bind(me.id, ago(1)),
+    env.DB.prepare(`DELETE FROM dream_garden_photos WHERE garden IN (${all})
+      AND EXISTS (SELECT 1 FROM dream_garden_entries e WHERE e.garden=dream_garden_photos.garden AND e.id=dream_garden_photos.entry AND e.deleted<?)`).bind(
+      me.id,
+      old,
+    ),
+    env.DB.prepare(`DELETE FROM dream_garden_entries WHERE garden IN (${all}) AND deleted<?`).bind(me.id, old),
+    ...['photos', 'entries', 'guests'].map(t => env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden IN (${gone})`).bind(me.id, old)),
+    env.DB.prepare('DELETE FROM dream_gardens WHERE owner=? AND deleted<?').bind(me.id, old),
+  ]);
+}
+
+/** GET /api/garden: mine, those turned off lately, and those opened to me. */
+export async function gardensView(env: Env, req: Request): Promise<Response> {
+  const me = await needAccount(env, req);
+  await sweep(env, me);
+  const g = await env.DB.prepare('SELECT * FROM dream_gardens WHERE owner=? AND deleted IS NULL').bind(me.id).first<GardenRow>();
+  const off = await env.DB.prepare('SELECT id, deleted FROM dream_gardens WHERE owner=? AND deleted IS NOT NULL ORDER BY deleted DESC')
+    .bind(me.id)
+    .all<{ id: string; deleted: string }>();
+  const guests = await env.DB.prepare(`SELECT u.*, g.owner, g.gen current FROM dream_garden_guests u JOIN dream_gardens g ON g.id=u.garden
+    WHERE u.account=? AND u.ended IS NULL AND g.deleted IS NULL`)
+    .bind(me.id)
+    .all<GuestRow & { owner: string; current: number }>();
+  const others: GuestView[] = [];
+  for (const u of guests.results) {
+    if (!(await sees(env, u.owner, u))) continue;
+    const invite = u.invite && (u.expires ?? '') > now() ? out(u.invite) : null;
+    if (!invite && !u.wrap) continue;
+    others.push({
+      id: u.garden,
+      name: await displayName(env, { id: u.owner, email: null }),
+      gen: u.current,
+      invite,
+      pass: u.wrap ? slot(u.wrap, u.salt!, u.iterations!) : null,
+    });
+  }
+  return json({
+    mine: g && {
+      id: g.id,
+      gen: g.gen,
+      rev: g.rev,
+      keysRev: g.keys_rev,
+      pass: slot(g.pass, g.salt, g.iterations),
+      recovery: out(g.recovery),
+      dataKey: out(g.data_key),
+      guest: await guestOf(env, g),
+    },
+    off: off.results,
+    others,
+  } satisfies GardensView);
+}
+/** Whom my garden is open to, as I see it. */
+async function guestOf(env: Env, g: GardenRow): Promise<GardenGuest | null> {
+  const u = await env.DB.prepare('SELECT * FROM dream_garden_guests WHERE garden=?').bind(g.id).first<GuestRow>();
+  if (!u) return null;
+  const m = await env.PL?.prepare('SELECT name FROM members WHERE id=?').bind(u.member).first<{ name: string }>();
+  return {
+    member: u.member,
+    name: u.ended || (await sees(env, g.owner, u)) ? (m?.name ?? '') : '',
+    state: u.ended ? 'ended' : u.wrap ? 'open' : (u.expires ?? '') > now() ? 'invited' : 'expired',
+  };
+}
+
+/** POST /api/garden */
+export async function create(env: Env, req: Request, b: Body): Promise<Response> {
+  const me = await needAccount(env, req),
+    x = only(b, ['id', 'pass', 'recovery', 'dataKey', 'index']),
+    p = passSlot(x.pass),
+    at = now();
+  const r =
+    await env.DB.prepare(`INSERT OR IGNORE INTO dream_gardens (id, owner, pass, salt, iterations, recovery, data_key, token, idx, created, updated)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(
+        gardenId(x.id),
+        me.id,
+        p.wrap,
+        p.salt,
+        p.iterations,
+        sealedKey(x.recovery),
+        sealedKey(x.dataKey),
+        await tokenHash(req),
+        sealedText(x.index, GARDEN.indexBytes),
+        at,
+        at,
+      )
+      .run();
+  if (!r.meta.changes) fail(409, 'garden.exists');
+  return json({ ok: true });
+}
+/** DELETE /api/garden/:id: turned off, and kept 30 days as it is. */
+export async function turnOff(env: Env, req: Request, id: string): Promise<Response> {
+  const me = await needAccount(env, req);
+  const r = await env.DB.prepare('UPDATE dream_gardens SET deleted=? WHERE id=? AND owner=? AND deleted IS NULL')
+    .bind(now(), id, me.id)
+    .run();
+  if (!r.meta.changes) none();
+  return json({ ok: true });
+}
+export async function turnOn(env: Env, req: Request, id: string): Promise<Response> {
+  const me = await needAccount(env, req);
+  const off = await env.DB.prepare('SELECT 1 FROM dream_gardens WHERE id=? AND owner=? AND deleted>=?')
+    .bind(id, me.id, ago(GARDEN.binDays))
+    .first();
+  if (!off) none();
+  // One garden at a time: the unique index refuses a second.
+  const r = await env.DB.prepare('UPDATE OR IGNORE dream_gardens SET deleted=NULL WHERE id=? AND owner=?').bind(id, me.id).run();
+  if (!r.meta.changes) fail(409, 'garden.exists');
+  return json({ ok: true });
+}
+/** PUT /api/garden/:id/keys: another passphrase or recovery code around the same master key. */
+export async function saveKeys(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    x = only(b, ['keysRev', 'pass', 'recovery']),
+    set: string[] = [],
+    binds: unknown[] = [];
+  if (x.pass !== undefined) {
+    const p = passSlot(x.pass);
+    set.push('pass=?', 'salt=?', 'iterations=?');
+    binds.push(p.wrap, p.salt, p.iterations);
+  }
+  if (x.recovery !== undefined) {
+    set.push('recovery=?');
+    binds.push(sealedKey(x.recovery));
+  }
+  if (!set.length) bad();
+  const r = await env.DB.prepare(`UPDATE dream_gardens SET ${set.join(', ')}, keys_rev=keys_rev+1, updated=? WHERE id=? AND keys_rev=?`)
+    .bind(...binds, now(), g.id, count(x.keysRev))
+    .run();
+  if (!r.meta.changes) fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+
+/** GET /api/garden/:id/entries: the index and the entries, read together. */
+export async function entriesView(env: Env, req: Request, id: string): Promise<Response> {
+  const { mine } = await readable(env, req, id);
+  const [garden, rows] = await env.DB.batch([
+    env.DB.prepare('SELECT gen, rev, idx, data_key FROM dream_gardens WHERE id=?').bind(id),
+    env.DB.prepare(`SELECT id, version, data FROM dream_garden_entries WHERE garden=?1 AND gen=(SELECT gen FROM dream_gardens WHERE id=?1)
+      ${mine ? '' : 'AND deleted IS NULL'}`).bind(id),
+  ]);
+  const g = (garden.results as Pick<GardenRow, 'gen' | 'rev' | 'idx' | 'data_key'>[])[0] ?? none();
+  return json({
+    gen: g.gen,
+    rev: g.rev,
+    index: out(g.idx),
+    dataKey: mine ? out(g.data_key) : null,
+    entries: (rows.results as EntryRow[]).map(e => ({ id: e.id, version: e.version, data: out(e.data) })),
+  } satisfies EntriesView);
+}
+
+/** POST /api/garden/:id/changes: entries written, deleted or brought back, with the index that says so. */
+export async function change(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    x = only(b, ['gen', 'rev', 'index', 'put', 'remove', 'restore']),
+    gen = count(x.gen),
+    rev = count(x.rev),
+    index = sealedText(x.index, GARDEN.indexBytes),
+    at = now();
+  const put = list(x.put, GARDEN.batch, y => {
+    const e = only(y, ['id', 'version', 'data', 'photos']);
+    return {
+      id: gardenId(e.id),
+      version: count(e.version),
+      data: sealedText(e.data, GARDEN.entryBytes),
+      photos: list(e.photos, GARDEN.photos, gardenId),
+    };
+  });
+  const remove = list(x.remove, GARDEN.entries, gardenId),
+    restore = list(x.restore, GARDEN.entries, gardenId);
+  if (gen !== g.gen || rev !== g.rev) fail(409, 'garden.changed');
+  // Read before the batch: what is read here only changes with the revision, which the batch asks for.
+  const rows = await env.DB.prepare('SELECT id, version, deleted FROM dream_garden_entries WHERE garden=? AND gen=?')
+    .bind(id, gen)
+    .all<{ id: string; version: number; deleted: string | null }>();
+  const live = new Map(rows.results.filter(r => !r.deleted).map(r => [r.id, r.version])),
+    binned = new Set(rows.results.filter(r => r.deleted).map(r => r.id));
+  if (put.some(e => binned.has(e.id) || e.version !== (live.get(e.id) ?? 0) + 1)) fail(409, 'garden.changed');
+  if (remove.some(e => !live.has(e)) || restore.some(e => !binned.has(e))) fail(409, 'garden.changed');
+  if (live.size + put.filter(e => !live.has(e.id)).length + restore.length - remove.length > GARDEN.entries)
+    fail(400, 'garden.tooMany', { max: GARDEN.entries });
+  const wanted = put.flatMap(e => e.photos.map(p => [e.id, p].join()));
+  if (wanted.length) {
+    const there = await env.DB.prepare('SELECT entry, id FROM dream_garden_photos WHERE garden=? AND gen=?')
+      .bind(id, gen)
+      .all<{ entry: string; id: string }>();
+    const have = new Set(there.results.map(p => [p.entry, p.id].join()));
+    if (wanted.some(p => !have.has(p))) bad();
+  }
+  const same = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND rev=? AND deleted IS NULL)',
+    ask = [id, gen, rev];
+  const mark = (deleted: string | null, ids: string[]): D1PreparedStatement =>
+    env.DB.prepare(`UPDATE dream_garden_entries SET deleted=?, updated=? WHERE garden=? AND gen=? AND id ${inJson} AND ${same}`).bind(
+      deleted,
+      at,
+      id,
+      gen,
+      JSON.stringify(ids),
+      ...ask,
+    );
+  const done = await env.DB.batch([
+    ...put.flatMap(e => [
+      env.DB.prepare(`INSERT INTO dream_garden_entries (garden, gen, id, version, updated, data) SELECT ?,?,?,?,?,? WHERE ${same}
+        ON CONFLICT (garden, gen, id) DO UPDATE SET version=excluded.version, updated=excluded.updated, data=excluded.data`).bind(
+        id,
+        gen,
+        e.id,
+        e.version,
+        at,
+        e.data,
+        ...ask,
+      ),
+      env.DB.prepare(`UPDATE dream_garden_photos SET kept=1 WHERE garden=? AND gen=? AND entry=? AND id ${inJson} AND ${same}`).bind(
+        id,
+        gen,
+        e.id,
+        JSON.stringify(e.photos),
+        ...ask,
+      ),
+      env.DB.prepare(
+        `DELETE FROM dream_garden_photos WHERE garden=? AND gen=? AND entry=? AND kept=1 AND id NOT ${inJson} AND ${same}`,
+      ).bind(id, gen, e.id, JSON.stringify(e.photos), ...ask),
+    ]),
+    ...(remove.length ? [mark(at, remove)] : []),
+    ...(restore.length ? [mark(null, restore)] : []),
+    env.DB.prepare('UPDATE dream_gardens SET rev=rev+1, idx=?, updated=? WHERE id=? AND gen=? AND rev=? AND deleted IS NULL').bind(
+      index,
+      at,
+      ...ask,
+    ),
+  ]);
+  if (!done.at(-1)!.meta.changes) fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+
+/** GET /api/garden/:id/photos/:photo */
+export async function getPhoto(env: Env, req: Request, id: string, photo: string): Promise<Response> {
+  const { g, mine } = await readable(env, req, id);
+  const p =
+    (await env.DB.prepare(`SELECT p.data FROM dream_garden_photos p JOIN dream_garden_entries e ON e.garden=p.garden AND e.gen=p.gen AND e.id=p.entry
+      WHERE p.garden=? AND p.gen=? AND p.id=? AND p.kept=1 ${mine ? '' : 'AND e.deleted IS NULL'}`)
+      .bind(id, g.gen, photo)
+      .first<{ data: Blob }>()) || none();
+  return new Response(new Uint8Array(p.data), {
+    headers: { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+  });
+}
+/**
+ * PUT /api/garden/:id/photos/:photo?entry=…&gen=…[&rotation=…]: a photo's encrypted bytes. It is kept once its entry is
+ * saved with it, or, sent for the next data key, once that key is in use.
+ */
+export async function putPhoto(env: Env, req: Request, id: string, photo: string): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    q = new URL(req.url).searchParams,
+    entry = gardenId(q.get('entry')),
+    gen = count(Number(q.get('gen'))),
+    rotation = q.get('rotation');
+  if (Number(req.headers.get('content-length') || 0) > GARDEN.photoBytes) fail(413, 'photo.tooBig');
+  const data = new Uint8Array(await req.arrayBuffer());
+  if (data.length > GARDEN.photoBytes) fail(413, 'photo.tooBig');
+  if (data[0] !== 1 || data.length <= HEAD) bad();
+  const add = `INSERT INTO dream_garden_photos (garden, gen, id, entry, bytes, created, data) SELECT ?,?,?,?,?,?,?
+    WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=?`;
+  const values = [id, gen, gardenId(photo), entry, data.length, now(), data];
+  if (rotation) {
+    // Only a photo there is, as big: a change of key adds nothing.
+    const r =
+      await env.DB.prepare(`${add} AND rotation=?) AND EXISTS (SELECT 1 FROM dream_garden_photos WHERE garden=? AND gen=? AND id=? AND entry=? AND bytes=?)
+      ON CONFLICT (garden, gen, id) DO UPDATE SET data=excluded.data`)
+        .bind(...values, id, gen - 1, rotation, id, gen - 1, photo, entry, data.length)
+        .run();
+    if (!r.meta.changes) fail(409, 'garden.changed');
+    return json({ ok: true });
+  }
+  if (gen !== g.gen) fail(409, 'garden.changed');
+  const sums = await env.DB.prepare(
+    'SELECT COALESCE(SUM(bytes), 0) every, COALESCE(SUM(CASE WHEN garden=? AND gen=? THEN bytes END), 0) mine FROM dream_garden_photos',
+  )
+    .bind(id, gen)
+    .first<{ every: number; mine: number }>();
+  if (sums!.mine + data.length > GARDEN.totalBytes || sums!.every + data.length > GARDEN.allBytes) fail(413, 'photo.full');
+  const r = await env.DB.prepare(`${add}) ON CONFLICT DO NOTHING`)
+    .bind(...values, id, gen)
+    .run();
+  if (!r.meta.changes) fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+
+/** POST /api/garden/:id/guest: invites someone of my groups, or the same person again (a code lost, a passphrase forgotten). */
+export async function invite(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { me, g } = await opened(env, req, id),
+    x = only(b, ['member', 'gen', 'invite']),
+    { member, account } = await memberOfMine(env, me, typeof x.member === 'string' ? x.member : bad());
+  if (account === me.id) bad();
+  if (!account || !(await reach(env, account)).members.includes(member.id)) return fail(409, 'garden.noAccount');
+  const key = sealedKey(x.invite),
+    gen = count(x.gen);
+  // Someone else had the key, or could have: it must change first (the end of their access does it).
+  const r = await env.DB.prepare(`INSERT INTO dream_garden_guests (garden, account, member, gen, invite, expires, created)
+    SELECT ?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND deleted IS NULL)
+    ON CONFLICT (garden) DO UPDATE SET member=excluded.member, invite=excluded.invite, expires=excluded.expires, wrap=NULL, salt=NULL, iterations=NULL
+      WHERE account=excluded.account AND gen=excluded.gen AND ended IS NULL`)
+    .bind(id, account, member.id, gen, key, new Date(Date.now() + GARDEN.inviteDays * DAY).toISOString(), now(), id, gen)
+    .run();
+  if (!r.meta.changes) fail(409, gen === g.gen ? 'garden.guestTaken' : 'garden.changed');
+  return json({ ok: true });
+}
+/** PUT /api/garden/:id/guest: as the guest, the data key under my own passphrase; the invitation is then used up. */
+export async function accept(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const me = await needAccount(env, req),
+    x = only(b, ['gen', 'pass']),
+    p = passSlot(x.pass),
+    gen = count(x.gen);
+  const u = await env.DB.prepare(`SELECT u.*, g.owner FROM dream_garden_guests u JOIN dream_gardens g ON g.id=u.garden
+    WHERE u.garden=? AND u.account=? AND g.deleted IS NULL`)
+    .bind(id, me.id)
+    .first<GuestRow & { owner: string }>();
+  if (!u || !(await sees(env, u.owner, u))) return none();
+  const r = await env.DB.prepare(`UPDATE dream_garden_guests SET wrap=?, salt=?, iterations=?, invite=NULL, expires=NULL
+    WHERE garden=? AND account=? AND gen=? AND ended IS NULL AND (wrap IS NOT NULL OR expires>?)`)
+    .bind(p.wrap, p.salt, p.iterations, id, me.id, gen, now())
+    .run();
+  if (!r.meta.changes) fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+
+/**
+ * POST /api/garden/:id/rotation: begins a change of data key, and ends the guest's access there and then. The entries and
+ * photos under the next key are sent beside the present ones, which stay in use until all of them are there.
+ */
+export async function startRotation(env: Env, req: Request, id: string): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    rotation = rid();
+  const next = ['entries', 'photos'].map(t =>
+    env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=?1 AND gen>(SELECT gen FROM dream_gardens WHERE id=?1)`).bind(id),
+  );
+  await env.DB.batch([
+    env.DB.prepare('UPDATE dream_garden_guests SET ended=COALESCE(ended, ?), invite=NULL, wrap=NULL WHERE garden=?').bind(now(), id),
+    env.DB.prepare('UPDATE dream_gardens SET rotation=? WHERE id=?').bind(rotation, g.id),
+    ...next,
+  ]);
+  return json({ rotation });
+}
+/** PUT /api/garden/:id/rotation: some entries under the next key. */
+export async function rotateEntries(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    x = only(b, ['rotation', 'entries']),
+    rotation = typeof x.rotation === 'string' ? x.rotation : bad();
+  const entries = list(x.entries, GARDEN.batch, y => {
+    const e = only(y, ['id', 'version', 'data']);
+    return { id: gardenId(e.id), version: count(e.version), data: sealedText(e.data, GARDEN.entryBytes) };
+  });
+  if (!entries.length) bad();
+  const done = await env.DB.batch(
+    entries.map(e =>
+      env.DB.prepare(`INSERT INTO dream_garden_entries (garden, gen, id, version, updated, deleted, data)
+        SELECT e.garden, e.gen+1, e.id, e.version, e.updated, e.deleted, ? FROM dream_garden_entries e JOIN dream_gardens g ON g.id=e.garden AND g.gen=e.gen
+        WHERE e.garden=? AND e.id=? AND e.version=? AND g.rotation=?
+        ON CONFLICT (garden, gen, id) DO UPDATE SET version=excluded.version, deleted=excluded.deleted, data=excluded.data`).bind(
+        e.data,
+        g.id,
+        e.id,
+        e.version,
+        rotation,
+      ),
+    ),
+  );
+  if (done.some(r => !r.meta.changes)) fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+/** POST /api/garden/:id/rotation/finish: the next key is in use, if everything is under it and nothing changed meanwhile. */
+export async function finishRotation(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { g } = await opened(env, req, id),
+    x = only(b, ['rotation', 'rev', 'dataKey', 'index']),
+    rev = count(x.rev),
+    key = sealedKey(x.dataKey),
+    index = sealedText(x.index, GARDEN.indexBytes),
+    next = g.gen + 1;
+  if (typeof x.rotation !== 'string' || x.rotation !== g.rotation || rev !== g.rev) fail(409, 'garden.changed');
+  const all = async (sql: string): Promise<string> =>
+    JSON.stringify((await env.DB.prepare(sql).bind(id, g.gen).all()).results.map(r => Object.values(r)));
+  const entries = 'SELECT id, version, deleted FROM dream_garden_entries WHERE garden=? AND gen=?',
+    photos = 'SELECT id, entry FROM dream_garden_photos WHERE garden=? AND gen=?';
+  const ready =
+    (await all(`${entries} ORDER BY id`)) === (await all(`${entries}+1 ORDER BY id`)) &&
+    (await all(`${photos} AND kept=1 ORDER BY id`)) === (await all(`${photos}+1 ORDER BY id`));
+  if (!ready) fail(409, 'garden.changed');
+  const same = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND rev=? AND rotation=? AND deleted IS NULL)',
+    ask = [id, g.gen, rev, x.rotation];
+  const done = await env.DB.batch([
+    ...['entries', 'photos'].map(t =>
+      env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen<? AND ${same}`).bind(id, next, ...ask),
+    ),
+    env.DB.prepare(`UPDATE dream_garden_photos SET kept=1 WHERE garden=? AND gen=? AND ${same}`).bind(id, next, ...ask),
+    env.DB.prepare(`DELETE FROM dream_garden_guests WHERE garden=? AND ended IS NOT NULL AND ${same}`).bind(id, ...ask),
+    env.DB.prepare(`UPDATE dream_gardens SET gen=gen+1, rev=rev+1, data_key=?, idx=?, rotation=NULL, updated=?
+      WHERE id=? AND gen=? AND rev=? AND rotation=? AND deleted IS NULL`).bind(key, index, now(), ...ask),
+  ]);
+  if (!done.at(-1)!.meta.changes) fail(409, 'garden.changed');
+  return json({ ok: true });
+}

@@ -3,7 +3,7 @@
 //   #as=<member|link> my list as that person sees it · #l=<list> a list shared with me · #s=<token> one behind a secret
 //   link: each alone, or with &c=… or &d=…
 //   #new[&c=<category>] · #edit=<dream> · #import[&url=<page>] « Paste a link »
-//   #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
+//   #garden[=<someone's garden>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
 import { sharedHash } from '../../shared/address.ts';
 import { setRouter, redraw } from './nav.ts';
 import { langOf } from 'descaps-common/i18n';
@@ -20,6 +20,7 @@ import { viewForm } from './form.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
 import { viewSettings } from './settings.ts';
+import { viewGarden } from './garden/view.ts';
 import { viewSignIn } from './signin.ts';
 import { viewAccount } from './account.ts';
 import { viewManage } from './group.ts';
@@ -44,6 +45,7 @@ function show(): Promise<void> {
   if (h.has('share')) return viewShare();
   if (h.has('shared')) return viewShared();
   if (h.has('settings')) return viewSettings();
+  if (h.has('garden')) return viewGarden(h.get('garden') ?? '');
   if (h.has('signin')) return viewSignIn();
   if (h.has('account')) return viewAccount();
   if (manage) return viewManage(manage);

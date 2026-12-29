@@ -56,6 +56,16 @@ export async function reach(env: Env, accountId: string): Promise<Reach> {
  * yet, as that member alone.
  */
 export async function reachOfMember(env: Env, me: Account, memberId: string): Promise<Reach> {
+  const { member, account } = await memberOfMine(env, me, memberId);
+  const all = account ? await reach(env, account) : null;
+  return all?.members.includes(member.id) ? all : reachOf(env.PL!, [member]);
+}
+/** An active person of one of my groups, and their account when they have one; 404 otherwise. */
+export async function memberOfMine(
+  env: Env,
+  me: Account,
+  memberId: string,
+): Promise<{ member: { id: string; group_id: string }; account: string | null }> {
   const db = env.PL ?? fail(404, 'share.bad');
   const m = await db
     .prepare('SELECT id, group_id, email, account_id FROM members WHERE id=? AND active=1')
@@ -65,9 +75,7 @@ export async function reachOfMember(env: Env, me: Account, memberId: string): Pr
   const byEmail = m.email
     ? await db.prepare('SELECT account_id FROM account_emails WHERE email=lower(?)').bind(m.email).first<{ account_id: string }>()
     : null;
-  const account = byEmail?.account_id ?? (m.email ? null : m.account_id);
-  const all = account ? await reach(env, account) : null;
-  return all?.members.includes(m.id) ? all : reachOf(db, [m]);
+  return { member: m, account: byEmail?.account_id ?? (m.email ? null : m.account_id) };
 }
 
 /** The SQL condition « someone with these targets sees dream d », and its values. The owner is not a case of it. */
