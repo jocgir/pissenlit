@@ -21,6 +21,9 @@ export const CATEGORIES = [
 export type Category = (typeof CATEGORIES)[number];
 export const isCategory = (x: unknown): x is Category => (CATEGORIES as readonly unknown[]).includes(x);
 
+/** The garden among the categories: its id, on its owner's list. No dream on the server is ever in it. */
+export const GARDEN_ID = 'garden';
+
 /** The drawings that stand for a photo (src/ui/scenes.ts), and those of each category. */
 export const DRAWINGS = [
   'fjord',
@@ -78,7 +81,7 @@ export type PhotoKind = 'dream' | 'memory';
 
 export const LIMITS = {
   title: 160,
-  why: 2000,
+  why: 10_000,
   url: 1000,
   due: 80,
   thanks: 120,

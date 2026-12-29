@@ -7,10 +7,13 @@ export type Shown = { id: string; of: Dream[] };
 /** Those to show, and how many empty ones the button hides or brings back. What is still to sort fills none. */
 export function shownCategories(list: ListView, hideEmpty: boolean): { shown: Shown[]; empty: number } {
   const all = list.categories.map(({ id }) => ({ id, of: list.dreams.filter(d => placeIn(list.categories, d) === id && !d.own?.inbox) })),
-    full = all.filter(c => c.of.length),
+    // The garden, closed, says nothing of what it holds: it is not among the empty ones.
+    closed = list.categories.find(c => c.locked)?.id,
+    some = all.some(c => c.of.length),
+    full = all.filter(c => c.of.length || c.id === closed),
     mine = all.filter(c => c.of.length || (list.own && !(isCategory(c.id) && list.own.hidden.includes(c.id)))),
     // A list without a dream shows them all, whatever was chosen: there is nothing else to show.
-    empty = full.length ? mine.length - full.length : 0;
+    empty = some ? mine.length - full.length : 0;
   return { shown: hideEmpty && empty ? full : mine, empty };
 }
 

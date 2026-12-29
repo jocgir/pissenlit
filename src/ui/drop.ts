@@ -10,20 +10,21 @@ interface Zone {
   input: string;
   /** The photos wait in the input until the form is sent: more of them add up, and one that does not open is said at once. */
   waits: boolean;
-  /** An image dragged from another site may come as an address only, which the server then reads. Never in the garden. */
-  web: boolean;
+  /** An image dragged from another site may come as an address only, which the server then reads. Never for the garden. */
+  web: () => boolean;
 }
 const zones = new WeakMap<Element, Zone>();
 /** Says, on a computer only, that photos may be dropped or pasted. */
 export const dropHint = (): string => `<p class="hint computer">${h('drop.hint')}</p>`;
 /** Makes an element take the photos dropped on it, or pasted while it is on screen. */
-export function takePhotos(el: HTMLElement, input: string, { waits = false, web = true } = {}): void {
+export function takePhotos(el: HTMLElement, input: string, { waits = false, web = (): boolean => true } = {}): void {
   zones.set(el, { input, waits, web });
   el.dataset.drop = tx('drop.here');
   if (waits) $(input, el).addEventListener('change', e => void check(el, e.target as HTMLInputElement));
 }
 
-const put = (input: HTMLInputElement, files: Iterable<File>): void => {
+/** Puts files in an input, in the place of those it has. */
+export const put = (input: HTMLInputElement, files: Iterable<File>): void => {
   const t = new DataTransfer();
   for (const f of files) t.items.add(f);
   input.files = t.files;
@@ -59,7 +60,7 @@ function imageIn(d: DataTransfer): string | null {
 }
 async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
   try {
-    if (!z.web) throw new Error();
+    if (!z.web()) throw new Error();
     const b = await download('/photo', { url });
     if (el.isConnected) give(el, z, [new File([b], 'photo', { type: b.type })]);
   } catch {
@@ -82,10 +83,15 @@ function take(el: HTMLElement, z: Zone, d: DataTransfer): boolean {
 
 const zoneAt = (t: EventTarget | null): HTMLElement | null => {
   const el = t instanceof Element ? t.closest<HTMLElement>('[data-drop]') : null;
-  return el && zones.has(el) && !el.closest('[inert]') ? el : null;
+  const z = el && zones.get(el);
+  // While a form is being sent, a photo added to it would be lost.
+  return z && !el.closest('[inert]') && !$(z.input, el)?.closest('[inert]') ? el : null;
 };
+/** A field that takes text: neither a menu nor a date. */
 const writable = (t: EventTarget | null): boolean =>
-  t instanceof HTMLElement && (t.isContentEditable || t.matches('textarea, select, input:not([type=file], [type=radio], [type=checkbox])'));
+  t instanceof HTMLElement &&
+  (t.isContentEditable ||
+    t.matches('textarea, input:is(:not([type]), [type=text], [type=search], [type=url], [type=email], [type=password])'));
 
 let inside = false,
   lit: HTMLElement | null = null,
@@ -101,10 +107,13 @@ const light = (el: HTMLElement | null): void => {
   // The drag that leaves the window, or is given up, says so in no way that all browsers share: it only stops moving.
   if (el) timer = setTimeout(() => light(null), 500);
 };
-/** Whether this drag is ours to handle: a file, or an address outside a text field. Not one of this page's own. */
+/**
+ * Whether this drag is ours to handle: a file, or an address, except one that a text field can write. Without its text, or on
+ * a menu or a date, the browser would open it, and leave the page. Not one of this page's own.
+ */
 const ours = (e: DragEvent): boolean => {
   const types = e.dataTransfer?.types ?? [];
-  return !inside && (types.includes('Files') || (types.includes('text/uri-list') && !writable(e.target)));
+  return !inside && (types.includes('Files') || (types.includes('text/uri-list') && !(writable(e.target) && types.includes('text/plain'))));
 };
 /** Listens on the whole page: a photo dropped beside its place must not open instead of the page, and lose what is typed. */
 export function startDrops(): void {

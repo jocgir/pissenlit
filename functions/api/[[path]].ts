@@ -47,6 +47,7 @@ on('POST', '/photo', (env, req, b) => dreams.readPhoto(env, req, b));
 on('POST', '/dreams', (env, req, b, p, lang) => dreams.createDream(env, req, b, lang));
 on('PUT', '/dreams/:id', (env, req, b, { id }, lang) => dreams.updateDream(env, req, id, b, lang));
 on('DELETE', '/dreams/:id', (env, req, b, { id }) => dreams.deleteDream(env, req, id));
+on('POST', '/dreams/:id/erase', (env, req, b, { id }) => dreams.eraseDream(env, req, id, b));
 on('POST', '/dreams/:id/restore', (env, req, b, { id }, lang) => dreams.restoreDream(env, req, id, lang));
 on('POST', '/dreams/:id/notes', (env, req, b, { id }, lang) => dreams.addNote(env, req, id, b, lang));
 on('DELETE', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dreams.deleteNote(env, req, id, note, lang));
@@ -86,10 +87,10 @@ const decoded = (v: string): string => {
   }
 };
 
-/** A JSON body: an account image is about 70 KB, a dream far less. */
-const MAX_JSON = 200_000;
+/** A JSON body: an account image is about 70 KB, a dream far less, unless it comes out of the garden with its journal. */
+const MAX_JSON = 300_000;
 /** A garden's: its index and an entry, encrypted, in base64. */
-const MAX_GARDEN = 500_000;
+const MAX_GARDEN = 700_000;
 
 export async function onRequest(context: EventContext<Env, 'path', unknown>): Promise<Response> {
   const { request, env, params } = context;

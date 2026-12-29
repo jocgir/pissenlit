@@ -6,7 +6,7 @@ import { mountAccountPage, type AccountPageClasses } from 'descaps-common/ui/acc
 import { app, toast } from './dom.ts';
 import { api } from './api.ts';
 import { top, footer, fatal } from './layout.ts';
-import { getSession, navLinks, forget, loginUrl } from './session.ts';
+import { getSession, navLinks, forget, loginUrl, signedOut } from './session.ts';
 import { go } from './nav.ts';
 import { lang, tx } from './lang.ts';
 
@@ -63,10 +63,7 @@ export async function viewAccount(): Promise<void> {
         if (first) first = false;
         else void changed();
       },
-      onSignedOut: () => {
-        forget();
-        go('');
-      },
+      onSignedOut: signedOut,
     });
   } catch (e) {
     fatal((e as Error).message, navLinks(s));

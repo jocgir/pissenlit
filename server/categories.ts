@@ -3,7 +3,7 @@
 // A dream in one of the owner's own also keeps one of the app's (dreams.category), so it always has a place: when its
 // category is gone, it is found there. Someone else is told only of the categories that hold a dream they see.
 import type { CategoryView, Dream } from '../shared/api.ts';
-import { baseOf, CATEGORIES, isCategory, isDrawing, LIMITS, placeIn, type Category, type Drawing } from '../shared/dream.ts';
+import { baseOf, CATEGORIES, GARDEN_ID, isCategory, isDrawing, LIMITS, placeIn, type Category, type Drawing } from '../shared/dream.ts';
 import { needAccount } from './account.ts';
 import type { Body, Env, ListRow } from './types.ts';
 import { clip, fail, json, now, parseList, rid } from './util.ts';
@@ -44,6 +44,12 @@ export function allCategories(list: ListRow, own: Own[]): CategoryView[] {
   return [...CATEGORIES.map(id => ({ id, name: clip(names[id], LIMITS.category), drawing: null })), ...own].sort(
     (a, b) => rank(a.id) - rank(b.id),
   );
+}
+/** Where the garden stands among them, for its owner: the last one until it is moved. */
+export function gardenPlace(list: ListRow, all: CategoryView[]): number {
+  const order = parseList<string>(list.category_order),
+    at = order.indexOf(GARDEN_ID);
+  return at < 0 ? all.length : all.filter(c => order.includes(c.id) && order.indexOf(c.id) < at).length;
 }
 /** Those that hold one of these dreams, for someone else: no other name is said, nor how many dreams each holds. */
 export const seenCategories = (all: CategoryView[], dreams: Dream[]): CategoryView[] => {
@@ -134,8 +140,11 @@ export async function removeCategory(env: Env, req: Request, id: string, b: Body
   if (!done[to ? 1 : 0].meta.changes) fail(409, 'category.notEmpty');
   return json({ ok: true });
 }
-/** The order a request asks for: ids that are mine or the app's, each once. */
-export async function orderIn(env: Env, owner: string, raw: unknown[]): Promise<string> {
-  const known = new Set<unknown>([...CATEGORIES, ...(await ownCategories(env, owner)).map(c => c.id)]);
-  return JSON.stringify([...new Set(raw)].filter(id => known.has(id)));
+/** The order a request asks for: ids that are mine or the app's, each once. One that does not know the garden leaves it where it was. */
+export async function orderIn(env: Env, list: ListRow, raw: unknown[]): Promise<string> {
+  const known = new Set<unknown>([...CATEGORIES, GARDEN_ID, ...(await ownCategories(env, list.owner)).map(c => c.id)]),
+    order = [...new Set(raw)].filter(id => known.has(id)),
+    was = parseList<string>(list.category_order).indexOf(GARDEN_ID);
+  if (was >= 0 && !order.includes(GARDEN_ID)) order.splice(was, 0, GARDEN_ID);
+  return JSON.stringify(order);
 }

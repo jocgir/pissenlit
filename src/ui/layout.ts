@@ -1,5 +1,6 @@
 // The page frame: the top bar (with its links and the account or language menu), the footer, and the error page.
 import { app, esc } from './dom.ts';
+import { padlock } from './garden/open.ts';
 import { appSwitcher } from 'descaps-common/ui/apps';
 import { headerEnd } from 'descaps-common/ui/header-end';
 import { h, tx, lang } from './lang.ts';
@@ -18,7 +19,7 @@ const end = (): string =>
 const brand = (): string => appSwitcher('pissenlit', { lang: lang(), logo: LOGO + h('layout.appName'), home: '#', className: 'brand' });
 /** The top bar, with links on the right and, on a list's page, the hero below it. */
 export const top = (inner = '', hero = ''): string =>
-  `<header class="top"><nav class="nav">${brand()}${inner}${end()}</nav>${hero}</header>`;
+  `<header class="top"><nav class="nav">${brand()}${inner}${padlock()}${end()}</nav>${hero}</header>`;
 export const footer = (): string => `<footer>${h('layout.footer')}</footer>`;
 export function fatal(msg: string, inner = ''): void {
   app.innerHTML =

@@ -1,8 +1,9 @@
 // The dreams and their list: reading them (one's own, a list shared with me, a secret link), and changing one's own.
-import type { Deleted, Dream, ListView, Note, ShareView, SharedList, Step } from '../shared/api.ts';
+import type { Deleted, Dream, EraseInput, ListView, Note, ShareView, SharedList, Step } from '../shared/api.ts';
 import {
   AUDIENCES,
   CATEGORIES,
+  GARDEN_ID,
   isCategory,
   isDay,
   LIMITS,
@@ -20,7 +21,7 @@ import type { Lang } from 'descaps-common';
 import { clip, fail, inJson, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { BY_LINK, chosenShares, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
-import { allCategories, countDreams, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
+import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import {
   addPhoto,
   creditPhoto,
@@ -63,7 +64,7 @@ function view(d: DreamRow, categories: Own[], photos?: Photos): Dream {
 }
 const ownView = (d: DreamRow, categories: Own[], photos?: Photos, shares: ShareView[] = [], notes: Note[] = []): Dream => ({
   ...view(d, categories, photos),
-  own: { audience: d.audience, inbox: !!d.inbox, shares, notes },
+  own: { audience: d.audience, inbox: !!d.inbox, shares, notes, updated: d.updated },
 });
 const oldest = (rows: DreamRow[]): DreamRow[] =>
   rows.sort((a, b) => sinceRank(sinceOf(a)).localeCompare(sinceRank(sinceOf(b))) || a.created.localeCompare(b.created));
@@ -119,26 +120,38 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
     notes.set(dream_id, [...(notes.get(dream_id) ?? []), n]);
   const shares = await shareViews(env, me.id, lang),
     photos = await photosOf(env, 'd.owner=? AND d.deleted IS NULL', [me.id]),
-    categories = await ownCategories(env, me.id);
+    categories = await ownCategories(env, me.id),
+    all = allCategories(list, await countDreams(env, me.id, categories)),
+    hidden = parseList<string>(list.hidden),
+    garden = await env.DB.prepare('SELECT 1 FROM dream_gardens WHERE owner=? AND deleted IS NULL').bind(me.id).first();
   return json({
     name: list.name,
     dreams: oldest(rows.results).map(d => ownView(d, categories, photos.get(d.id), shares.get(d.id), notes.get(d.id))),
-    categories: allCategories(list, await countDreams(env, me.id, categories)),
-    own: { shares: shares.get('') ?? [], hidden: parseList<string>(list.hidden).filter(isCategory), link: list.link },
+    categories: all,
+    own: {
+      shares: shares.get('') ?? [],
+      hidden: hidden.filter(isCategory),
+      link: list.link,
+      garden: garden && { at: gardenPlace(list, all), hidden: hidden.includes(GARDEN_ID) },
+    },
   } satisfies ListView);
 }
-/** PUT /api/list { shares?, hidden?, order? } */
+/** PUT /api/list { shares?, hidden?, order?, hideGarden? } */
 export async function saveList(env: Env, req: Request, b: Body): Promise<Response> {
-  const me = await needAccount(env, req);
-  await myList(env, me);
+  const me = await needAccount(env, req),
+    list = await myList(env, me);
   const stmts: D1PreparedStatement[] = [];
   if (b.shares !== undefined) stmts.push(...shareStmts(env, me.id, '', await chosenShares(env, me, '', b.shares)));
-  if (Array.isArray(b.hidden)) {
-    const hidden = CATEGORIES.filter(c => (b.hidden as unknown[]).includes(c));
+  // The garden's is said apart: a page from before it could be hidden must not show it again.
+  if (Array.isArray(b.hidden) || typeof b.hideGarden === 'boolean') {
+    const was = parseList<string>(list.hidden),
+      now = Array.isArray(b.hidden) ? (b.hidden as unknown[]) : was,
+      garden = typeof b.hideGarden === 'boolean' ? b.hideGarden : was.includes(GARDEN_ID),
+      hidden = [...CATEGORIES.filter(c => now.includes(c)), ...(garden ? [GARDEN_ID] : [])];
     stmts.push(env.DB.prepare('UPDATE dream_lists SET hidden=? WHERE owner=?').bind(JSON.stringify(hidden), me.id));
   }
   if (Array.isArray(b.order))
-    stmts.push(env.DB.prepare('UPDATE dream_lists SET category_order=? WHERE owner=?').bind(await orderIn(env, me.id, b.order), me.id));
+    stmts.push(env.DB.prepare('UPDATE dream_lists SET category_order=? WHERE owner=?').bind(await orderIn(env, list, b.order), me.id));
   if (stmts.length) await env.DB.batch(stmts);
   return json({ ok: true });
 }
@@ -239,6 +252,18 @@ async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow
   return c;
 }
 
+const pastTime = (x: unknown, at: string): string =>
+  typeof x === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(x) && !Number.isNaN(Date.parse(x)) && x <= at ? x : at;
+/** The journal a new dream comes with. */
+function journal(raw: unknown, at: string): Note[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length > LIMITS.notes) return fail(400, 'dream.bad');
+  return raw.flatMap((n: Partial<Note> | null) => {
+    const text = clip(n?.text, LIMITS.note);
+    return text ? [{ id: rid(), text, created: pastTime(n?.created, at) }] : [];
+  });
+}
+
 /** POST /api/dreams */
 export async function createDream(env: Env, req: Request, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
@@ -249,12 +274,23 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
     at = now(),
     // Private unless it is said otherwise; the table's own default is another one, from before.
     c = { audience: 'private', ...(await columns(env, me, b)), id, owner: me.id, created: at, updated: at };
-  const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares);
+  if (b.created !== undefined) c.created = pastTime(b.created, at);
+  const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares),
+    notes = journal(b.notes, at);
   const names = Object.keys(c);
   const [added] = await writeIn(env, me.id, c.custom, [
     env.DB.prepare(`INSERT INTO dreams (${names.join(', ')}) SELECT ${names.map(() => '?').join(', ')}
       WHERE (SELECT COUNT(*) FROM dreams WHERE owner=?) < ${LIMITS.dreams}`).bind(...Object.values(c), me.id),
     ...shareStmts(env, me.id, id, shares),
+    ...(notes.length
+      ? [
+          env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created)
+            SELECT value->>'id', ?1, value->>'text', value->>'created' FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM dreams WHERE id=?1)`).bind(
+            id,
+            JSON.stringify(notes),
+          ),
+        ]
+      : []),
   ]);
   if (!added.meta.changes) fail(400, 'dream.tooMany', { max: LIMITS.dreams });
   // Its page's photo; without it, the dream is kept all the same.
@@ -287,6 +323,38 @@ export async function deleteDream(env: Env, req: Request, id: string): Promise<R
   const me = await needAccount(env, req);
   await mine(env, me, id);
   await env.DB.prepare('UPDATE dreams SET deleted=? WHERE id=?').bind(now(), id).run();
+  return json({ ok: true });
+}
+/**
+ * POST /api/dreams/:id/erase: for good and at once, for one that is now in the garden. Only as it was read (EraseInput):
+ * what another device added since would be lost.
+ */
+export async function eraseDream(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const me = await needAccount(env, req);
+  await mine(env, me, id);
+  const { updated, notes, photos } = b as Partial<Record<keyof EraseInput, unknown>>,
+    ids = (x: unknown): string => (Array.isArray(x) && x.every(y => typeof y === 'string') ? JSON.stringify(x) : fail(400, 'dream.bad')),
+    // No date is that old: it marks the one to erase, within the batch.
+    MARK = '0';
+  const other = (table: string, list: string): string =>
+    `NOT EXISTS (SELECT 1 FROM ${table} WHERE dream_id=?1 AND id NOT IN (SELECT value FROM json_each(${list})))`;
+  const chosen = 'SELECT id FROM dreams WHERE id=? AND owner=? AND deleted=?';
+  const [r] = await env.DB.batch([
+    env.DB.prepare(`UPDATE dreams SET deleted=?6 WHERE id=?1 AND owner=?2 AND deleted IS NULL AND updated=?3
+      AND ${other('dream_notes', '?4')} AND ${other('dream_images', '?5')}`).bind(
+      id,
+      me.id,
+      String(updated),
+      ids(notes),
+      ids(photos),
+      MARK,
+    ),
+    ...['dream_images', 'dream_photos', 'dream_notes', 'dream_shares'].map(t =>
+      env.DB.prepare(`DELETE FROM ${t} WHERE dream_id IN (${chosen})`).bind(id, me.id, MARK),
+    ),
+    env.DB.prepare('DELETE FROM dreams WHERE id=? AND owner=? AND deleted=?').bind(id, me.id, MARK),
+  ]);
+  if (!r.meta.changes) fail(409, 'dream.changed');
   return json({ ok: true });
 }
 export async function restoreDream(env: Env, req: Request, id: string, lang: Lang): Promise<Response> {

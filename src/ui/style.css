@@ -172,6 +172,9 @@ body::before {
   .nav .am {
     order: -1;
   }
+  .nav .padlock {
+    order: -2;
+  }
   .nav:has(a.l)::before {
     content: "";
     flex-basis: 100%;
@@ -1232,21 +1235,30 @@ footer {
   }
 }
 /* The garden */
+.padlock button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--sun, #ffcb1f);
+  color: #12263a;
+  cursor: pointer;
+}
+.padlock svg {
+  width: 24px;
+  height: 24px;
+}
+.tile .lock {
+  width: 15px;
+  height: 15px;
+  margin-inline-end: 5px;
+  vertical-align: -2px;
+}
 .veil :is(#app, #toast, dialog) {
   visibility: hidden;
-}
-.garden .people button {
-  display: block;
-  width: 100%;
-  padding: 14px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
-  background: none;
-  text-align: start;
-  overflow-wrap: anywhere;
-}
-.garden .people b {
-  font-size: 18px;
 }
 .garden summary {
   cursor: pointer;
@@ -1268,34 +1280,7 @@ footer {
   letter-spacing: 0.04em;
   user-select: all;
 }
-.gtitle {
-  font-size: 28px;
-}
-.gf {
-  font-weight: 800;
-  margin: 20px 0 6px;
-}
-.gphoto {
-  margin-top: 16px;
-}
-.gphoto img {
-  display: block;
-  max-width: 100%;
-  border-radius: 18px;
-}
-.gphotos {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(46%, 140px), 1fr));
-  gap: 12px;
-}
-.gphotos .x {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  background: var(--bg);
-  color: var(--ink);
-}
 /* The « new version » bar waits while something is being written. */
-body:has(:is(#dreamForm, #foundForm, .garden, dialog[open])) .pwa-update {
+body:has(:is(#dreamForm, #foundForm, .garden, .padlock button, dialog[open])) .pwa-update {
   display: none;
 }

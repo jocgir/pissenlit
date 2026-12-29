@@ -5,7 +5,7 @@
 //   recovery code --HKDF-SHA-256--> key --encrypts--> master key
 //   a passkey's PRF secret --HKDF-SHA-256--> key --encrypts--> master key (the owner's passkey), or data key (the guest's)
 //   master key --encrypts--> data key (one per « generation »; ending someone's access makes a new one)
-//   data key --encrypts--> the index, the entries, the photos
+//   data key --encrypts--> the index, the entries, the photos; a journal, within its entry, is first under the master key
 //   invitation code --HKDF-SHA-256--> key --encrypts--> data key; then the guest's passphrase --PBKDF2--> key --encrypts--> data key
 // A guest never holds the master key: a new data key is out of their reach, and the owner keeps the same passphrase and code.
 //
@@ -49,6 +49,7 @@ export type Place = readonly [
     | 'guest'
     | 'index'
     | 'entry'
+    | 'journal'
     | 'photo'
     | 'draft',
   garden: string,

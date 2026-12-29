@@ -1,28 +1,19 @@
 // What is done with an open garden: its passphrase, its recovery code, its backups, the one person it is open to, its bin,
 // and turning it off. A guest finds only their own passphrase here.
-import { $, $$, esc, toast, val } from '../dom.ts';
+import { $, $$, app, esc, toast, val } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { shareGroups } from '../store.ts';
 import { longDate, today } from '../words.ts';
+import { GARDEN_ID } from '../../../shared/dream.ts';
 import { GARDEN, type GardenGuest, type GardenView } from '../../../shared/garden.ts';
+import { redraw } from '../nav.ts';
 import { makeBackup, NotBackup, openBackupWith, restoreBackup } from './backup.ts';
 import { newCode } from './crypto.ts';
 import { drawDevices } from './device.ts';
 import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
-import {
-  askCode,
-  attempt,
-  backLink,
-  codeBox,
-  refresh,
-  newPass,
-  newPassFields,
-  passField,
-  passForm,
-  turnOff,
-  wireCode,
-  wireNewPass,
-} from './view.ts';
+import { askCode, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode, wireNewPass } from './door.ts';
+import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
+import { attempt, mine, setGuest } from './open.ts';
 import { seen, wire } from './wire.ts';
 
 const button = (f: string): HTMLButtonElement => $<HTMLButtonElement>(`#${f} .btn`);
@@ -35,17 +26,38 @@ const submit = (id: string, fn: () => void): void => {
 const card = (title: string, inner: string, id = ''): string =>
   `<section class="card mt" ${id && `id="${id}"`}><h2>${title}</h2>${inner}</section>`;
 
-export function drawManage(g: Garden, page: (inner: string) => void, owner = ''): void {
+const delayName = (m: number): string =>
+  m === UNTIL_LEFT ? tx('garden.delayLeft') : m === 60 ? tx('garden.hour') : tx('garden.minutes', { n: m });
+const delayHint = (): 'garden.delayLeftHint' | 'garden.delaySame' => (delay() === UNTIL_LEFT ? 'garden.delayLeftHint' : 'garden.delaySame');
+/** Draws the page again after something that took time, if it is still there. */
+const refresh = (): void => {
+  if ($('#gDelay')) void redraw();
+};
+/** `who`: whose garden it is, for a guest. */
+export function drawManage(g: Garden, who: string): void {
+  const title = g.owner ? h('garden.title') : h('garden.of', { name: who });
+  const page = (inner: string): void => {
+    app.innerHTML = frame(title, `<p><a href="${g.owner ? '#c=' + GARDEN_ID : '#g=' + g.id}">‹ ${h('garden.back')}</a></p>${inner}`, true);
+    $<HTMLSelectElement>('#gDelay').onchange = e => {
+      setDelay(Number((e.target as HTMLSelectElement).value));
+      $('#gHidden').textContent = tx(delayHint());
+    };
+  };
+  const closing = card(
+    h('garden.delay'),
+    `<p class="soft mt">${h('garden.delayHint')}</p><label class="f" for="gDelay">${h('garden.delayAfter')}</label><select id="gDelay">${DELAYS.map(m => `<option value="${m}" ${m === delay() ? 'selected' : ''}>${esc(delayName(m))}</option>`).join('')}</select><p class="hint" id="gHidden">${h(delayHint())}</p>`,
+  );
   const pass = card(h('garden.pass'), passForm('gPassForm', passField('gNow', 'garden.passNow') + newPassFields(), h('garden.passChange')));
   const devices = '<section class="card mt" id="gDevices"></section>';
   if (!g.owner) {
-    page(`${backLink() + devices}${pass}`);
+    page(`${closing}${devices}${pass}`);
     wirePass(g);
-    void drawDevices(g, tx('garden.of', { name: owner }), $('#gDevices'));
+    void drawDevices(g, tx('garden.of', { name: who }), $('#gDevices'));
     return;
   }
   const bin = [...g.bin.values()];
-  page(`${backLink()}<section class="card mt" id="gGuest"></section>
+  page(`<section class="card mt" id="gGuest"></section>
+  ${closing}
   ${devices}
   ${card(h('garden.backup'), `<p class="soft mt">${h('garden.backupHint')}</p><button type="button" class="btn mt" id="gBackup">${h('settings.download')}</button><details class="mt"><summary>${h('garden.restore')}</summary><p class="soft mt">${h('garden.restoreHint')}</p>${passForm('gRestore', `<label class="f" for="gCopyFile">${h('garden.restoreFile')}</label><input type="file" id="gCopyFile" required>${passField('gSecret', 'garden.restoreSecret')}`, h('garden.restoreGo'))}<p class="hint" id="gProgress" aria-live="polite"></p></details>`)}
   ${pass}
@@ -87,6 +99,8 @@ export function drawManage(g: Garden, page: (inner: string) => void, owner = '')
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
         const r = await restoreBackup(g, b, say);
+        // Closed meanwhile: what came back is there, and nothing is said of it.
+        if (mine() !== g) return;
         refresh();
         toast(
           tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : ''),
@@ -157,6 +171,7 @@ async function guest(g: Garden): Promise<void> {
   }
   if (!host.isConnected || !v) return;
   const u = v.guest;
+  setGuest(u?.state === 'open' ? u.name : '');
   if (u) return drawGuest(g, host, u, v.gen);
   const people = groups.filter(x => x.members.length);
   host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">${h('garden.guestHint')}</p>${

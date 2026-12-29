@@ -81,7 +81,7 @@ export interface Dream {
   memoryPhotos: Photo[];
   created: string;
   /** What only its owner gets. */
-  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[] };
+  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string };
 }
 /** A category of a list. `name`: null for the app's own name; `drawing`: null for the app's categories. */
 export interface CategoryView {
@@ -90,6 +90,8 @@ export interface CategoryView {
   drawing: Drawing | null;
   /** For its owner, and one of their own: its dreams, those to sort and in the bin included. */
   count?: number;
+  /** On the page only: the garden, closed. */
+  locked?: boolean;
 }
 export interface ListView {
   name: string;
@@ -97,7 +99,19 @@ export interface ListView {
   /** In order: all of them for their owner; for someone else, only those that hold a dream they see. */
   categories: CategoryView[];
   /** What only its owner gets, on their own list. */
-  own?: { shares: ShareView[]; hidden: Category[]; link: string | null };
+  own?: {
+    shares: ShareView[];
+    hidden: Category[];
+    link: string | null;
+    /** My garden, if I have one: where its tile stands among the categories, and whether it is hidden while closed. */
+    garden: { at: number; hidden: boolean } | null;
+  };
+}
+/** POST /api/dreams/:id/erase: what was read of it; changed since, it is not erased. */
+export interface EraseInput {
+  updated: string;
+  notes: string[];
+  photos: string[];
 }
 /** A list shared with me. */
 export interface SharedList {
@@ -139,6 +153,9 @@ export interface DreamInput {
   audience?: Audience;
   shares?: ShareTarget[];
   inbox?: boolean;
+  /** For a new dream that comes out of the garden: when it was planted, and its journal. */
+  created?: string;
+  notes?: { text: string; created: string }[];
   /** A photo to fetch from the web, for a new dream. */
   photoUrl?: string | null;
 }

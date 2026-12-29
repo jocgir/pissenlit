@@ -91,7 +91,8 @@ function bindPrivates(): void {
 }
 
 export async function viewShare(): Promise<void> {
-  const o = await open(MINE);
+  // Without the garden: nothing here is about it.
+  const o = await open(MINE, () => load(MINE));
   if (!o) return;
   const groups = await shareGroups().catch(() => []);
   if (location.hash !== '#share') return;

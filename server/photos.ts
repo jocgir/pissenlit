@@ -75,21 +75,35 @@ export async function removePhoto(env: Env, dream: string, id: string): Promise<
   ]);
   if (!gone.meta.changes) fail(404, 'photo.none');
 }
+/** Its dream has changed: one read before is no longer erased as it was (dreams.ts, eraseDream). */
+const touched = (env: Env, dream: string): D1PreparedStatement =>
+  env.DB.prepare('UPDATE dreams SET updated=? WHERE id=?').bind(new Date().toISOString(), dream);
 /** Puts these first, in this order; any other (added meanwhile on another device) stays after them. */
 export async function orderPhotos(env: Env, dream: string, raw: unknown): Promise<void> {
   if (!Array.isArray(raw) || raw.length > 2 * LIMITS.photos || raw.some(x => typeof x !== 'string')) fail(400, 'dream.bad');
   const order = JSON.stringify(raw);
-  await env.DB.prepare(`UPDATE dream_images SET pos=COALESCE((SELECT key FROM json_each(?1) WHERE value=dream_images.id), pos + 1000)
-    WHERE dream_id=?2 AND kind IN (SELECT kind FROM dream_images WHERE dream_id=?2 AND id IN (SELECT value FROM json_each(?1)))`)
-    .bind(order, dream)
-    .run();
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE dream_images SET pos=COALESCE((SELECT key FROM json_each(?1) WHERE value=dream_images.id), pos + 1000)
+    WHERE dream_id=?2 AND kind IN (SELECT kind FROM dream_images WHERE dream_id=?2 AND id IN (SELECT value FROM json_each(?1)))`).bind(
+      order,
+      dream,
+    ),
+    touched(env, dream),
+  ]);
 }
 /** Says whose photo it is: author, license, where it comes from. Each may be left empty. */
 export async function creditPhoto(env: Env, dream: string, id: string, b: Body): Promise<void> {
   const source = clip(b.source, LIMITS.url) && (safeUrl(b.source) || fail(400, 'link.badUrl'));
-  const r = await env.DB.prepare('UPDATE dream_images SET author=?, license=?, source=? WHERE dream_id=? AND id=?')
-    .bind(clip(b.author, LIMITS.credit), clip(b.license, LIMITS.credit), source, dream, id)
-    .run();
+  const [r] = await env.DB.batch([
+    env.DB.prepare('UPDATE dream_images SET author=?, license=?, source=? WHERE dream_id=? AND id=?').bind(
+      clip(b.author, LIMITS.credit),
+      clip(b.license, LIMITS.credit),
+      source,
+      dream,
+      id,
+    ),
+    touched(env, dream),
+  ]);
   if (!r.meta.changes) fail(404, 'photo.none');
 }
 /** A photo's bytes, for whoever was checked to see its dream. `seconds`: how long their browser may keep it. */
