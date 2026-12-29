@@ -19,10 +19,9 @@ export async function startApp(people, sql) {
     at = `'${new Date().toISOString()}'`,
     hash = t => createHash('sha256').update(t).digest('hex'),
     values = f => people.map(f).join(', ');
-  await Promise.all([
-    wrangler('d1', 'migrations', 'apply', 'DB'),
-    wrangler('d1', 'execute', 'PL', '--file', 'node_modules/descaps-common/schema.sql'),
-  ]);
+  // One after the other: two starting at once in the same new folder get in each other's way.
+  await wrangler('d1', 'migrations', 'apply', 'DB');
+  await wrangler('d1', 'execute', 'PL', '--file', 'node_modules/descaps-common/schema.sql');
   await wrangler(
     'd1',
     'execute',

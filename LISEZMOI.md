@@ -18,7 +18,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
-  descaps.ca, ou par un lien secret qu'on peut désactiver. « Voir comme… » montre ce qu'une personne voit vraiment.
+  descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
+  privés, et rend visibles ceux qu'on choisit. « Voir comme… » montre ce qu'une personne voit vraiment.
 - **Un jardin** (facultatif, dans les réglages) : une page à part dont les entrées sont chiffrées sur l'appareil; voir plus
   bas.
 - Un rêve supprimé peut être repris pendant 30 jours; tout ce qui est écrit se télécharge en texte.
@@ -32,7 +33,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 | pour certaines personnes | oui | non | oui | non |
 | privé, à trier ou supprimé | oui | non | non | non |
 
-Seul le propriétaire peut modifier. Le journal ne part jamais vers quelqu'un d'autre. La composition d'un groupe est lue à
+Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement. Seul le propriétaire peut modifier. Le journal ne part jamais vers quelqu'un d'autre. La composition d'un groupe est lue à
 chaque requête : qui le quitte perd l'accès. Les règles sont dans [server/access.ts](server/access.ts), testées dans
 [test/api.test.mjs](test/api.test.mjs).
 

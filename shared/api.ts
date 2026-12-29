@@ -120,6 +120,7 @@ export interface DreamInput {
   thanks?: string | null;
   memory?: string | null;
   steps?: Step[];
+  /** Private when a new dream does not say. */
   audience?: Audience;
   shares?: ShareTarget[];
   inbox?: boolean;

@@ -1,6 +1,7 @@
 // Whom something is shared with: the picker (my groups, each with its sub-groups and its people, in any mix), and the
-// page that shares the whole list (#share): with whom, the secret link, « See as… », and the dreams that make exceptions.
-import type { ShareGroup, ShareKind, ShareTarget } from '../../shared/api.ts';
+// page that shares the whole list (#share): the dreams still private, with whom, the secret link, « See as… », and the
+// dreams kept for certain people.
+import type { Dream, ListView, ShareGroup, ShareKind, ShareTarget } from '../../shared/api.ts';
 import { $, $$, app, busy, copy, esc, toast, val } from './dom.ts';
 import { api } from './api.ts';
 import { h, tx, type MessageKey } from './lang.ts';
@@ -8,8 +9,8 @@ import { footer, top } from './layout.ts';
 import { cards, open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { known, navLinks } from './session.ts';
-import { forgetList, href, MINE, shareGroups } from './store.ts';
-import { whoSees } from './words.ts';
+import { forgetList, href, load, MINE, shareGroups } from './store.ts';
+import { listNames, whoSees } from './words.ts';
 
 const key = (t: ShareTarget): string => t.kind + ':' + t.id;
 const box = (kind: ShareKind, id: string, on: boolean): string =>
@@ -49,6 +50,46 @@ export const pickerValue = (root: ParentNode): ShareTarget[] =>
     .filter(c => c.checked && !c.matches(':disabled'))
     .map(c => ({ kind: c.dataset.share as ShareKind, id: c.dataset.id as string }));
 
+/** Who will see the dreams made visible. */
+const openTo = (list: ListView): string => {
+  const { shares, link } = list.own!;
+  if (!shares.length && !link) return tx('share.openLater');
+  return [shares.length && tx('share.openTo', { names: listNames(list) }), link && tx('who.listLink')].filter(Boolean).join('. ');
+};
+/** The private dreams, said before anything is shared: how many, and those to make visible, none ticked. */
+function privateOnes(list: ListView, dreams: Dream[], total: number): string {
+  if (!dreams.length) return '';
+  return `<section class="card" id="privates"><h2>${h('share.private', { n: dreams.length, total })}</h2><p class="soft">${h('share.privateHint')}</p>
+  <details class="sgroup"><summary>${h('share.choose')}</summary><form><button type="button" class="chip" data-all>${h('share.all')}</button><div class="opens">${dreams
+    .map(d => `<label class="chk"><input type="checkbox" value="${esc(d.id)}"><span>${esc(d.title)}</span></label>`)
+    .join(
+      '',
+    )}</div><p class="hint" id="openTo">${esc(openTo(list))}</p><button class="btn mt" disabled>${h('share.open')}</button></form></details></section>`;
+}
+function bindPrivates(): void {
+  const f = $<HTMLFormElement>('#privates form');
+  if (!f) return;
+  const boxes = $$<HTMLInputElement>('input', f),
+    send = $<HTMLButtonElement>('.btn', f),
+    sync = (): void => {
+      send.disabled = !boxes.some(b => b.checked);
+    };
+  f.onchange = sync;
+  $('[data-all]', f).onclick = () => {
+    for (const b of boxes) b.checked = true;
+    sync();
+  };
+  f.onsubmit = e => {
+    e.preventDefault();
+    void busy(send, async () => {
+      const { opened } = await api<{ opened: number }>('PUT', '/list/open', { ids: boxes.filter(b => b.checked).map(b => b.value) });
+      forgetList();
+      await redraw();
+      toast(tx('share.opened', { n: opened }), 4000);
+    });
+  };
+}
+
 export async function viewShare(): Promise<void> {
   const o = await open(MINE);
   if (!o) return;
@@ -56,9 +97,11 @@ export async function viewShare(): Promise<void> {
   if (location.hash !== '#share') return;
   const { shares, link } = o.list.own!,
     address = link ? location.origin + '/' + href({ kind: 'link', id: link }) : '',
-    others = o.list.dreams.filter(d => !d.own!.inbox && d.own!.audience !== 'list');
+    dreams = o.list.dreams.filter(d => !d.own!.inbox),
+    privates = dreams.filter(d => d.own!.audience === 'private'),
+    some = dreams.filter(d => d.own!.audience === 'some');
   pageTitle(tx('share.title'));
-  app.innerHTML = `${top(navLinks(known(), 'share'))}<main class="wrap"><h1>${h('share.title')}</h1><p class="intro">${h('share.intro')}</p><div class="two">
+  app.innerHTML = `${top(navLinks(known(), 'share'))}<main class="wrap"><h1>${h('share.title')}</h1><p class="intro">${h('share.intro')}</p>${privateOnes(o.list, privates, dreams.length)}<div class="two">
   <section class="card"><h2>${h('share.with')}</h2>${groups.length ? `<div id="with">${sharePicker(groups, shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}</section>
   <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${
     link
@@ -76,8 +119,9 @@ export async function viewShare(): Promise<void> {
           .join('')}</select><button class="btn">${h('share.see')}</button></form></section>`
       : ''
   }</div></div>
-  <h2 class="mt2">${h('share.exceptions')}</h2>${others.length ? cards(others, MINE, d => whoSees(d, o.list)) : `<p class="soft none">${h('share.noExceptions')}</p>`}</main>${footer()}`;
+  ${some.length ? `<h2 class="mt2">${h('share.exceptions')}</h2>${cards(some, MINE, d => whoSees(d, o.list))}` : ''}</main>${footer()}`;
   wirePickers();
+  bindPrivates();
   if ($('#with')) {
     // One save at a time, in order: the last one sent is what is on screen.
     let saving = Promise.resolve();
@@ -89,7 +133,14 @@ export async function viewShare(): Promise<void> {
           forgetList();
           await api('PUT', '/list', { shares });
           forgetList();
-          toast(tx('share.saved'));
+          // Said at the moment it matters: a list shared may still look empty.
+          toast(
+            [tx('share.saved'), privates.length && tx('share.private', { n: privates.length, total: dreams.length })]
+              .filter(Boolean)
+              .join(' '),
+            5000,
+          );
+          if ($('#openTo')) $('#openTo').textContent = openTo(await load(MINE));
         }),
       );
     };

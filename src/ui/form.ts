@@ -99,7 +99,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   }
   const e: Partial<Dream> = d ?? {},
     done = e.status === 'done',
-    audience = e.own?.audience ?? 'list',
+    audience = e.own?.audience ?? 'private',
     draftKey = id ?? 'new',
     back = d ? href(MINE, 'd', d.id) : href(MINE);
   const radio = (v: Audience, title: string, hint: string): string =>
