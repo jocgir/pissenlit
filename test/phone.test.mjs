@@ -81,7 +81,9 @@ test('the small dandelion opens large, by the keyboard too, and a seed opens its
   await key('Escape', 27);
   await page("await until(() => !q('.flower'))");
   assert.equal(await page('return document.activeElement.className'), 'small-flower', 'the focus comes back');
-  await page("q('.small-flower').click(); (await until(() => q('.flower a.seed'))).dispatchEvent(new MouseEvent('click', { bubbles: true }))");
+  await page(
+    "q('.small-flower').click(); (await until(() => q('.flower a.seed'))).dispatchEvent(new MouseEvent('click', { bubbles: true }))",
+  );
   await page("await until(() => location.hash.startsWith('#d=') && !q('.flower'))");
 });
 
