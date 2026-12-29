@@ -4,7 +4,7 @@ import type { Dream, ListView, SharedList } from '../../shared/api.ts';
 import { CATEGORIES, isCategory, placeIn, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
-import { hideEmpty, hidesEmpty, shownCategories } from './categories.ts';
+import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
 import { dandelion, welcomeDandelion } from './dandelion.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
@@ -53,12 +53,19 @@ export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): stri
   ds.length ? `<ul class="list">${ds.map(d => card(d, p, small?.(d))).join('')}</ul>` : `<p class="soft none">${h('home.nothing')}</p>`;
 
 /**
- * Cards whose photos take turns, after `tiles` if there are any (each with its pictures and the one it shows): together, so
- * that only one thing moves on the page. In a box of their own, which goes away with them when they are drawn again.
+ * Cards whose photos take turns, after `tiles` if there are any (each with its pictures, the one it shows, and the drawing
+ * for when none of them loads): together, so that only one thing moves on the page. In a box of their own, which goes away with them when they are drawn again.
  */
-function flow(host: HTMLElement, html: string, ds: Dream[], tiles: string[][] = [], first: (string | null)[] = []): void {
+function flow(
+  host: HTMLElement,
+  html: string,
+  ds: Dream[],
+  tiles: string[][] = [],
+  first: (string | null)[] = [],
+  spares: string[] = [],
+): void {
   host.innerHTML = `<div>${html}</div>`;
-  rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)]);
+  rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)], spares);
 }
 function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   const words = flat(query).split(/\s+/).filter(Boolean),
@@ -73,7 +80,11 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   }
   const hiding = hidesEmpty(),
     { shown, empty } = shownCategories(list, hiding);
-  const photos = shown.map(c => [...new Set([...c.of.map(cover), ...c.of.flatMap(pictures), ...drawingsOf(list, c.id)])]),
+  const drawings = shown.map(c => drawingsOf(list, c.id)),
+    photos = shown.map((c, i) => {
+      const own = tilePhotos(c.of);
+      return own.length ? own : [...new Set([...c.of.map(cover), ...drawings[i]])];
+    }),
     first = firstPhotos(photos);
   const oldest = ds.filter(d => d.status !== 'done').slice(0, 4);
   const html = `<div class="row between"><h2>${h('home.categories')}</h2>${
@@ -84,7 +95,14 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
         `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
-  flow(host, html, oldest, photos, first);
+  flow(
+    host,
+    html,
+    oldest,
+    photos,
+    first,
+    drawings.map(l => l[0]),
+  );
   if (empty)
     $('#empties').onclick = () => {
       hideEmpty(!hiding);
