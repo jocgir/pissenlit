@@ -146,7 +146,7 @@ test('from one locked category to another, and a new one from the settings; thei
     await until(() => q('dialog #gPass')); ${enter} await until(() => !q('dialog') && document.querySelectorAll('[data-do="edit"][data-id^="garden"]').length === 3);
     const ids = () => [...document.querySelectorAll('[data-do="edit"]')].map(b => b.dataset.id), named = n => [...document.querySelectorAll('.cats li')].find(l => l.textContent.includes(n)).querySelector('[data-do]').dataset.id;
     const otters = named('loutres'); while (!q('[data-do="up"][data-id="' + otters + '"]').disabled) q('[data-do="up"][data-id="' + otters + '"]').click();
-    await wait(1500); const order = ids().indexOf(otters);
+    await settled(); const order = ids().indexOf(otters);
     location.hash = 'c=garden'; await edit('Siffler'); const m = q('#category'); m.value = otters; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); save();
     await until(() => q('#done')); await go('', '.tiles'); const first = q('.tile').textContent;
     return { order, first, asks: window.asks ?? [] }`);
