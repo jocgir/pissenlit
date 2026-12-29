@@ -3,7 +3,7 @@
 // Nothing moves while the reader is busy (scrolling, a tile pointed at or with the keyboard focus,
 // the page in the background), nor with « reduce motion » or the data saver. The next photo is loaded while the current
 // one turns, and a tile changes only once its own can be drawn, so nothing flashes.
-import { $$ } from './dom.ts';
+import { $, $$ } from './dom.ts';
 
 // What to adjust to make the tiles livelier or calmer; the times are in milliseconds.
 /** How often each tile changes, on average: with so many on screen, one starts every PER_TILE / n… */
@@ -108,13 +108,13 @@ type Next = { tile: number; photo: string; since: number; loading: HTMLImageElem
 
 /**
  * Starts the rotation in `host`, whose .turns elements have these photos, in order, and show these ones now. It stops
- * when the page is left or drawn again.
+ * when the page is left or drawn again. A tile with a picture in `spares` whose first photo does not load shows its next one
+ * instead, and that picture when none does, whether the tiles turn or not.
  *
  * Everything goes through `step`, called when something it depends on changes (a photo loaded, a turn over, a pause
  * that starts or ends, tiles coming on screen) and by a timer, set only when the next thing to do is to wait.
  */
-export function rotateTiles(host: HTMLElement, lists: string[][], first: (string | null)[]): void {
-  if (!lists.some(l => l.length > 1)) return;
+export function rotateTiles(host: HTMLElement, lists: string[][], first: (string | null)[], spares: string[] = []): void {
   const tiles = $$('.turns', host),
     shown = [...first],
     failed = new Set<string>(),
@@ -145,12 +145,33 @@ export function rotateTiles(host: HTMLElement, lists: string[][], first: (string
     still() ||
     !!host.querySelector('.turns:focus-visible');
 
-  /** The tile's next photo, going round its list: one that no tile shows, and that has not failed. */
+  /**
+   * The tile's next photo, going round its list: one that no tile shows, and that has not failed. Those with a spare (the
+   * categories) come before the others and only mind each other: a dream's card further down does not keep its photo from them.
+   */
   const nextOf = (i: number): string | undefined => {
     const l = lists[i],
-      at = l.indexOf(shown[i] ?? '');
-    return [...l.slice(at + 1), ...l.slice(0, Math.max(at, 0))].find(p => !failed.has(p) && !shown.includes(p));
+      at = l.indexOf(shown[i] ?? ''),
+      taken = i < spares.length ? shown.slice(0, spares.length) : shown;
+    return [...l.slice(at + 1), ...l.slice(0, Math.max(at, 0))].find(p => !failed.has(p) && !taken.includes(p));
   };
+
+  const turns = lists.some(l => l.length > 1);
+  spares.forEach((spare, i) => {
+    const img = $<HTMLImageElement>('.ph img', tiles[i]);
+    let photo = shown[i];
+    img.onerror = () => {
+      if (!photo || photo === spare) return;
+      // Offline, it is not the photo's fault: its turn may come later.
+      if (!offline()) failed.add(photo);
+      // Another one turned in its place meanwhile.
+      if (shown[i] !== photo) return;
+      if (next?.tile === i) drop(next);
+      photo = shown[i] = img.src = (!offline() && nextOf(i)) || spare;
+      if (turns) step();
+    };
+  });
+  if (!turns) return;
 
   const hadTurn = (i: number): void => {
     recent = [...recent.filter(x => x !== i), i];

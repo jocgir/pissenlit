@@ -33,3 +33,16 @@ export function hideEmpty(on: boolean): void {
     else localStorage.removeItem(KEY);
   } catch {}
 }
+
+/**
+ * The photos a category's tile shows, in the order they take turns: all those of its dreams, and of their memories once
+ * done. The main one of each dream comes first, then each dream's others spread over the whole round, so that one dream
+ * with many does not go on and on. Empty: only then does a drawing stand for the category.
+ */
+export function tilePhotos(dreams: Dream[]): string[] {
+  const spread = dreams.flatMap(d => {
+    const all = d.status === 'done' ? [...d.memoryPhotos, ...d.photos] : d.photos;
+    return all.map((p, i) => ({ url: p.url, at: i / all.length }));
+  });
+  return spread.sort((a, b) => a.at - b.at).map(p => p.url);
+}

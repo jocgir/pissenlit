@@ -8,7 +8,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 
 ## Ce qu'elle fait
 
-- **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années,
+- **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années ou de mois,
   l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes.
 - **Des catégories à soi**, vingt au plus : un nom et un des dessins de l'app, puis les photos de ses rêves. Celles de l'app
   peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre. Supprimer une des siennes déplace d'abord
@@ -17,7 +17,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Accompli** : le jour, grâce à qui, quelques mots et des photos du souvenir.
 - **Les photos** : jusqu'à douze par rêve, et douze pour son souvenir, dans l'ordre choisi, chacune avec un crédit
   facultatif (auteur, licence, lien). Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
-  d'animations.
+  d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement
+  quand il n'y en a aucune.
 - **Un journal** par rêve, pour son propriétaire seulement.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
   reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse.

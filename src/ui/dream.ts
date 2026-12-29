@@ -122,7 +122,8 @@ let drawn = 0;
 function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (() => void) | undefined {
   // Closed while something was sent: nothing of it comes back on screen, the door is there.
   if (inGarden(d) && !dreamNow(d.id)) {
-    void redraw();
+    // Drawn again, the door would lose the passphrase being typed.
+    if (!$('#gPass')) void redraw();
     return;
   }
   const own = p.kind === 'mine',

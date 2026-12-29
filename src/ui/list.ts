@@ -4,8 +4,8 @@ import type { Dream, ListView, SharedList } from '../../shared/api.ts';
 import { CATEGORIES, GARDEN_ID, isCategory, placeIn, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
-import { hideEmpty, hidesEmpty, shownCategories } from './categories.ts';
-import { dandelion, welcomeDandelion } from './dandelion.ts';
+import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
+import { dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
 import { gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
 import { garden, mine, onClose } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden } from './garden/source.ts';
@@ -14,7 +14,7 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
 import { firstPhotos, rotateTiles } from './rotate.ts';
-import { scenesOf } from './scenes.ts';
+import { drawing, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, see, shareGroups, type Place } from './store.ts';
 import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures, sinceOf } from './words.ts';
@@ -22,6 +22,9 @@ import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures
 export const pageTitle = (t: string): void => {
   document.title = `${t} · ${tx('layout.appName')}`;
 };
+const LOUPE =
+  '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>';
+const WAITS = drawing('sprout');
 const FILTERS = ['planned', 'ongoing', 'done'] as const;
 let query = '',
   filter: Status | '' = '';
@@ -66,12 +69,19 @@ export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): stri
   ds.length ? `<ul class="list">${ds.map(d => card(d, p, small?.(d))).join('')}</ul>` : `<p class="soft none">${h('home.nothing')}</p>`;
 
 /**
- * Cards whose photos take turns, after `tiles` if there are any (each with its pictures and the one it shows): together, so
- * that only one thing moves on the page. In a box of their own, which goes away with them when they are drawn again.
+ * Cards whose photos take turns, after `tiles` if there are any (each with its pictures, the one it shows, and the drawing
+ * for when none of them loads): together, so that only one thing moves on the page. In a box of their own, which goes away with them when they are drawn again.
  */
-function flow(host: HTMLElement, html: string, ds: Dream[], tiles: string[][] = [], first: (string | null)[] = []): void {
+function flow(
+  host: HTMLElement,
+  html: string,
+  ds: Dream[],
+  tiles: string[][] = [],
+  first: (string | null)[] = [],
+  spares: string[] = [],
+): void {
   host.innerHTML = `<div>${html}</div>`;
-  rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)]);
+  rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)], spares);
 }
 const LOCK =
   '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="11" width="15" height="9.5" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
@@ -98,7 +108,12 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   }
   const hiding = hidesEmpty(),
     { shown, empty } = shownCategories(list, hiding);
-  const photos = shown.map(c => [...new Set([...c.of.map(cover), ...c.of.flatMap(pictures), ...drawingsOf(list, c.id)])]),
+  const drawings = shown.map(c => drawingsOf(list, c.id)),
+    photos = shown.map((c, i) => {
+      // A photo of the garden not open yet has a drawing in its place: it waits.
+      const own = tilePhotos(c.of).filter(u => u !== WAITS);
+      return own.length ? own : [...new Set([...c.of.map(cover), ...drawings[i]])];
+    }),
     first = firstPhotos(photos);
   const oldest = ds.filter(d => d.status !== 'done').slice(0, 4);
   const html = `<div class="row between"><h2>${h('home.categories')}</h2>${
@@ -109,7 +124,14 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
         `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${list.categories.some(x => x.id === c.id && x.locked) ? LOCK + h('garden.locked') : c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
-  flow(host, html, oldest, photos, first);
+  flow(
+    host,
+    html,
+    oldest,
+    photos,
+    first,
+    drawings.map(l => l[0]),
+  );
   if (empty)
     $('#empties').onclick = () => {
       hideEmpty(!hiding);
@@ -136,21 +158,22 @@ export async function viewList(p: Place): Promise<void> {
   const { list, bar, nav } = o,
     ds = list.dreams.filter(d => !d.own?.inbox),
     gone = ds.filter(d => d.status === 'done').length,
+    toDream = (id: string): string => href(p, 'd', id),
     title = p.kind === 'mine' ? tx('home.title') : tx('home.titleOf', { name: list.name });
   pageTitle(title);
   const state =
     ds.length || p.kind !== 'mine' ? `${h('home.seeds', { n: ds.length - gone })} ${h('home.flown', { n: gone })}` : h('home.empty');
   app.innerHTML = `${top(
     nav,
-    `<div class="hero"><div><h1>${esc(title)}</h1><p>${state}</p>${
+    `<div class="hero${ds.length ? ' compact' : ''}"><div><h1>${esc(title)}</h1><p>${state}</p>${
       p.kind === 'mine'
         ? `<div class="row"><a class="btn" href="#new">${h('home.addDream')}</a><a class="btn line" href="#import">${h('home.addLink')}</a></div>`
         : ''
-    }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, id => href(p, 'd', id))}</div>`,
+    }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, toDream)}${ds.length ? smallDandelion(ds) : ''}</div>`,
   )}${bar}<main class="wrap" ${p.kind === 'mine' && mine() ? 'data-garden' : ''}>${p.kind === 'mine' ? inbox(list) : ''}
   ${
     ds.length
-      ? `<div class="row bar"><input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"><div class="row">${(
+      ? `<div class="row bar"><label class="find">${LOUPE}<input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"></label><div class="row">${(
           ['', ...FILTERS] as const
         )
           .map(
@@ -183,14 +206,9 @@ export async function viewList(p: Place): Promise<void> {
       for (const x of $$('[data-f]')) x.setAttribute('aria-pressed', String(x === b));
       drawResults(host, list, p);
     };
-  const tip = (e: Event): void => {
-    const s = (e.target as Element).closest<SVGElement>('.seed'),
-      t = $('#tip');
-    if (s && t) t.textContent = s.dataset.title ?? '';
-  };
-  const hero = $('.hero');
-  hero.addEventListener('pointerover', tip);
-  hero.addEventListener('focusin', tip);
+  if (!ds.length) return;
+  nameSeeds($('.hero'), $('#tip'));
+  $('.small-flower').onclick = () => openDandelion(ds, toDream);
 }
 /** A search belongs to the list it was made in: forgotten when another one opens. */
 export const forgetSearch = (): void => {

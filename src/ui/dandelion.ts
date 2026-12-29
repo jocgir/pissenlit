@@ -1,7 +1,7 @@
 // The dandelion of a list: one seed per dream, those come true flying away; and the seeds that cross the page when one does.
 import type { Dream } from '../../shared/api.ts';
-import { esc } from './dom.ts';
-import { h } from './lang.ts';
+import { $, esc } from './dom.ts';
+import { h, tx } from './lang.ts';
 import { reducedMotion } from './rotate.ts';
 
 /** More seeds than this would only be a blur: the oldest dreams have theirs, the list has them all. */
@@ -13,6 +13,8 @@ const parachute = (): string =>
       y = (-Math.cos(a) * 25).toFixed(1);
     return `<path d="M0 0L${x} ${y}"/><circle cx="${x}" cy="${y}" r="2" fill="currentColor"/>`;
   }).join('');
+const LEAVES =
+  '<path d="M186 392C130 384 92 350 70 318C116 316 134 336 142 330C160 340 180 360 186 392ZM186 392C226 380 262 346 300 340C296 360 270 362 268 372C240 392 210 396 186 392Z" fill="#5fa04a"/>';
 type Seed = { title: string; href: string } | null;
 function seed(s: Seed, gone: boolean, x: number, y: number, turn: number, len: number): string {
   const drawing = `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${turn.toFixed(1)})" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"><circle cy="-14" r="27" fill="transparent" stroke="none"/>${parachute()}<path d="M0 0V${len}"/><path d="M0 ${len - 2}v9" stroke="#c98a3a" stroke-width="5"/></g>`,
@@ -21,14 +23,18 @@ function seed(s: Seed, gone: boolean, x: number, y: number, turn: number, len: n
     ? `<a class="${cls}" href="${esc(s.href)}" data-title="${esc(s.title)}" aria-label="${esc(s.title)}">${drawing}</a>`
     : `<g class="${cls}">${drawing}</g>`;
 }
-function draw(todo: Seed[], gone: Seed[]): string {
+/** `tall`: for a phone, the seeds gone under the flower instead of beside it, so that all are large enough for a finger. */
+function draw(todo: Seed[], gone: Seed[], tall = false): string {
   const cx = 175,
     cy = 165,
-    n = todo.length;
-  return `<svg viewBox="0 0 560 390" role="group" aria-label="${h('layout.dandelion')}">
+    n = todo.length,
+    height = tall ? 340 + Math.max(1, Math.ceil(gone.length / 4)) * 82 : 390,
+    place = (i: number): [number, number] =>
+      tall ? [[45, 112, 243, 310][i % 4], 375 + Math.floor(i / 4) * 82] : [385 + (i % 3) * 66, 90 + ((i * 83) % 210)];
+  return `<svg viewBox="0 0 ${tall ? 350 : 560} ${height}" role="group" aria-label="${h('layout.dandelion')}">
   <circle cx="${cx}" cy="${cy}" r="150" fill="#1d6350"/>
-  <path d="M${cx} ${cy}C182 250 170 320 186 400" stroke="#8fc45a" stroke-width="10" fill="none"/>
-  <path d="M186 392C130 384 92 350 70 318C116 316 134 336 142 330C160 340 180 360 186 392ZM186 392C226 380 262 346 300 340C296 360 270 362 268 372C240 392 210 396 186 392Z" fill="#5fa04a"/>
+  <path d="M${cx} ${cy}C182 250 170 320 ${tall ? 178 : 186} ${height + 10}" stroke="#8fc45a" stroke-width="10" fill="none"/>
+  ${tall ? '' : LEAVES}
   ${todo
     .map((s, i) => {
       const a = n > 1 ? -160 + (i * 320) / (n - 1) : 0,
@@ -38,15 +44,51 @@ function draw(todo: Seed[], gone: Seed[]): string {
     })
     .join('')}
   <circle cx="${cx}" cy="${cy}" r="17" fill="#d9a441"/><circle cx="${cx - 5}" cy="${cy - 5}" r="8" fill="#f2c76a"/>
-  ${gone.map((s, i) => seed(s, true, 385 + (i % 3) * 66, 90 + ((i * 83) % 210), 24 + ((i * 9) % 30), 44)).join('')}</svg>`;
+  ${gone.map((s, i) => seed(s, true, ...place(i), tall ? 12 : 24 + ((i * 9) % 30), 44)).join('')}</svg>`;
 }
-export function dandelion(dreams: Dream[], href: (id: string) => string): string {
+type Href = (id: string) => string;
+/** The dreams' seeds: those that wait, and the latest gone. */
+const seeds = (dreams: Dream[], href: Href): [Seed[], Seed[]] => {
   const of = (done: boolean, most: number): Seed[] =>
     dreams
       .filter(d => (d.status === 'done') === done)
       .slice(0, most)
       .map(d => ({ title: d.title, href: href(d.id) }));
-  return draw(of(false, MOST), of(true, 9));
+  return [of(false, MOST), of(true, 9)];
+};
+export const dandelion = (dreams: Dream[], href: Href): string => draw(...seeds(dreams, href));
+/** The same one, small, for a phone: a button, as its seeds are too small to touch, which opens it large. */
+export function smallDandelion(dreams: Dream[]): string {
+  const [todo, gone] = seeds(dreams, () => '').map(l => l.map(() => null));
+  return `<button type="button" class="small-flower" aria-haspopup="dialog" aria-label="${h('layout.dandelion')}">${draw(todo, gone).replace(/ role="group" aria-label="[^"]*"/, ' aria-hidden="true"')}</button>`;
+}
+/** Says in `out` the dream of the seed pointed at, or with the keyboard focus. */
+export function nameSeeds(flower: HTMLElement, out: HTMLElement): void {
+  const say = (e: Event): void => {
+    const s = (e.target as Element).closest<SVGElement>('.seed');
+    if (s) out.textContent = s.dataset.title ?? '';
+  };
+  flower.addEventListener('pointerover', say);
+  flower.addEventListener('focusin', say);
+}
+/** The dandelion, large, over the page; a seed opens its dream. */
+export function openDandelion(dreams: Dream[], href: Href): void {
+  const g = document.createElement('dialog'),
+    close = (): void => g.close();
+  g.className = 'flower';
+  g.setAttribute('aria-label', tx('layout.dandelion'));
+  g.innerHTML = `<div class="row"><p class="tip">${h('home.touch')}</p><button type="button" class="x" aria-label="${h('photos.close')}">×</button></div>${draw(...seeds(dreams, href), true)}`;
+  document.body.append(g);
+  nameSeeds(g, $('.tip', g));
+  addEventListener('hashchange', close);
+  g.onclose = () => {
+    removeEventListener('hashchange', close);
+    g.remove();
+  };
+  g.onclick = e => {
+    if (e.target === g || (e.target as Element).closest('.x')) close();
+  };
+  g.showModal();
 }
 /** The welcome page's: the same flower, with nothing to open. */
 export const welcomeDandelion = (): string => draw(Array(15).fill(null), Array(4).fill(null));

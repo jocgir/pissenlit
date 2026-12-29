@@ -231,6 +231,10 @@ test('since when may be left unsaid: sorted last, and changed either way', async
   };
   assert.deepEqual((await list()).at(-1).since, { kind: 'unknown', at: null });
   assert.deepEqual(await since({ kind: 'year', at: '1950' }), ['Petite', 'Sans date', 'Cette année']);
+  // The month of an « about », kept, and sorted within its year.
+  assert.deepEqual(await since({ kind: 'about', at: '2025', month: 6 }), ['Petite', 'Sans date', 'Cette année']);
+  assert.deepEqual((await ok('PUT', '/dreams/' + id, { why: 'Ailleurs' }, LEA)).since, { kind: 'about', at: '2025', month: 6 });
+  await no(400, 'dream.badSince', 'PUT', '/dreams/' + id, { since: { kind: 'about', at: '2025', month: 13 } }, LEA);
   assert.deepEqual(await since({ kind: 'unknown' }), ['Petite', 'Cette année', 'Sans date']);
   // Another field changed alone leaves it as it is.
   assert.deepEqual((await ok('PUT', '/dreams/' + id, { why: 'Encore' }, LEA)).since, { kind: 'unknown', at: null });
@@ -639,4 +643,20 @@ test('unknown addresses and broken requests', async () => {
   const r = await fetch(BASE + '/api/dreams', { method: 'POST', headers: { cookie: `pl_session=${JULES}` }, body: '{' });
   assert.equal(r.status, 400);
   assert.equal((await api('GET', '/dreams/%/photos/x', null, JULES)).status, 404);
+});
+
+test('passkeys: the app’s router lets their routes through, signing in without a session and adding only with one', async () => {
+  // Passkeys work on localhost, not on an IP address.
+  const post = (path, body = {}) =>
+    fetch(BASE.replace('127.0.0.1', 'localhost') + '/api/' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const start = await post('auth/passkey-start');
+  assert.equal(start.status, 200);
+  const asked = await start.json();
+  assert.deepEqual([asked.rpId, asked.allowCredentials, asked.userVerification], ['localhost', [], 'required']);
+  assert.equal((await post('auth/passkey', { response: {} })).status, 400);
+  assert.equal((await post('account/passkeys/options')).status, 401);
 });

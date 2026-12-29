@@ -143,6 +143,37 @@ test('someone else is told only of a category that holds a dream they see', asyn
     );
 });
 
+test('someone else is given only the photos of the dreams they see', async () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const l = await list('jules'),
+    { link } = l.own,
+    mine = l.dreams.filter(d => !d.own.inbox);
+  for (const d of mine)
+    for (const kind of ['dream', 'dream', 'memory']) {
+      const r = await fetch(`${app.base}/api/dreams/${d.id}/photo/${kind}`, {
+        method: 'PUT',
+        headers: { 'content-type': 'image/png', cookie: 'pl_session=t-jules' },
+        body: PNG,
+      });
+      assert.equal(r.status, 200);
+    }
+  const ids = x => [...x.photos, ...x.memoryPhotos].map(p => p.id),
+    all = new Map((await list('jules')).dreams.map(d => [d.id, ids(d)])),
+    { id } = (await ok('fan', 'GET', '/shared'))[0];
+  for (const [who, path] of [
+    ['fan', '/shared/' + id],
+    [null, '/link/' + link],
+    ['jules', '/list/as/link'],
+    ['jules', '/list/as/m-fan'],
+  ]) {
+    const seen = await ok(who, 'GET', path),
+      text = JSON.stringify(seen),
+      shown = new Set(seen.dreams.map(d => d.id));
+    assert.ok(shown.size && shown.size < mine.length, path);
+    for (const [d, photos] of all) for (const p of photos) assert.equal(text.includes(p), shown.has(d), `${path}: ${p}`);
+  }
+});
+
 test('removing one moves its dreams first: those to sort and in the bin too', async () => {
   const secret = (await list('jules')).categories.find(c => c.name === 'Nom à taire'),
     at = `/categories/${secret.id}/remove`,

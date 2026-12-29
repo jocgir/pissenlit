@@ -262,6 +262,7 @@ test('everything a dream holds is kept, its photos told apart with their credit;
     all = {
       ...content('Traverser le lac', 'À la nage'),
       status: 'done',
+      since: { kind: 'about', at: '2019', month: 5 },
       url: 'https://exemple.test/lac',
       due: 'un été',
       doneOn: '2026-07-14',

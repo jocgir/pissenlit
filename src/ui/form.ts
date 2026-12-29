@@ -2,7 +2,21 @@
 // is saved or cancelled; saving a dream sends only what changed, so another device's changes are left alone. In the garden, or
 // about to go there, what is typed is kept in the open garden's memory only (garden/open.ts).
 import type { Dream, DreamInput } from '../../shared/api.ts';
-import { GARDEN_ID, LIMITS, placeIn, STATUSES, UNKNOWN, type Audience, type Since, type Status } from '../../shared/dream.ts';
+import {
+  aboutSince,
+  agoOf,
+  GARDEN_ID,
+  LIMITS,
+  placeIn,
+  readAgo,
+  readNumber,
+  STATUSES,
+  UNKNOWN,
+  type AgoUnit,
+  type Audience,
+  type Since,
+  type Status,
+} from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { bindNew, categoryOptions, NEW } from './category.ts';
@@ -12,7 +26,8 @@ import { askConflict } from './garden/conflict.ts';
 import { askDoor, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
 import { Changed, inGarden } from './garden/source.ts';
-import { h, tx } from './lang.ts';
+import { locale } from 'descaps-common/i18n';
+import { h, lang, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
@@ -25,9 +40,14 @@ const thisYear = (): number => new Date().getFullYear();
 const checked = (name: string): string => $<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? '';
 const on = (x: boolean): string => (x ? 'checked' : '');
 
+const UNITS: AgoUnit[] = ['years', 'months'];
 /** « Since when? »: not specified, a year, about so many years, childhood, or a day. */
 export function sinceFields(s: Since): string {
   const y = thisYear(),
+    // What « about » starts with, and comes back to as long as it is not changed: an older one keeps its year alone.
+    was = s.kind === 'about' ? s : aboutSince(120, today()),
+    { n, unit } = agoOf(was, today()),
+    ago = new Intl.NumberFormat(locale(lang()), { maximumFractionDigits: 2, useGrouping: false }).format(n),
     kinds = [
       ['unknown', 'form.unknown'],
       ['year', 'form.year'],
@@ -37,15 +57,21 @@ export function sinceFields(s: Since): string {
     ] as const;
   return `<fieldset class="plain"><legend>${h('form.since')}</legend><div class="row radios">${kinds.map(([k, t]) => `<label class="chk"><input type="radio" name="since" id="s-${k}" value="${k}" ${on(s.kind === k)}><span>${h(t)}</span></label>`).join('')}</div>
   <div data-since="year"><input type="number" id="sYear" aria-label="${h('form.year')}" inputmode="numeric" min="1900" max="${y}" value="${s.kind === 'year' ? s.at : y}"></div>
-  <div data-since="about" class="row"><input type="number" id="sAgo" aria-label="${h('form.yearsAgo')}" inputmode="numeric" min="1" max="120" value="${s.kind === 'about' ? Math.max(1, y - Number(s.at)) : 10}"><span id="sUnit"></span></div>
+  <div data-since="about" class="row" data-was="${esc(JSON.stringify(was))}"><input type="text" id="sAgo" aria-label="${h('form.howLong')}" inputmode="decimal" autocomplete="off" maxlength="6" value="${ago}" data-was="${ago}"><select id="sUnit" aria-label="${h('form.unit')}" data-was="${unit}">${UNITS.map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}></option>`).join('')}</select></div>
   <div data-since="day"><input type="date" id="sDay" aria-label="${h('form.date')}" min="1900-01-01" max="${today()}" value="${s.kind === 'day' ? s.at : today()}"></div>
   <p class="hint" id="sSay" aria-live="polite"></p></fieldset>`;
 }
+/** The months of « about », or null when what is typed makes no sense. */
+const typedAgo = (): number | null => readAgo(val('#sAgo'), val('#sUnit') as AgoUnit);
 export function sinceValue(): Since {
   const kind = checked('since') as Since['kind'];
   if (kind === 'unknown' || kind === 'childhood') return { kind, at: null };
   if (kind === 'day') return { kind, at: val('#sDay') || today() };
-  return { kind, at: String(kind === 'year' ? Number(val('#sYear')) || thisYear() : thisYear() - (Number(val('#sAgo')) || 1)) };
+  if (kind === 'year') return { kind, at: String(Number(val('#sYear')) || thisYear()) };
+  const same = ['#sAgo', '#sUnit'].every(q => val(q) === $(q).dataset.was),
+    months = typedAgo();
+  // Not a number: the form does not go (syncSince), and nothing is lost meanwhile.
+  return same || months === null ? JSON.parse($('[data-since=about]').dataset.was!) : aboutSince(months, today());
 }
 /** Shows the field of the kind chosen, and what the page will say. */
 export function syncSince(): void {
@@ -53,10 +79,13 @@ export function syncSince(): void {
   for (const e of $$('[data-since]')) {
     e.hidden = e.dataset.since !== kind;
     // A field out of sight must not stop the form.
-    for (const i of $$<HTMLInputElement>('input', e)) i.disabled = e.hidden;
+    for (const i of $$<HTMLInputElement>('input, select', e)) i.disabled = e.hidden;
   }
-  $('#sUnit').textContent = tx('form.years', { n: Number(val('#sAgo')) || 1 });
-  $('#sSay').textContent = sinceText(sinceValue());
+  const n = readNumber(val('#sAgo')) || 2,
+    bad = kind === 'about' && typedAgo() === null ? tx('form.badAgo') : '';
+  for (const o of $$<HTMLOptionElement>('#sUnit option')) o.textContent = tx(o.value === 'years' ? 'form.years' : 'form.months', { n });
+  $<HTMLInputElement>('#sAgo').setCustomValidity(bad);
+  $('#sSay').textContent = bad || sinceText(sinceValue());
 }
 
 const read = (): Draft =>

@@ -154,6 +154,7 @@ const onScreen = (l, isIntersecting) => watcher.f(l.map(target => ({ target, isI
 const shown = () => tiles.map(t => t.ph.children.at(-1)?.src ?? null);
 const changed = (a, b) => a.map((p, i) => (p === b[i] ? -1 : i)).filter(i => i >= 0);
 
+let spares = [];
 function start(...lists) {
   const first = firstPhotos(lists);
   tiles = first.map((src, i) => {
@@ -167,7 +168,7 @@ function start(...lists) {
       offsetHeight: 120,
     };
     if (src) ph.append(Object.assign(new Image(), { src }));
-    const t = { ph, querySelector: () => ph, offsetTop: Math.floor(i / columns) * 134 };
+    const t = { ph, querySelector: q => (q === '.ph img' ? ph.children[0] : ph), offsetTop: Math.floor(i / columns) * 134 };
     t.closest = () => t;
     return t;
   });
@@ -177,7 +178,7 @@ function start(...lists) {
     querySelectorAll: () => tiles,
     querySelector: () => (host.focused ? tiles[0] : null),
   });
-  rotateTiles(host, lists, first);
+  rotateTiles(host, lists, first, spares);
   // The browser says later which ones are on screen.
   watcher.f(watcher.tiles.map(target => ({ target, isIntersecting: true })));
 }
@@ -220,6 +221,7 @@ beforeEach(() => {
   stuck = new Set();
   turnsMade = [];
   columns = 3;
+  spares = [];
 });
 
 test('the first photos: none twice when it can be avoided', () => {
@@ -642,4 +644,71 @@ test('leaving while a photo loads gives it up', async () => {
   await flush();
   assert.equal(loading, 0);
   assert.equal(timers.size, 0);
+});
+
+test('the first photo does not load: the next one takes its place, then the drawing, whatever the motion', async () => {
+  for (const reduced of [false, true]) {
+    page.reduced = reduced;
+    spares = ['drawing', 'other'];
+    start(['a1', 'a2', 'a3'], ['b1']);
+    const [a, b] = tiles.map(t => t.ph.children[0]);
+    a.onerror();
+    b.onerror();
+    assert.deepEqual(shown(), ['a2', 'other']);
+    a.onerror();
+    assert.deepEqual(shown(), ['a3', 'other']);
+    a.onerror();
+    assert.deepEqual(shown(), ['drawing', 'other']);
+    a.onerror();
+    assert.deepEqual(shown(), ['drawing', 'other'], 'nothing after it');
+    await nothing('no photo left');
+    win.emit('hashchange');
+  }
+  page.reduced = false;
+  // One photo, and it fails: nothing turns, and the drawing is there.
+  spares = ['drawing'];
+  start(['a1']);
+  tiles[0].ph.children[0].onerror();
+  assert.deepEqual(shown(), ['drawing']);
+});
+
+test('a first photo that fails late does not undo the one that turned in its place', async () => {
+  spares = ['drawing'];
+  start(['a1', 'a2', 'a3']);
+  const img = tiles[0].ph.children[0];
+  await turns(1);
+  img.onerror();
+  await pass(DURATION);
+  assert.deepEqual(shown(), ['a2']);
+  await turns(4, (a, b) => assert.notDeepEqual(a, b));
+  assert.ok(!loads.includes('a1'), 'and is not asked for again');
+});
+
+test('offline, the drawing waits, and the photos come back', async () => {
+  spares = ['drawing'];
+  start(['a1', 'a2']);
+  pauses.offline[0]();
+  tiles[0].ph.children[0].onerror();
+  assert.deepEqual(shown(), ['drawing']);
+  pauses.offline[1]();
+  await turns(1);
+  assert.deepEqual(shown(), ['a1']);
+});
+
+test("a category goes round all its photos, those that a dream's card shows further down too", async () => {
+  spares = ['drawing', 'other'];
+  start(['a1', 'b1', 'a2'], ['c1', 'd1'], ['a1'], ['b1'], ['d1']);
+  const seen = [new Set(), new Set()];
+  await turns(30, (_, now) => {
+    seen.forEach((s, i) => {
+      s.add(now[i]);
+    });
+  });
+  assert.deepEqual(
+    seen.map(s => [...s].sort()),
+    [
+      ['a1', 'a2', 'b1'],
+      ['c1', 'd1'],
+    ],
+  );
 });
