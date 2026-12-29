@@ -2,12 +2,13 @@
 // page that shares the whole list (#share): the dreams still private, with whom, the secret link, « See as… », and the
 // dreams kept for certain people.
 import type { Dream, ListView, ShareGroup, ShareKind, ShareTarget } from '../../shared/api.ts';
-import { $, $$, app, busy, copy, esc, toast, val } from './dom.ts';
+import { $, $$, app, busy, copy, esc, toast } from './dom.ts';
 import { api } from './api.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { footer, top } from './layout.ts';
 import { cards, open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
+import { personMenu, wirePerson } from './person.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, href, load, MINE, shareGroups } from './store.ts';
 import { listNames, whoSees } from './words.ts';
@@ -111,13 +112,7 @@ export async function viewShare(): Promise<void> {
   }</section>
   ${
     groups.length || link
-      ? `<section class="card mt"><h2>${h('share.seeAs')}</h2><p class="soft">${h('share.seeAsHint')}</p><form class="add" id="seeAs"><select id="who" aria-label="${h('share.person')}">${link ? `<option value="link">${h('share.secret')}</option>` : ''}${groups
-          .filter(g => g.members.length)
-          .map(
-            g =>
-              `<optgroup label="${esc(g.name)}">${g.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</optgroup>`,
-          )
-          .join('')}</select><button class="btn">${h('share.see')}</button></form></section>`
+      ? `<section class="card mt"><h2>${h('share.seeAs')}</h2><p class="soft">${h('share.seeAsHint')}</p><form class="add who" id="seeAs">${personMenu('who', groups, link ? `<option value="link">${h('share.secret')}</option>` : '')}<button class="btn">${h('share.see')}</button></form></section>`
       : ''
   }</div></div>
   ${some.length ? `<h2 class="mt2">${h('share.exceptions')}</h2>${cards(some, MINE, d => whoSees(d, o.list))}` : ''}</main>${footer()}`;
@@ -156,9 +151,5 @@ export async function viewShare(): Promise<void> {
   if ($('#makeLink')) $('#makeLink').onclick = e => setLink(e.currentTarget as HTMLElement, true);
   if ($('#endLink')) $('#endLink').onclick = e => setLink(e.currentTarget as HTMLElement, false);
   if ($('#copyLink')) $('#copyLink').onclick = () => copy(address);
-  if ($('#seeAs'))
-    $<HTMLFormElement>('#seeAs').onsubmit = e => {
-      e.preventDefault();
-      if (val('#who')) go(href({ kind: 'as', id: val('#who') }).slice(1));
-    };
+  if ($('#seeAs')) wirePerson($<HTMLFormElement>('#seeAs'), id => go(href({ kind: 'as', id }).slice(1)));
 }
