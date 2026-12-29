@@ -585,6 +585,12 @@ test('erased for good and at once, but only as it was read', async () => {
   await new Promise(r => setTimeout(r, 5));
   await ok('PUT', `/dreams/${id}`, { why: 'Pour rire' }, JULES);
   await no(409, 'dream.changed', ...erase(id, asRead(second)));
+  // Whose photo it is, too.
+  const [photo] = (await (await putPhoto(`/dreams/${id}/photo/dream`, JULES)).json()).photos,
+    third = await read(id);
+  await new Promise(r => setTimeout(r, 5));
+  await ok('PUT', `/dreams/${id}/photos/${photo.id}`, { author: 'Ana' }, JULES);
+  await no(409, 'dream.changed', ...erase(id, asRead(third)));
   const last = await read(id);
   assert.deepEqual([last.why, last.own.notes.length], ['Pour rire', 2]);
   await ok(...erase(id, asRead(last)));

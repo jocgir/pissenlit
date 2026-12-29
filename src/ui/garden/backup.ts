@@ -56,6 +56,8 @@ export async function makeBackup(g: Garden): Promise<Blob> {
 export interface Backup {
   made: string;
   origin: string;
+  /** The garden's own name, if it had one. */
+  name?: string;
   entries: Entry[];
   /** What is damaged in the file: entries, or their index. */
   lost: number;
@@ -107,9 +109,10 @@ export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
     sealed = await Promise.all(head.entries.map(async e => ({ id: e.id, version: e.version, data: await read(place.get(e.id)!) }))),
     marks = new Map(await Promise.all(sealed.map(async e => [e.id, await mark(e.data)] as const)));
   let index: Index['live'],
+    name: string | undefined,
     noIndex = 0;
   try {
-    index = (await unsealJson<Index>(key, ['index', head.id, head.gen, head.rev], unb64(head.index))).live;
+    ({ live: index, name } = await unsealJson<Index>(key, ['index', head.id, head.gen, head.rev], unb64(head.index)));
   } catch {
     // Without it, what opens still comes back.
     index = Object.fromEntries(sealed.map(e => [e.id, [e.version, marks.get(e.id)!]]));
@@ -119,6 +122,7 @@ export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
   return {
     made: head.made,
     origin: head.id,
+    name,
     entries,
     lost: lost.length + noIndex,
     mark: id => marks.get(id) ?? '',
@@ -170,5 +174,6 @@ export async function restoreBackup(
     }
     progress(i + 1, b.entries.length);
   }
+  if (b.name && !g.name) await g.rename(b.name);
   return { added, kept, damaged };
 }

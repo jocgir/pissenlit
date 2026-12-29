@@ -13,7 +13,7 @@ import { drawDevices } from './device.ts';
 import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
 import { askCode, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode, wireNewPass } from './door.ts';
 import { DELAYS, delay, hiddenFor, setDelay } from './lock.ts';
-import { attempt, setGuest } from './open.ts';
+import { attempt, mine, setGuest } from './open.ts';
 import { seen, wire } from './wire.ts';
 
 const button = (f: string): HTMLButtonElement => $<HTMLButtonElement>(`#${f} .btn`);
@@ -96,6 +96,8 @@ export function drawManage(g: Garden, who: string): void {
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
         const r = await restoreBackup(g, b, say);
+        // Closed meanwhile: what came back is there, and nothing is said of it.
+        if (mine() !== g) return;
         refresh();
         toast(
           tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : ''),

@@ -1,6 +1,6 @@
 // The open garden as a source of dreams: the lists' pages, a dream's page and the form show and change its entries as they do
 // any dream (store.ts sends here what is the garden's). Nothing here is sent in clear, but what leaves the garden on purpose.
-import type { Deleted, Dream, DreamInput, EraseInput, ListView } from '../../../shared/api.ts';
+import type { Deleted, Dream, DreamInput, EraseInput, ListView, Step } from '../../../shared/api.ts';
 import { GARDEN_ID, LIMITS, sinceRank, type PhotoKind } from '../../../shared/dream.ts';
 import { clip, safeUrl } from '../../../shared/text.ts';
 import { api, upload } from '../api.ts';
@@ -180,17 +180,21 @@ async function change(g: Garden, id: string, make: (e: Entry) => Next): Promise<
 }
 const edit = (id: string, make: (e: Entry) => Next): Promise<Dream> => doing(async g => toDream(await change(g, id, make)));
 
-/** The last one that could not be made: tried again as it was, it is there once. */
+/**
+ * The last one that could not be made, or not be seen made, the garden closing meanwhile: tried again as it was, it is there
+ * once. `key` tells what it was, without a word of it: it outlives the open garden.
+ */
 let trying: { key: string; id: string; created: string } | null = null;
+const salt = newId();
 export const create = (b: DreamInput): Promise<Dream> =>
   doing(async g => {
-    const key = J([g.id, b]);
+    const key = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(J([salt, g.id, b])))));
     if (trying?.key !== key) trying = { key, id: newId(), created: new Date().toISOString() };
     const { id, created } = trying;
     await g.save(id, 0, patched(clean({ created }), b), []);
-    trying = null;
     const e = g.entries.get(id);
-    if (!e) throw new Unopened();
+    if (!e || mine() !== g) throw new Unopened();
+    trying = null;
     return toDream(e);
   });
 /** `base`: the dream as it was read here. Without it, the fields changed are written over whatever they say now. */
@@ -199,6 +203,8 @@ export const update = (id: string, b: DreamInput, base?: Dream): Promise<Dream> 
     if (base && clash(toDream(e), b, base)) throw new Changed(toDream(e));
     return { what: patched(e.content, b), shots: shotsOf(e.content) };
   });
+export const changeSteps = (id: string, make: (steps: Step[]) => Step[]): Promise<Dream> =>
+  edit(id, ({ content: c }) => ({ what: patched(c, { steps: make(c.steps) }), shots: shotsOf(c) }));
 export function addNote(id: string, text: string): Promise<Dream> {
   const note = { id: newId(), text: clip(text, LIMITS.note)!, created: new Date().toISOString() };
   return edit(id, ({ content: c }) => {
@@ -242,11 +248,14 @@ export function sortPhotos(id: string, order: string[]): Promise<Dream> {
 export const remove = (id: string): Promise<void> => doing(g => g.remove(id, g.entries.get(id)?.version ?? 0));
 export const restore = (id: string): Promise<void> => doing(g => g.restore(id));
 /** What could not be saved over another device's change, beside it. Gives the new dream, and how many photos are gone. */
-export const saveCopy = (base: Dream, b: DreamInput): Promise<{ dream: Dream; missing: number }> =>
+/** `at`: its id, the same when it is tried again. */
+export const saveCopy = (base: Dream, b: DreamInput, at: string): Promise<{ dream: Dream; missing: number }> =>
   doing(async g => {
-    const { what, shots } = fromDream(base),
-      { id, missing } = await g.saveCopy(patched(what, b), shots),
-      e = g.entries.get(id);
+    const { what, shots } = fromDream(base);
+    // Tried before without an answer: it may be there.
+    await g.load();
+    const missing = g.entries.has(at) ? 0 : (await g.saveCopy(patched(what, b), shots, at)).missing,
+      e = g.entries.get(at);
     if (!e) throw new Unopened();
     return { dream: toDream(e), missing };
   });
@@ -279,7 +288,8 @@ async function erase(d: Dream): Promise<boolean> {
   try {
     await api('POST', at(d.id) + '/erase', b);
   } catch (e) {
-    if ((e as { code?: string }).code === 'dream.changed') return false;
+    // Changed since, or erased by another tab.
+    if ((e as { code?: string }).code === 'dream.changed') return !(await inClear()).some(x => x.id === d.id);
     // No answer, or erased already: is it there?
     if ((await inClear()).some(x => x.id === d.id)) throw e;
   }
@@ -296,8 +306,17 @@ export const moveIn = (id: string, b: DreamInput): Promise<Dream> =>
     for (let i = 1; ; i++) {
       const d = (await inClear()).find(x => x.id === id);
       if (!d) throw new Error(tx('dream.gone'));
-      const from = fromDream(d),
-        what: Content = { ...patched(from.what, b), moved: id },
+      const from = fromDream(d);
+      // Nothing of it may be cut short by what the garden makes sure of.
+      const cut = (a: { source: string | null }, c?: Credit): boolean => a.source !== (c?.source ?? null);
+      if (
+        from.what.url !== d.url ||
+        [...d.photos, ...d.memoryPhotos].some((p, n) =>
+          cut(p, clean({ photos: ['x'], credits: from.shots[n].credit ? { x: from.shots[n].credit! } : {} }).credits.x),
+        )
+      )
+        throw new Error(tx('garden.badUrl'));
+      const what: Content = { ...patched(from.what, b), moved: id },
         urls = new Map([...d.photos, ...d.memoryPhotos].map(p => [p.id, p.url])),
         shots: Shot[] = [];
       for (const s of from.shots) {
@@ -337,6 +356,7 @@ export const moveIn = (id: string, b: DreamInput): Promise<Dream> =>
         dropDraft(id);
         // This browser kept its photos: asked for again, they are no longer there.
         for (const url of urls.values()) void fetch(url, { credentials: 'same-origin', cache: 'reload' }).catch(() => {});
+        if (mine() !== g) throw new Unopened();
         for (const [n, s] of shots.entries()) keepPicture(made.content.photos[n], new Blob([s.is as Uint8Array<ArrayBuffer>]));
         return toDream(made);
       }
@@ -363,6 +383,9 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
     // All of them open, or nothing is made.
     for (const shot of shotsOf(e.content))
       photos.push({ shot, blob: new Blob([await g.photo(shot.is as string)], { type: 'image/jpeg' }) });
+    // An address longer than the server keeps: it stays whole, in the garden.
+    if ((b.url === undefined && c.url !== e.content.url) || photos.some(p => (p.shot.credit?.source?.length ?? 0) > LIMITS.url))
+      throw new Error(tx('garden.outFailed'));
     const body: DreamInput = {
       title: c.title,
       category: b.category,
@@ -405,6 +428,11 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       d = is!;
       await g.remove(id, e.version);
     } catch (x) {
+      // Without an answer, the entry may be in the bin already. As long as it is not known, nothing is erased.
+      if (unsure(x))
+        await g.load().catch(() => {
+          throw new Error(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
+        });
       // Not left in clear, unless the entry did go.
       if (g.bin.has(id)) return d;
       const is = await inClear()

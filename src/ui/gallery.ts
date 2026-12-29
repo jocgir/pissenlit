@@ -3,6 +3,8 @@
 import type { Dream, Photo } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { $, $$, busy, esc, val } from './dom.ts';
+import { keepTyped, typedOn } from './garden/extras.ts';
+import { inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { reducedMotion } from './rotate.ts';
 import { creditPhoto, dropPhoto, sortPhotos } from './store.ts';
@@ -145,11 +147,18 @@ function askCredit(d: Dream, p: Photo, n: number, changed: (d: Dream) => void): 
   const g = document.createElement('dialog');
   const field = (id: string, label: string, v: string | null, max: number, more = ''): string =>
     `<label class="f" for="${id}">${label}</label><input type="text" id="${id}" maxlength="${max}" value="${esc(v)}" ${more}>`;
-  g.innerHTML = `<form><h2>${h('photos.creditOf', { n })}</h2><p class="hint">${h('photos.creditHint')}</p>
+  const typed = typedOn(d),
+    kept = typed.cPhoto === p.id;
+  if (kept) p = { ...p, author: String(typed.cAuthor), license: String(typed.cLicense), source: String(typed.cSource) };
+  g.innerHTML = `<form ${inGarden(d) ? 'autocomplete="off" spellcheck="false"' : ''}><h2>${h('photos.creditOf', { n })}</h2><p class="hint">${h('photos.creditHint')}</p>
   ${field('cAuthor', h('photos.author'), p.author, LIMITS.credit)}${field('cLicense', h('photos.license'), p.license, LIMITS.credit, 'placeholder="CC BY 4.0"')}${field('cSource', h('photos.source'), p.source, LIMITS.url, 'inputmode="url" placeholder="https://"')}
   <div class="row mt"><button class="btn">${h('common.save')}</button><button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div></form>`;
   document.body.append(g);
-  g.onclose = () => g.remove();
+  g.oninput = () => keepTyped(d, { cPhoto: p.id, cAuthor: val('#cAuthor'), cLicense: val('#cLicense'), cSource: val('#cSource') });
+  g.onclose = () => {
+    keepTyped(d, { cPhoto: '', cAuthor: '', cLicense: '', cSource: '' });
+    g.remove();
+  };
   $('[data-no]', g).onclick = () => g.close();
   addEventListener('hashchange', () => g.close(), { once: true });
   $<HTMLFormElement>('form', g).onsubmit = e => {

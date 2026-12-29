@@ -2,7 +2,7 @@
 // held all of this is read as it is, with nothing in what it lacks. Any new field: raise GARDEN.format, so that a page left
 // open since before does not save an entry without it.
 import type { Note, Step } from '../../../shared/api.ts';
-import { isDay, readSince, STATUSES, UNKNOWN, type Since, type Status } from '../../../shared/dream.ts';
+import { isDay, LIMITS, readSince, STATUSES, UNKNOWN, type Since, type Status } from '../../../shared/dream.ts';
 import { safeUrl } from '../../../shared/text.ts';
 import type { Bytes } from './crypto.ts';
 
@@ -53,6 +53,8 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const orNull = (v: unknown): string | null => text(v) || null;
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const strings = (v: unknown): string[] => list(v).filter(p => typeof p === 'string');
+/** One made sure of before is longer than what was typed, once its accents are encoded: it is not cut again. */
+const address = (v: unknown): string | null => safeUrl(v, 10 * LIMITS.url);
 /** An entry as it was decrypted, made sure of: a backup may come from someone else. */
 export function clean(x: Partial<Content>): Content {
   const photos = strings(x.photos),
@@ -60,7 +62,7 @@ export function clean(x: Partial<Content>): Content {
     credits: Content['credits'] = {};
   for (const id of photos) {
     const c = Object.hasOwn(x.credits ?? {}, id) ? x.credits![id] : null,
-      credit = { author: orNull(c?.author), license: orNull(c?.license), source: safeUrl(c?.source) };
+      credit = { author: orNull(c?.author), license: orNull(c?.license), source: address(c?.source) };
     if (credit.author || credit.license || credit.source) credits[id] = credit;
   }
   return {
@@ -68,7 +70,7 @@ export function clean(x: Partial<Content>): Content {
     text: text(x.text),
     since: readSince(x.since) ?? UNKNOWN,
     status: STATUSES.includes(x.status as Status) ? (x.status as Status) : 'someday',
-    url: safeUrl(x.url),
+    url: address(x.url),
     due: orNull(x.due),
     doneOn: isDay(x.doneOn) ? x.doneOn : null,
     thanks: orNull(x.thanks),

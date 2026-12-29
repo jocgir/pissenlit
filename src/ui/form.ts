@@ -5,11 +5,11 @@ import type { Dream, DreamInput } from '../../shared/api.ts';
 import { GARDEN_ID, LIMITS, placeIn, STATUSES, UNKNOWN, type Audience, type Since, type Status } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
-import { bindNew, categoryOptions } from './category.ts';
+import { bindNew, categoryOptions, NEW } from './category.ts';
 import { discard } from './inbox.ts';
 import { dropHint, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
-import { askDoor, mayMove } from './garden/door.ts';
+import { askDoor, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
 import { Changed, inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
@@ -94,8 +94,12 @@ export async function viewForm(id: string | null, category: string | null): Prom
   const o = await open(MINE);
   if (!o) return;
   const here = location.hash,
-    d = id ? o.list.dreams.find(x => x.id === id) : undefined;
+    // Begun in the garden, and gone from it on another device since: what was typed is still there to keep.
+    d = id ? (o.list.dreams.find(x => x.id === id) ?? draftOf(id)?.base) : undefined,
+    opened = mine();
   if (id && !d) {
+    // The form of a dream of the garden, loaded again: it cannot tell (dream.ts).
+    if (o.list.categories.some(c => c.locked)) return viewDoor('');
     fatal(tx('dream.gone'), o.nav);
     return;
   }
@@ -106,11 +110,12 @@ export async function viewForm(id: string | null, category: string | null): Prom
     return;
   }
   const secret = !!d && inGarden(d);
-  // Closed while the form was being prepared.
-  if (secret && !mine()) return void redraw();
+  // Closed while the form was being prepared: the list still names it.
+  if (mine() !== opened) return void redraw();
   const draftKey = id ?? 'new';
   // Another new dream than the one begun in the garden, which waits there.
-  if (!d && category && category !== GARDEN_ID && draftOf(draftKey) && draftOf(draftKey)!.at !== here) setAside(draftKey);
+  if (!d && category !== GARDEN_ID && (category || readDraft(draftKey)) && draftOf(draftKey) && draftOf(draftKey)!.at !== here)
+    setAside(draftKey);
   const kept = draftOf(draftKey),
     // As it was when it was begun: only what is changed here is sent.
     e: Partial<Dream> = (secret && kept?.base) || d || {},
@@ -172,21 +177,31 @@ export async function viewForm(id: string | null, category: string | null): Prom
     if (files && kept) put(files, kept.files as File[]);
     if (JSON.stringify(input(done)) !== JSON.stringify(before)) toast(tx('form.restored'));
   }
+  // Whether the draft this browser keeps is of this form: one begun in the garden leaves alone another that waits there.
+  let own = !kept;
+  const dropOwn = (): void => {
+    if (own) dropDraft(draftKey);
+  };
   const forget = (): void => {
-    dropDraft(draftKey);
+    dropOwn();
     dropSecret(draftKey);
   };
   const keep = (): void => {
+    // « New category… » only asks for one: the menu goes back at once (category.ts).
+    if (menu.value === NEW) return;
     sync();
     const fields = { ...read(), v: '2' };
-    if (!secret && menu.value !== GARDEN_ID) {
+    if (!secret && menu.value !== GARDEN_ID && (own || !readDraft(draftKey))) {
+      own = true;
       dropSecret(draftKey);
       keepDraft(draftKey, fields);
       return;
     }
+    // Chosen, and its door still closed: what was kept stays until it opens.
+    if (!mine()) return;
     // Not even what was typed before the garden was chosen.
-    dropDraft(draftKey);
-    if (mine()) keepSecret(draftKey, { fields, files: filesOf(files), at: here, ...(secret ? { base: e as Dream } : {}) });
+    dropOwn();
+    keepSecret(draftKey, { fields, files: filesOf(files), at: here, ...(secret ? { base: e as Dream } : {}) });
   };
   /** The garden, chosen while it is closed, opens first; else the menu goes back to what it said. */
   let was = menu.value;
@@ -227,7 +242,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
       // What is typed once it is on its way would go with the form; what is begun again elsewhere stays.
       const sent = draftOf(draftKey);
       const saved = (x: Dream, said = ''): void => {
-        dropDraft(draftKey);
+        dropOwn();
         if (draftOf(draftKey) === sent) dropSecret(draftKey);
         if (location.hash === here) go(href(MINE, 'd', x.id).slice(1));
         if (said) toast(said, 6000);
@@ -254,7 +269,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
       f.inert = true;
       try {
         await plant(now, filesOf(files), () => {
-          dropDraft(draftKey);
+          dropOwn();
           if (draftOf(draftKey) === sent) dropSecret(draftKey);
         });
       } finally {

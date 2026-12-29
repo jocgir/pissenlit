@@ -5,12 +5,14 @@ import { $, busy, esc, toast, warn } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { update } from '../store.ts';
 import { sinceOf } from '../words.ts';
+import { newId } from './crypto.ts';
 import { saveCopy } from './source.ts';
 
 /** `base`: the dream as it was when the form was begun; `b`: what the form changes; `theirs`: as it is now, null once deleted. */
 export function askConflict(base: Dream, b: DreamInput, theirs: Dream | null, saved: (d: Dream, said?: string) => void): void {
   const d = document.createElement('dialog'),
     { category, ...fields } = b,
+    copy = newId(),
     leaves = !!category && category !== GARDEN_ID,
     small = theirs ? [tx(`status.${theirs.status}`), theirs.due, sinceOf(theirs)].filter(Boolean).join(' · ') : '',
     text = theirs ? [theirs.why, theirs.url, theirs.memory].filter(Boolean).join('\n\n') : '';
@@ -47,7 +49,7 @@ export function askConflict(base: Dream, b: DreamInput, theirs: Dream | null, sa
   };
   $('[data-no]', d).onclick = leave;
   send('[data-both]', async () => {
-    const { dream, missing } = await saveCopy(base, fields);
+    const { dream, missing } = await saveCopy(base, fields, copy);
     saved(dream);
     toast(missing ? tx('garden.photosGone', { n: missing }) : tx('garden.saved'), missing ? 6000 : 2600);
   });

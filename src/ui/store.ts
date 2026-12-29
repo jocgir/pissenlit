@@ -1,7 +1,7 @@
 // The lists: mine, mine as someone sees it, one shared with me, one behind a secret link, a garden opened to me. All are
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
-import type { Dream, DreamInput, ListView, ShareGroup } from '../../shared/api.ts';
+import type { Dream, DreamInput, ListView, ShareGroup, Step } from '../../shared/api.ts';
 import { GARDEN_ID, isCategory, sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
 import { closedError, fresh, theirs } from './garden/open.ts';
@@ -101,6 +101,9 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
   // One of the app's is a choice here, even the one that a category of my own goes by.
   return put(await api<Dream>('PUT', at(id), isCategory(b.category) ? { ...b, custom: null } : b));
 };
+/** Changes the steps of a dream; in the garden, those it has now, whatever another device did to them since. */
+export const changeSteps = async (d: Dream, make: (steps: Step[]) => Step[]): Promise<Dream> =>
+  garden.isEntry(d.id) ? garden.changeSteps(d.id, make) : update(d.id, { steps: make(d.steps) });
 export const addNote = async (id: string, text: string): Promise<Dream> =>
   garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text }));
 export const removeNote = async (id: string, note: string): Promise<Dream> =>

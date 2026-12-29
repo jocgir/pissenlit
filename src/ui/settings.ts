@@ -28,6 +28,9 @@ export async function viewSettings(): Promise<void> {
     return;
   }
   if (location.hash !== '#settings') return;
+  // Its categories as they are now: the garden may have closed meanwhile.
+  const list = withGarden(await load(MINE), true);
+  if (location.hash !== '#settings') return;
   bin = [...bin, ...binned()].sort((a, b) => b.deleted.localeCompare(a.deleted));
   pageTitle(tx('settings.title'));
   app.innerHTML = `${top(navLinks(known()))}<main class="wrap" ${mine() ? 'data-garden' : ''}><h1>${h('settings.title')}</h1><div class="two">
@@ -44,7 +47,7 @@ export async function viewSettings(): Promise<void> {
       : `<p>${h('settings.binEmpty')}</p>`
   }</section><section class="card mt" id="gardenCard" hidden></section></div></div></main>${footer()}`;
   void gardenCard($('#gardenCard'));
-  manageCategories($('#cats'), o.list);
+  manageCategories($('#cats'), list);
   for (const b of $$<HTMLButtonElement>('[data-restore]'))
     b.onclick = () =>
       busy(b, async () => {

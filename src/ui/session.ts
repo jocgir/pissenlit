@@ -62,14 +62,20 @@ export const forget = (): void => {
   forgetList();
 };
 
-/** Signs out of every app of descaps.ca (the server removes the cookie for the whole domain and this host), then home. */
-export async function signOutNow(): Promise<void> {
-  await signOut('/api/auth');
-  forget();
+/** Signed out, by any way: nothing of the account stays on this page nor in this browser. */
+export function signedOut(): void {
   closeGarden();
+  forget();
   forgetDrafts();
   dropDrafts();
   go('');
+}
+/** Signs out of every app of descaps.ca (the server removes the cookie for the whole domain and this host), then home. */
+export async function signOutNow(): Promise<void> {
+  // Before the server answers: nothing of it waits on screen.
+  closeGarden();
+  await signOut('/api/auth');
+  signedOut();
 }
 // Every « Sign out » (the account menu's, the account page's): one handler.
 app.addEventListener('click', e => {

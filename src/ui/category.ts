@@ -12,7 +12,7 @@ import { drawing } from './scenes.ts';
 import { forgetList, load, MINE } from './store.ts';
 import { appName, nameIn } from './words.ts';
 
-const NEW = '+';
+export const NEW = '+';
 const option = (id: string, name: string, on = false): string =>
   `<option value="${esc(id)}" ${on ? 'selected' : ''} ${id === GARDEN_ID ? 'data-garden-name' : ''}>${esc(name)}</option>`;
 const options = (list: ListView, chosen: string): string =>
@@ -94,7 +94,7 @@ function ask(c: CategoryView | null, list: ListView, done: (c: CategoryView) => 
   };
   const g = dialog(
     `<h2>${title}</h2>${app ? `<p class="hint">${h('cat.original', { name: app })}</p>` : ''}${garden ? `<p class="hint">${h('cat.gardenName')}</p>` : ''}
-  <label class="f" for="catName">${h('cat.name')}</label><input type="text" id="catName" required maxlength="${LIMITS.category}" value="${esc(c ? nameIn(list, c.id) : '')}">
+  <label class="f" for="catName">${h('cat.name')}</label><input type="text" id="catName" ${garden ? 'autocomplete="off"' : ''} required maxlength="${LIMITS.category}" value="${esc(c ? nameIn(list, c.id) : '')}">
   ${
     app
       ? ''
@@ -169,6 +169,8 @@ export function manageCategories(host: HTMLElement, first: ListView): void {
   const button = (what: string, c: CategoryView, label: string, says: string, off = false): string =>
     `<button type="button" class="${label.length > 1 ? 'chip' : 'x'}" data-do="${what}" data-id="${esc(c.id)}" aria-label="${esc(says)}" ${off ? 'disabled' : ''}>${esc(label)}</button>`;
   function draw(focus = ''): void {
+    // Its own name is on the page, and goes when it closes.
+    if (list.categories.some(c => c.id === GARDEN_ID && !c.locked)) host.closest('main')?.setAttribute('data-garden', '');
     const { hidden, garden } = list.own!,
       last = list.categories.length - 1,
       full = mine().length >= LIMITS.categories;

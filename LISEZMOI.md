@@ -26,8 +26,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
   descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
   privés, et rend visibles ceux qu'on choisit. « Voir comme… » montre ce qu'une personne voit vraiment.
-- **Un jardin** (facultatif, dans les réglages) : une page à part dont les entrées sont chiffrées sur l'appareil; voir plus
-  bas.
+- **Un jardin** (facultatif, créé dans les réglages) : une catégorie dont les rêves sont chiffrés sur l'appareil, derrière
+  une porte; une fois ouverte, c'est une catégorie comme les autres. Voir plus bas.
 - Un rêve supprimé peut être repris pendant 30 jours; tout ce qui est écrit se télécharge en texte.
 - Douze langues, clair et sombre, installable.
 
@@ -47,9 +47,22 @@ Les textes ne sont pas chiffrés dans la base de données : la personne qui l'ad
 
 ## Le jardin
 
-Absent tant qu'on ne l'a pas créé dans les réglages. Il n'apparaît jamais dans la liste, les nombres, le partage, « Voir
-comme… », le lien secret, les rêves supprimés ni la copie en texte. Tout ce que contient une entrée (titre, texte, depuis
-quand, état, photos) est chiffré par le navigateur, avec WebCrypto, avant d'être envoyé.
+Absent tant qu'on ne l'a pas créé dans les réglages. Ensuite, c'est une porte, pas une app à part :
+
+- **Fermé**, c'est une tuile parmi les catégories de son propriétaire : un cadenas et un dessin, sans son nom, ni photo, ni
+  nombre. La toucher demande Face ID, sinon la phrase secrète, puis mène à la catégorie. Un réglage cache la tuile; le
+  jardin s'ouvre alors par les réglages.
+- **Ouvert**, il a les mêmes pages, le même formulaire et les mêmes gestes que toute catégorie; seul change l'endroit où ses
+  rêves sont lus et écrits ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Sa place parmi les catégories est gardée en
+  clair, son nom est chiffré. Un cadenas ouvert, en haut de chaque page, le referme : ses titres et ses photos quittent
+  aussitôt toutes les pages, et un formulaire en cours attend, chiffré, dans la mémoire de la page.
+- **Un rêve qu'on y déplace** est chiffré, enregistré, relu et comparé; alors seulement, la version lisible est effacée pour
+  de bon. Une sauvegarde de la base faite avant peut encore la contenir. Un rêve qui en sort redevient lisible, et privé,
+  après une question claire.
+
+Il n'apparaît jamais dans le partage, « Voir comme… », le lien secret ni la copie en texte. Tout ce que contient un de ses
+rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos) est chiffré par le navigateur, avec
+WebCrypto, avant d'être envoyé.
 
 - **Les clés.** Une clé de données au hasard chiffre les entrées, les photos et leur index (AES-256-GCM). Une clé maîtresse
   au hasard chiffre la clé de données; la phrase secrète (PBKDF2-SHA-256, un million d'itérations) et le code de
@@ -74,14 +87,17 @@ quand, état, photos) est chiffré par le navigateur, avec WebCrypto, avant d'ê
   remarque; un jardin entier ramené en arrière aussi, sur un appareil qui en a vu une version plus récente :
   rien n'est écrit par-dessus avant que son propriétaire l'accepte.
 - **Une autre personne** des groupes du propriétaire peut le lire, avec sa propre phrase secrète. Le propriétaire lui donne
-  un code autrement que par Pissenlit : il ouvre la clé de données une fois, et le serveur ne le voit jamais. Terminer
+  un code autrement que par Pissenlit : il ouvre la clé de données une fois, et le serveur ne le voit jamais. Elle le
+  trouve à côté des listes partagées avec elle. Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer
   l'accès le coupe tout de suite, puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a
   été lu ou copié.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce
   qui manque.
-- **Il se ferme** après cinq minutes sans un geste, une minute hors de vue, ou quand on quitte la page. Les clés et les
-  textes ne sont que dans la mémoire de la page.
+- **Il se ferme** après dix minutes sans un geste (5, 30 ou 60 au choix, sur chaque appareil), un cinquième de ce temps hors
+  de vue, ou quand on quitte la page. Les clés et les textes ne sont que dans la mémoire de la page.
+- **Une page d'une ancienne version** restée ouverte peut le lire, mais n'y change rien : elle perdrait ce qu'elle ne
+  connaît pas.
 
 Ce dont il ne protège pas : perdre à la fois la phrase secrète et le code de récupération; un appareil espionné, ou laissé
 avec le jardin ouvert; et la personne qui publie le code de Pissenlit, puisque la page qui chiffre vient du serveur : une

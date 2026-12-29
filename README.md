@@ -24,7 +24,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
   secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
   « See as… » shows what someone really sees.
-- **A garden** (optional, in the settings): a page apart whose entries are encrypted on the device; see below.
+- **A garden** (optional, made in the settings): a category whose dreams are encrypted on the device, behind a door; once
+  open, it is a category like the others. See below.
 - A deleted dream can be brought back for 30 days; everything written can be downloaded as text.
 - Twelve languages, light and dark, installable.
 
@@ -44,9 +45,21 @@ The texts are not encrypted in the database: whoever administers it can read the
 
 ## The garden
 
-Off until someone turns it on in the settings. It never appears in the list, the counts, the sharing, « See as… », the
-secret link, the bin or the text copy. Everything in an entry (title, text, since when, status, photos) is encrypted by the
-browser, with WebCrypto, before it is sent.
+Off until someone turns it on in the settings. Then it is a door, not an app apart:
+
+- **Closed**, it is a tile among its owner's categories: a padlock and a drawing, without its name, a photo or a count. A
+  touch asks for Face ID, or for the passphrase, and leads to the category. A setting hides the tile; the garden then opens
+  from the settings.
+- **Open**, it uses the same pages, the same form and the same gestures as any category; only where its dreams are read and
+  written differs ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Its place among the categories is kept in clear, its
+  name is encrypted. An open padlock at the top of every page closes it, and closing takes its titles and photos off every
+  page at once; a form being written waits, encrypted, in the page's memory.
+- **A dream moved into it** is encrypted, saved, read again and compared; only then is the readable one erased, for good. A
+  backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
+
+It never appears in the sharing, « See as… », the secret link or the text copy. Everything in one of its dreams (title,
+text, since when, status, steps, journal, memory, credits, photos) is encrypted by the browser, with WebCrypto, before it
+is sent.
 
 - **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key
   encrypts the data key; the passphrase (PBKDF2-SHA-256, a million iterations) and the recovery code (140 random bits) each
@@ -65,12 +78,14 @@ browser, with WebCrypto, before it is sent.
   changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
   a later one: nothing is written over it until its owner accepts it.
 - **One other person** of the owner's groups may read it, with a passphrase of their own. The owner gives them a code by
-  another way than Pissenlit: it opens the data key once, and the server never sees it. Ending the access cuts them off at
+  another way than Pissenlit: it opens the data key once, and the server never sees it. They find it beside the lists shared
+  with them. The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at
   once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.
-- **It closes** after five minutes without a gesture, one minute out of sight, or when the page is left. Keys and texts are
-  only ever in the page's memory.
+- **It closes** after ten minutes without a gesture (5, 30 or 60 by choice, on each device), a fifth of that out of sight, or
+  when the page is left. Keys and texts are only ever in the page's memory.
+- **A page of an older version** left open can read it and change nothing: it would drop what it does not know.
 
 What it does not protect against: losing both the passphrase and the recovery code; a device with a spy on it, or left with
 the garden open; and whoever publishes Pissenlit's code, since the page that encrypts comes from the server: a changed page

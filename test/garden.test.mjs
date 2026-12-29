@@ -647,7 +647,10 @@ test('a garden goes to someone else through a backup, and nothing follows a list
     M = wire('max'),
     THEIRS = 'un sentier dans la brume';
   // The list and its dreams change owner: the garden stays with Jules, and Max sees nothing of it.
-  app.sql('DB', "UPDATE dreams SET owner='acc-max'; UPDATE dream_lists SET owner='acc-max'; UPDATE dream_shares SET owner='acc-max'");
+  app.sql(
+    'DB',
+    "UPDATE dreams SET owner='acc-max'; UPDATE dream_lists SET owner='acc-max' WHERE owner='acc-jules'; UPDATE dream_shares SET owner='acc-max'",
+  );
   assert.deepEqual((await readGardens(M)).mine, null);
   assert.ok(!JSON.stringify(await M.call('GET', '/list')).includes(id));
   assert.deepEqual(titles(await open()), titles(g));

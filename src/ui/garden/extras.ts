@@ -1,13 +1,29 @@
 // What the garden's category has that the others do not: the way to manage it, what is wrong with it, and the forms that were
 // not saved. And the gardens opened to me, among the lists shared with me.
+import type { Dream } from '../../../shared/api.ts';
 import { GARDEN_ID } from '../../../shared/dream.ts';
 import { $, $$, esc } from '../dom.ts';
+import type { Draft } from '../drafts.ts';
 import { h, tx } from '../lang.ts';
 import { redraw } from '../nav.ts';
 import { href } from '../store.ts';
-import { attempt, draftOf, dropSecret, garden, mine, pending, resume } from './open.ts';
+import { attempt, draftOf, dropSecret, garden, keepSecret, mine, pending, resume } from './open.ts';
+import { inGarden } from './source.ts';
 import { readGardens } from './vault.ts';
 import { wire } from './wire.ts';
+
+/** What is being typed on the page of a dream of the garden: the garden may close by itself, and gives it back (open.ts). */
+export function keepTyped(d: Dream, fields: Draft, files?: Blob[]): void {
+  if (!inGarden(d) || !mine()) return;
+  const key = 'page:' + d.id,
+    was = draftOf(key),
+    all = { ...was?.fields, ...fields },
+    kept = files ?? was?.files ?? [];
+  if (kept.length || Object.values(all).some(Boolean)) keepSecret(key, { fields: all, files: kept });
+  else dropSecret(key);
+}
+export const typedOn = (d: Dream): Draft => (inGarden(d) && draftOf('page:' + d.id)?.fields) || {};
+export const typedFiles = (d: Dream): Blob[] => (inGarden(d) && draftOf('page:' + d.id)?.files) || [];
 
 export const gardenLinks = (): string => {
   const g = garden()!.g;

@@ -178,6 +178,77 @@ test('a slow save, its page left: what is typed elsewhere stays there', { skip }
   assert.equal((await byTitle('Lente'))[0].content.text, 'un');
 });
 
+test('closed while a photo is sent: the dream does not come back on screen', { skip }, async () => {
+  const r = await page(`
+    await add('Envoyer', 'mot à cacher'); save(); await until(() => q('#photo')); hold('/photos/');
+    ${choose('#photo', 2)} await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900);
+    const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); hold('/photos/');
+    { ${choose('#dPhoto', 1)} } q('dialog .btn').click(); await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900); return [a, ${kept}]`);
+  for (const s of r) assert.ok(!/Envoyer|mot à cacher|un mot|blob:/.test(s), s);
+  assert.equal((await byTitle('Envoyer'))[0].content.memory, 'un mot');
+});
+
+test('steps added on two devices are both there; done on both, it asks', { skip }, async () => {
+  const at = await (await now()).save(null, 0, { ...content('Deux appareils', ''), steps: [{ text: 'Un', done: false }] }, []);
+  await visit('c=garden');
+  await page(`${enter} (await until(() => entry('Deux appareils'))).click(); await until(() => q('#addStep'))`);
+  let g = await now(),
+    e = g.entries.get(at);
+  await g.save(at, e.version, { ...e.content, steps: [{ text: 'Zéro', done: false }, ...e.content.steps] }, []);
+  await page(`q('[data-step]').click(); await until(() => document.querySelectorAll('[data-step]').length === 2); type('#addStep input', 'Trois'); q('#addStep button').click();
+    await until(() => document.querySelectorAll('[data-step]').length === 3)`);
+  g = await now();
+  e = g.entries.get(at);
+  assert.deepEqual(
+    e.content.steps.map(s => [s.text, s.done]),
+    [
+      ['Zéro', false],
+      ['Un', true],
+      ['Trois', false],
+    ],
+  );
+  await g.save(at, e.version, { ...e.content, status: 'done', doneOn: '2026-05-05', memory: 'le leur' }, []);
+  await page(`q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'le mien'); q('dialog .btn').click(); (await until(() => q('[data-both]'))).click();
+    await until(() => !q('dialog') && location.hash !== '#d=${at}')`);
+  assert.deepEqual((await byTitle('Deux appareils')).map(x => x.content.memory).sort(), ['le leur', 'le mien']);
+});
+
+test('a draft of an ordinary dream survives one of the garden, and the door left closed', { skip }, async () => {
+  const pick = `{ const m = q('#category'); m.value = 'garden'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); await until(() => q('dialog #gPass')); }`;
+  const r = await page(`
+    await add('Du jardin', 'secret B'); q('[data-shut]').click(); await until(() => q('#gPass')); await go('new&c=joy', '#why'); type('#title', 'En clair'); type('#why', 'A');
+    ${pick} const during = JSON.stringify({ ...localStorage }).includes('En clair'); q('dialog [data-no]').click(); await until(() => !q('dialog'));
+    await go('c=garden', '#gPass'); ${enter} (await until(() => q('[data-resume]'))).click(); await until(() => q('#title')?.value === 'Du jardin'); type('#why', 'secret B2'); save(); await until(() => q('#done'));
+    await go('new&c=joy', '#why'); const got = [during, q('#title').value, q('#why').value]; q('#cancel').click(); return got`);
+  assert.deepEqual(r, [true, 'En clair', 'A']);
+  assert.equal((await byTitle('Du jardin'))[0].content.text, 'secret B2');
+});
+
+test('a form of a dream deleted elsewhere: what was typed can still be kept', { skip }, async () => {
+  const at = await (await now()).save(null, 0, content('Effacé ailleurs', 'avant'), []);
+  await visit('c=garden');
+  await page(`${enter} await edit('Effacé ailleurs'); type('#why', 'mes mots'); q('[data-shut]').click(); await until(() => q('#gPass'))`);
+  const g = await now();
+  await g.remove(at, 1);
+  const n = await page(
+    `${enter} await until(() => q('#why')); const n = q('#why').value; save(); (await until(() => q('[data-both]'))).click(); await until(() => q('#done')); return n`,
+  );
+  assert.equal(n, 'mes mots');
+  assert.deepEqual(
+    (await byTitle('Effacé ailleurs')).map(x => x.content.text),
+    ['mes mots'],
+  );
+});
+
+test('its own name leaves the settings when it closes; signing out everywhere closes it', { skip }, async () => {
+  const r = await page(`
+    q('[data-shut]').click(); await until(() => q('#gPass')); await go('settings', '#showGarden'); q('[data-do=edit][data-id=garden]').click(); await until(() => q('dialog #gPass')); ${enter}
+    (await until(() => q('#catName'))).value = 'Nom caché'; q('dialog .btn').click(); await until(() => q('#cats').textContent.includes('Nom caché'));
+    q('[data-shut]').click(); await until(() => q('#showGarden') && !q('[data-shut]')); await wait(200); return ${kept}`);
+  assert.ok(!r.includes('Nom caché'));
+  await (await now()).rename(null);
+});
+
 test('deleted, then taken back; from the bin of the settings too', { skip }, async () => {
   const r = await page(`
     await add('Jeter', ''); save(); await tap('a[href^="#edit"]'); await tap('#delete'); await until(() => q('#toast button') && q('#gNotes')); const gone = !entry('Jeter');
@@ -219,6 +290,14 @@ test('into the garden: encrypted, read again, and only then the readable one goe
   await wire.call('POST', `/dreams/${d.id}/notes`, { text: 'Avec des crampons' });
   await wire.bytes(`/dreams/${d.id}/photo/dream`, PNG);
   const move = `const m = q('#category'); m.value = 'garden'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); window.asks = []; window.confirm = s => (asks.push(s), true); save(); `;
+  // An address that grows once encoded goes in whole.
+  const long = await wire.call('POST', '/dreams', {
+    title: 'Lien long',
+    category: 'joy',
+    since: { kind: 'unknown', at: null },
+    url: 'https://exemple.test/' + 'ж'.repeat(300) + '?page=7',
+  });
+  assert.ok(long.url.length > 1000 && long.url.endsWith('?page=7'));
   // Made elsewhere: the page reads its list again.
   await visit('c=garden');
   await page(enter);
@@ -236,6 +315,8 @@ test('into the garden: encrypted, read again, and only then the readable one goe
   assert.ok(!(await wire.call('GET', '/bin')).some(x => x.id === d.id));
   for (const t of ['dream_images', 'dream_photos', 'dream_notes', 'dream_shares'])
     assert.equal(app.sql('DB', `SELECT COUNT(*) n FROM ${t} WHERE dream_id='${d.id}'`)[0].n, 0, t);
+  await page(`await go('edit=${long.id}', '#why'); ${move} await until(() => q('#done'))`);
+  assert.equal((await byTitle('Lien long'))[0].content.url, long.url);
   const there = await byTitle('Marcher sur la glace');
   assert.equal(there.length, 1);
   const c = there[0].content;
