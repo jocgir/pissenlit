@@ -109,10 +109,15 @@ export const LIMITS = {
   binDays: 30,
 } as const;
 
-/** Since when: not specified, a year, about a year, childhood, or a day. `at`: « 2014 » or « 2014-05-31 »; null without one. */
+/**
+ * Since when: not specified, a year, about a year, childhood, or a day. `at`: « 2014 » or « 2014-05-31 »; null without one.
+ * `month` (1 to 12): for « about », the month it started, when known. Apart from the year, so that a page from before it,
+ * still open, reads the year as it always did.
+ */
 export interface Since {
   kind: 'unknown' | 'year' | 'about' | 'childhood' | 'day';
   at: string | null;
+  month?: number;
 }
 /** What a new dream starts with. */
 export const UNKNOWN: Since = { kind: 'unknown', at: null };
@@ -126,11 +131,69 @@ export function isDay(x: unknown): x is string {
 
 /** What a request says of « since when », or null when it makes no sense. */
 export function readSince(x: unknown): Since | null {
-  const { kind, at } = (x ?? {}) as Partial<Record<keyof Since, unknown>>;
+  const { kind, at, month } = (x ?? {}) as Partial<Record<keyof Since, unknown>>;
   if (kind === 'unknown' || kind === 'childhood') return { kind, at: null };
   if (kind === 'day') return isDay(at) && at >= '1900' ? { kind, at } : null;
-  if (kind === 'year' || kind === 'about') return /^(19|20)\d\d$/.test(String(at)) ? { kind, at: String(at) } : null;
-  return null;
+  if (kind !== 'year' && kind !== 'about') return null;
+  if (!/^(19|20)\d\d$/.test(String(at))) return null;
+  if (kind === 'year' || month === undefined) return { kind, at: String(at) };
+  return Number.isInteger(month) && Number(month) >= 1 && Number(month) <= 12 ? { kind, at: String(at), month: Number(month) } : null;
+}
+/** Its year, and its month if it has one, as one text: « 2014 », « 2014-05 ». What the database keeps, and what sorts. */
+export const sinceAt = (s: Since): string | null => (s.month ? `${s.at}-${String(s.month).padStart(2, '0')}` : s.at);
+/** Back from the database. */
+export function sinceFrom(kind: Since['kind'], at: string | null): Since {
+  const [, year, month] = (kind === 'about' && /^(\d{4})-(\d\d)$/.exec(at ?? '')) || [];
+  return year ? { kind, at: year, month: Number(month) } : { kind, at };
+}
+
+/** « About so long ago »: a number, whole or not, of years or of months. */
+export type AgoUnit = 'years' | 'months';
+/** The longest « about ». */
+const MAX_YEARS = 120;
+/** The number typed, with a comma or a point, whatever the digits of the keyboard; NaN when it is not one. */
+export function readNumber(text: string): number {
+  const s = text
+    .replace(/½/g, '.5')
+    .normalize('NFKC')
+    .replace(/[\u0966-\u096f]/g, c => String(c.charCodeAt(0) - 0x966))
+    .replace(/\s/g, '')
+    .replace(',', '.');
+  return /^(\d+\.?\d*|\.\d+)$/.test(s) ? Number(s) : Number.NaN;
+}
+/** How many months it makes, one at least; null when it is not a number, zero, or too long ago. */
+export function readAgo(text: string, unit: AgoUnit): number | null {
+  const months = readNumber(text) * (unit === 'years' ? 12 : 1);
+  return months > 0 && months <= MAX_YEARS * 12 ? Math.max(1, Math.round(months)) : null;
+}
+/** So many months before a day (YYYY-MM-DD): a start, so that the time goes on. */
+export function aboutSince(months: number, day: string): Since {
+  const m = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 - months;
+  return { kind: 'about', at: String(Math.floor(m / 12)), month: (m % 12) + 1 };
+}
+/** The months from then to a day; null when the month it started is not known. */
+function monthsSince(s: Since, to: string): number | null {
+  if (!s.month) return null;
+  return Math.max(0, (Number(to.slice(0, 4)) - Number(s.at)) * 12 + Number(to.slice(5, 7)) - s.month);
+}
+/** An « about » as it is typed, on that day: months under a year, or when years would not say it. */
+export function agoOf(s: Since, day: string): { n: number; unit: AgoUnit } {
+  const m = monthsSince(s, day);
+  if (m === null) return { n: Math.max(1, yearsSince(s, day) ?? 1), unit: 'years' };
+  if (m < 12 || (m < 24 && m % 3)) return { n: Math.max(1, m), unit: 'months' };
+  return { n: m % 3 ? Math.round((m / 12) * 10) / 10 : m / 12, unit: 'years' };
+}
+/**
+ * An « about » as it is said, on that day: in months under a year, to the half year under five, then in years. `half`: n
+ * years and a half. Null when the month it started is not known.
+ */
+export function aboutLong(s: Since, day: string): { n: number; unit: AgoUnit | 'half' } | null {
+  const m = monthsSince(s, day);
+  if (m === null) return null;
+  if (m < 12) return { n: m, unit: 'months' };
+  if (m >= 60) return { n: Math.round(m / 12), unit: 'years' };
+  const halves = Math.round(m / 6);
+  return { n: Math.floor(halves / 2), unit: halves % 2 ? 'half' : 'years' };
 }
 
 /** The full years from then to a day (YYYY-MM-DD); null for childhood or not specified. A year alone counts from year to year. */
@@ -141,7 +204,7 @@ export function yearsSince(s: Since, to: string): number | null {
 }
 
 /** What sorts the oldest dreams first: childhood before any year, not specified after them all. */
-export const sinceRank = (s: Since): string => (s.kind === 'unknown' ? '9999' : (s.at ?? ''));
+export const sinceRank = (s: Since): string => (s.kind === 'unknown' ? '9999' : (sinceAt(s) ?? ''));
 
 /** Words, in French and in English, that say a category: for a page's title and address, without accents. */
 const HINTS: [Category, RegExp][] = [

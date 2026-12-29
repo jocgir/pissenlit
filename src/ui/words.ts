@@ -1,6 +1,6 @@
 // A dream in words and pictures: since when, its dates, whom it is shared with, the picture that stands for it.
 import type { Dream, ListView, Photo } from '../../shared/api.ts';
-import { isCategory, placeIn, yearsSince, type Category, type Since } from '../../shared/dream.ts';
+import { aboutLong, isCategory, placeIn, yearsSince, type Category, type Since } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { esc } from './dom.ts';
 import { lang, tx } from './lang.ts';
@@ -18,7 +18,11 @@ export function longDate(s: string): string {
 /** « J'en rêve depuis environ 10 ans » ; once done, for how long it was dreamed of; empty when not specified. */
 export function sinceText(since: Since, doneOn: string | null = null): string {
   if (since.kind === 'unknown') return '';
-  const n = yearsSince(since, doneOn ?? today());
+  const to = doneOn ?? today(),
+    about = aboutLong(since, to);
+  if (about?.unit === 'months') return tx(doneOn ? 'since.doneAboutMonths' : 'since.aboutMonths', { n: about.n });
+  if (about?.unit === 'half') return tx(doneOn ? 'since.doneAboutHalf' : 'since.aboutHalf', { n: about.n });
+  const n = about ? about.n : yearsSince(since, to);
   if (n === null) return tx(doneOn ? 'since.doneChildhood' : 'since.childhood');
   if (since.kind === 'day') return tx(doneOn ? 'since.doneExact' : 'since.exact', { n });
   return tx(doneOn ? 'since.doneAbout' : 'since.about', { n });

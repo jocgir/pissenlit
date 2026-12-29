@@ -229,6 +229,10 @@ test('since when may be left unsaid: sorted last, and changed either way', async
   };
   assert.deepEqual((await list()).at(-1).since, { kind: 'unknown', at: null });
   assert.deepEqual(await since({ kind: 'year', at: '1950' }), ['Petite', 'Sans date', 'Cette année']);
+  // The month of an « about », kept, and sorted within its year.
+  assert.deepEqual(await since({ kind: 'about', at: '2025', month: 6 }), ['Petite', 'Sans date', 'Cette année']);
+  assert.deepEqual((await ok('PUT', '/dreams/' + id, { why: 'Ailleurs' }, LEA)).since, { kind: 'about', at: '2025', month: 6 });
+  await no(400, 'dream.badSince', 'PUT', '/dreams/' + id, { since: { kind: 'about', at: '2025', month: 13 } }, LEA);
   assert.deepEqual(await since({ kind: 'unknown' }), ['Petite', 'Cette année', 'Sans date']);
   // Another field changed alone leaves it as it is.
   assert.deepEqual((await ok('PUT', '/dreams/' + id, { why: 'Encore' }, LEA)).since, { kind: 'unknown', at: null });

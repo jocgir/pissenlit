@@ -329,6 +329,9 @@ input[type="date"] {
 #sAgo {
   width: 110px;
 }
+#sUnit {
+  width: auto;
+}
 textarea {
   resize: vertical;
   line-height: 1.5;
