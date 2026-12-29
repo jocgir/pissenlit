@@ -28,16 +28,17 @@ test('killed in the middle, a test takes its server and its Chrome down with it'
   }
   const { pids, dirs } = JSON.parse(said.match(/READY (.*)\n/)[1]);
   assert.deepEqual(
-    [pids.map(running), dirs.map(existsSync)],
+    [pids.map(running), dirs.map(d => existsSync(d))],
     [
       [true, true],
       [true, true],
     ],
   );
   child.kill('SIGKILL');
-  for (let i = 0; i < 200 && (pids.some(running) || dirs.some(existsSync)); i++) await sleep(50);
+  for (let i = 0; i < 200 && (pids.some(running) || dirs.some(d => existsSync(d))); i++) await sleep(50);
+  await sleep(500);
   assert.deepEqual(
-    [pids.map(running), dirs.map(existsSync)],
+    [pids.map(running), dirs.map(d => existsSync(d))],
     [
       [false, false],
       [false, false],

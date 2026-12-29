@@ -117,9 +117,10 @@ export async function startChrome(base, session) {
       ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
       'about:blank',
     ],
-    { stdio: ['ignore', 'ignore', 'pipe'] },
+    // A group of its own, stopped whole by the keeper: Chrome is many processes.
+    { stdio: ['ignore', 'ignore', 'pipe'], detached: true },
   );
-  keep(chrome.pid);
+  keep(-chrome.pid);
   let target,
     told = '';
   chrome.stderr.on('data', x => (told += x));
@@ -157,7 +158,7 @@ export async function stopChrome() {
     await gone;
     clearTimeout(late);
   }
-  release(chrome.pid);
+  release(-chrome.pid);
   // Else the keeper erases it: what else is to be stopped does not wait for it.
   try {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
