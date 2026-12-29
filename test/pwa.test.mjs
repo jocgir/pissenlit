@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LANGS } from 'descaps-common/pwa/build';
-import { loadServiceWorker } from 'descaps-common/pwa/testing';
+import { distFetch, loadServiceWorker } from 'descaps-common/pwa/testing';
 import { buildUi } from '../scripts/build-ui.mjs';
 import { buildInstallable } from '../scripts/pwa.mjs';
 import { sharedHash } from '../shared/address.ts';
@@ -72,14 +72,14 @@ test('the page has its code and its styles in one file, so that a deploy never m
 test('no /api response is ever cached or answered by the worker', async () => {
   const { dir } = built();
   const source = readFileSync(join(dir, 'sw.js'), 'utf8');
-  rmSync(dir, { recursive: true });
+  const files = distFetch(dir);
   // The network answers like the API: JSON, the session cookie, sometimes cacheable headers (the worker must not care).
   const sw = loadServiceWorker(source, {
     origin: ORIGIN,
     fetch: req =>
       new URL(req.url).pathname.startsWith('/api')
         ? new Response('{"signedIn":true}', { headers: { 'Content-Type': 'application/json', 'Cache-Control': 'public, max-age=3600' } })
-        : new Response('static'),
+        : files(req),
   });
   await sw.install();
   await sw.activate();
@@ -109,12 +109,13 @@ test('no /api response is ever cached or answered by the worker', async () => {
   // A page of the app (hash routes) opens from the kept shell.
   const { handled, response } = await sw.fetch('/', { mode: 'navigate' });
   assert.ok(handled);
-  assert.equal(await response.text(), 'static');
+  assert.match(await response.text(), /<title>Pissenlit</);
   // So does what the share menu sends: the kept page, never cached under that address, which the page then reads.
   const search = '?share_title=Soupe&share_text=' + encodeURIComponent('Une soupe https://example.com/soupe') + '&share_url=';
   const shared = await sw.fetch('/' + search, { mode: 'navigate' });
   assert.ok(shared.handled);
-  assert.equal(await shared.response.text(), 'static');
+  assert.match(await shared.response.text(), /<title>Pissenlit</);
   assert.equal(sw.puts.length, kept);
   assert.equal(sharedHash(search), 'import&url=https%3A%2F%2Fexample.com%2Fsoupe');
+  rmSync(dir, { recursive: true });
 });
