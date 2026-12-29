@@ -1,6 +1,6 @@
 // Photos dropped on a page or pasted into it, wherever a button adds some. They go through that button's own input, so what
 // follows is the same: made lighter in the page, sent one by one. The button stays, for the keyboard and screen readers.
-import { $, oops, toast } from './dom.ts';
+import { $, toast, warn } from './dom.ts';
 import { download } from './api.ts';
 import { h, tx } from './lang.ts';
 import { isHeic, readable } from './photo.ts';
@@ -23,17 +23,6 @@ export function takePhotos(el: HTMLElement, input: string, { waits = false, web 
   if (waits) $(input, el).addEventListener('change', e => void check(el, e.target as HTMLInputElement));
 }
 
-const warn = (el: Element, why: string): void => {
-  const g = el.closest('dialog');
-  // A dialog covers the page's messages.
-  if (!g) {
-    oops(new Error(why));
-    return;
-  }
-  $('[data-said]', g)?.remove();
-  $('form', g).lastElementChild!.insertAdjacentHTML('beforebegin', '<p class="err" role="alert" data-said></p>');
-  $('[data-said]', g).textContent = why;
-};
 const put = (input: HTMLInputElement, files: Iterable<File>): void => {
   const t = new DataTransfer();
   for (const f of files) t.items.add(f);

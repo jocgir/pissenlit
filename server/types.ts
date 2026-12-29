@@ -26,6 +26,8 @@ export interface DreamRow {
   owner: string;
   title: string;
   category: Category;
+  /** The owner's own category it is in; `category` is then the one it goes by without it. */
+  custom: string | null;
   /** 0 when not specified: since_kind and since_at then mean nothing. */
   since_known: number;
   since_kind: Exclude<Since['kind'], 'unknown'>;
@@ -50,4 +52,6 @@ export interface ListRow {
   name: string;
   link: string | null;
   hidden: string;
+  names: string;
+  category_order: string;
 }

@@ -1,5 +1,5 @@
 // What the API sends and takes (functions/api/, src/ui/).
-import type { Audience, Category, Since, Status } from './dream.ts';
+import type { Audience, Category, Drawing, Since, Status } from './dream.ts';
 
 export interface Ok {
   ok: true;
@@ -64,7 +64,9 @@ export interface Photo {
 export interface Dream {
   id: string;
   title: string;
+  /** One of the app's, always; `custom`: the owner's own category it is in, if any (see placeIn). */
   category: Category;
+  custom: { id: string; drawing: Drawing } | null;
   since: Since;
   why: string | null;
   url: string | null;
@@ -81,9 +83,19 @@ export interface Dream {
   /** What only its owner gets. */
   own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[] };
 }
+/** A category of a list. `name`: null for the app's own name; `drawing`: null for the app's categories. */
+export interface CategoryView {
+  id: string;
+  name: string | null;
+  drawing: Drawing | null;
+  /** For its owner, and one of their own: its dreams, those to sort and in the bin included. */
+  count?: number;
+}
 export interface ListView {
   name: string;
   dreams: Dream[];
+  /** In order: all of them for their owner; for someone else, only those that hold a dream they see. */
+  categories: CategoryView[];
   /** What only its owner gets, on their own list. */
   own?: { shares: ShareView[]; hidden: Category[]; link: string | null };
 }
@@ -110,7 +122,10 @@ export interface PageRead {
 /** POST /api/dreams (title, category and since needed) and PUT /api/dreams/:id (only what changes). */
 export interface DreamInput {
   title?: string;
-  category?: Category;
+  /** One of the app's, or the id of one of mine. */
+  category?: string;
+  /** Null with one of the app's: out of my own, even into the one it went by. */
+  custom?: null;
   since?: Since;
   why?: string | null;
   url?: string | null;

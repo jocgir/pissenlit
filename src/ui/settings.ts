@@ -1,8 +1,9 @@
-// The settings (#settings): the categories shown, the dreams deleted lately, and a copy of everything as text.
+// The settings (#settings): the categories (category.ts), the dreams deleted lately, and a copy of everything as text.
 import type { Deleted, Dream, ListView } from '../../shared/api.ts';
-import { CATEGORIES, LIMITS } from '../../shared/dream.ts';
+import { LIMITS } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast } from './dom.ts';
 import { api } from './api.ts';
+import { manageCategories } from './category.ts';
 import { gardenCard } from './garden/card.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
@@ -10,9 +11,11 @@ import { open, pageTitle } from './list.ts';
 import { redraw } from './nav.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, load, MINE, restore } from './store.ts';
-import { categoryName, longDate, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+import { categoryOf, longDate, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
 export async function viewSettings(): Promise<void> {
+  // Read again: how many dreams each category holds is said before one is removed.
+  forgetList();
   const o = await open(MINE);
   if (!o) return;
   let bin: Deleted[];
@@ -23,10 +26,9 @@ export async function viewSettings(): Promise<void> {
     return;
   }
   if (location.hash !== '#settings') return;
-  const { hidden } = o.list.own!;
   pageTitle(tx('settings.title'));
   app.innerHTML = `${top(navLinks(known()))}<main class="wrap"><h1>${h('settings.title')}</h1><div class="two">
-  <section class="card"><h2>${h('settings.categories')}</h2><p class="soft">${h('settings.categoriesHint')}</p>${CATEGORIES.map(c => `<label class="chk"><input type="checkbox" data-c="${c}" ${hidden.includes(c) ? '' : 'checked'}><span>${esc(categoryName(c))}</span></label>`).join('')}</section>
+  <section class="card" id="cats"></section>
   <div><section class="card"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
   <section class="card mt"><h2>${h('settings.bin')}</h2><p class="soft">${h('settings.binHint', { days: LIMITS.binDays })}</p>${
     bin.length
@@ -39,17 +41,7 @@ export async function viewSettings(): Promise<void> {
       : `<p>${h('settings.binEmpty')}</p>`
   }</section><section class="card mt" id="gardenCard" hidden></section></div></div></main>${footer()}`;
   void gardenCard($('#gardenCard'));
-  let saving = Promise.resolve();
-  for (const c of $$<HTMLInputElement>('[data-c]'))
-    c.onchange = () => {
-      const off = $$<HTMLInputElement>('[data-c]:not(:checked)').map(x => x.dataset.c);
-      saving = saving.then(() =>
-        busy(null, async () => {
-          await api('PUT', '/list', { hidden: off });
-          forgetList();
-        }),
-      );
-    };
+  manageCategories($('#cats'), o.list);
   for (const b of $$<HTMLButtonElement>('[data-restore]'))
     b.onclick = () =>
       busy(b, async () => {
@@ -73,7 +65,7 @@ export function asText(list: ListView): string {
     const part = (title: string, body: string | null | undefined): string => (body ? `\n${title}\n${body}` : '');
     return [
       d.title.toUpperCase(),
-      [categoryName(d.category), tx(`status.${d.status}`), d.due].filter(Boolean).join(' · '),
+      [categoryOf(list, d), tx(`status.${d.status}`), d.due].filter(Boolean).join(' · '),
       [sinceOf(d), sinceDetail(d)].filter(Boolean).join(' · '),
       d.url,
       whoSees(d, list),

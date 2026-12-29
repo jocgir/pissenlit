@@ -799,6 +799,78 @@ dialog[data-over] {
 .arrange .row {
   gap: 2px;
 }
+/* The categories in the settings, and the drawings to choose from */
+.cats {
+  list-style: none;
+  margin: 10px 0 16px;
+  padding: 0;
+}
+.cats li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0 10px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.cats li > :first-child {
+  flex: 1 1 170px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.cats .row {
+  gap: 2px;
+  flex-wrap: nowrap;
+  margin-inline-start: auto;
+}
+.cats .own {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.cats img {
+  width: 44px;
+  height: 33px;
+  border-radius: 6px;
+  flex: none;
+}
+.drawings {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  max-height: 38vh;
+  overflow-y: auto;
+  padding: 4px;
+}
+.drawings label {
+  position: relative;
+  display: block;
+  cursor: pointer;
+}
+.drawings img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+}
+.drawings input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.drawings input:checked + img {
+  outline: 4px solid var(--tick);
+  outline-offset: -1px;
+}
+.drawings input:focus-visible + img {
+  outline: 4px solid var(--ink);
+  outline-offset: 0;
+}
 /* A dream */
 .dream {
   display: grid;

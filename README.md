@@ -10,6 +10,9 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 
 - **Dreams**, in fifteen categories (each may be hidden, or all the empty ones at once, on the device in hand): since when (not
   specified, a year, about so many years, childhood, an exact day), why, a link, a loose deadline, small steps.
+- **Categories of one's own**, twenty at most: a name and one of the app's drawings, then the photos of its dreams. The app's
+  can be renamed, for one's own list only, and all put in order. Removing one of one's own first moves its dreams, those to
+  sort and in the bin included. Someone else learns a category's name only if it holds a dream they see.
 - **Come true**: the day, thanks to whom, a few words and photos of the memory.
 - **Photos**: up to twelve of a dream, and twelve of its memory, in the order chosen, each with an optional credit (author,
   license, link). They take turns on the tiles, one at a time, unless less motion is asked for.

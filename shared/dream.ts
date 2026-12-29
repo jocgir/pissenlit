@@ -21,6 +21,55 @@ export const CATEGORIES = [
 export type Category = (typeof CATEGORIES)[number];
 export const isCategory = (x: unknown): x is Category => (CATEGORIES as readonly unknown[]).includes(x);
 
+/** The drawings that stand for a photo (src/ui/scenes.ts), and those of each category. */
+export const DRAWINGS = [
+  'fjord',
+  'desert',
+  'balloon',
+  'diving',
+  'aurora',
+  'whale',
+  'eclipse',
+  'summit',
+  'race',
+  'trail',
+  'boots',
+  'bike',
+  'piano',
+  'book',
+  'cabin',
+  'stage',
+  'vineyard',
+  'table',
+  'tent',
+  'sprout',
+  'tree',
+] as const;
+export type Drawing = (typeof DRAWINGS)[number];
+export const isDrawing = (x: unknown): x is Drawing => (DRAWINGS as readonly unknown[]).includes(x);
+export const DRAWN: Record<Category, readonly Drawing[]> = {
+  travel: ['fjord', 'desert'],
+  adventure: ['balloon', 'diving'],
+  nature: ['aurora', 'whale', 'eclipse'],
+  challenge: ['summit', 'race'],
+  object: ['boots', 'bike'],
+  learn: ['piano', 'book'],
+  create: ['book', 'cabin'],
+  culture: ['stage', 'piano'],
+  food: ['vineyard', 'table'],
+  family: ['table', 'tent'],
+  give: ['sprout', 'tree'],
+  career: ['cabin', 'sprout'],
+  dare: ['stage', 'balloon'],
+  joy: ['tent', 'whale'],
+  legacy: ['tree', 'book'],
+};
+/** The app's category that a category of one's own goes by where its own is not known: the first with its drawing. */
+export const baseOf = (k: Drawing): Category => CATEGORIES.find(c => DRAWN[c].includes(k)) ?? 'travel';
+/** The category a dream is shown in: the owner's own while the list has it, else the app's it keeps. Always one of the two. */
+export const placeIn = (categories: { id: string }[], d: { category: Category; custom?: { id: string } | null }): string =>
+  d.custom && categories.some(c => c.id === d.custom!.id) ? d.custom.id : d.category;
+
 export const STATUSES = ['someday', 'planned', 'ongoing', 'done'] as const;
 export type Status = (typeof STATUSES)[number];
 export const AUDIENCES = ['list', 'some', 'private'] as const;
@@ -40,6 +89,9 @@ export const LIMITS = {
   notes: 500,
   dreams: 1000,
   shares: 100,
+  /** Categories of one's own, and the length of a name. */
+  categories: 20,
+  category: 60,
   /** Photos of a dream, and as many of the day it came true. */
   photos: 12,
   /** An image read from another site for the page, which then shrinks it. */

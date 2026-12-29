@@ -1,7 +1,7 @@
 // The lists: mine, mine as someone sees it, one shared with me, one behind a secret link. All are drawn by the same
 // views; only mine has buttons that change something.
 import type { Dream, DreamInput, ListView, ShareGroup } from '../../shared/api.ts';
-import { sinceRank, type PhotoKind } from '../../shared/dream.ts';
+import { isCategory, sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
 
 export type Place = { kind: 'mine' } | { kind: 'as' | 'list' | 'link'; id: string };
@@ -56,13 +56,17 @@ function put(d: Dream): Dream {
   if (kept?.path !== '/list') return d;
   const at = kept.list.dreams.findIndex(x => x.id === d.id);
   // A new dream, or a « since when » changed: the server sorts, at the next read.
-  if (at < 0 || sinceRank(kept.list.dreams[at].since) !== sinceRank(d.since)) kept = null;
+  // One in a category made on another device: the list is read again, with it.
+  const elsewhere = d.custom && !kept.list.categories.some(c => c.id === d.custom!.id);
+  if (at < 0 || elsewhere || sinceRank(kept.list.dreams[at].since) !== sinceRank(d.since)) kept = null;
   else kept.list.dreams[at] = d;
   return d;
 }
 const at = (id: string): string => '/dreams/' + encodeURIComponent(id);
 export const create = async (b: DreamInput): Promise<Dream> => put(await api<Dream>('POST', '/dreams', b));
-export const update = async (id: string, b: DreamInput): Promise<Dream> => put(await api<Dream>('PUT', at(id), b));
+export const update = async (id: string, b: DreamInput): Promise<Dream> =>
+  // One of the app's is a choice here, even the one that a category of my own goes by.
+  put(await api<Dream>('PUT', at(id), isCategory(b.category) ? { ...b, custom: null } : b));
 export const addNote = async (id: string, text: string): Promise<Dream> => put(await api<Dream>('POST', at(id) + '/notes', { text }));
 export const removeNote = async (id: string, note: string): Promise<Dream> =>
   put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));

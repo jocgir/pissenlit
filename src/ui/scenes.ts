@@ -1,5 +1,5 @@
 // The drawings that stand for a photo: each category has two or three, shown until its dreams have photos of their own.
-import type { Category } from '../../shared/dream.ts';
+import { DRAWN, type Category, type Drawing } from '../../shared/dream.ts';
 
 const hill = (y: number, c: string, a = 30): string =>
   `<path fill="${c}" d="M0 ${y}C80 ${y - a} 140 ${y - a} 200 ${y}S330 ${y + a} 400 ${y - a / 2}V300H0Z"/>`;
@@ -15,7 +15,7 @@ const balloon = (x: number, y: number, s: number, a: string, b: string): string 
 const boot = (x: number, c: string, d: string): string =>
   `<g transform="translate(${x} 0)"><path d="M0 92H66L70 158C96 166 128 172 134 200V218H-4V170Z" fill="${c}"/><path d="M0 92H20L22 218H-4V170Z" fill="${d}"/><path d="M-3 86H69V104H-3Z" fill="#f0d9b0"/><path d="M96 180C116 180 130 186 134 200V218H92Z" fill="${d}"/><path d="M-8 216H138V232H124V226H108V232H92V226H76V232H60V226H44V232H-8Z" fill="#2b211c"/><path d="M40 118L72 124M42 134L74 141M46 150L82 158M54 165L98 171" stroke="#ffcb1f" stroke-width="5" stroke-linecap="round"/></g>`;
 /** Each scene: the sky's two colors, then its drawing (400 × 300). */
-const SCENES = {
+const SCENES: Record<Drawing, [string, string, string]> = {
   aurora: [
     '#0b1f45',
     '#1d5a6b',
@@ -221,41 +221,24 @@ const SCENES = {
         )
         .join(''),
   ],
-} satisfies Record<string, [string, string, string]>;
-type Scene = keyof typeof SCENES;
-const OF: Record<Category, Scene[]> = {
-  travel: ['fjord', 'desert'],
-  adventure: ['balloon', 'diving'],
-  nature: ['aurora', 'whale', 'eclipse'],
-  challenge: ['summit', 'race'],
-  object: ['boots', 'bike'],
-  learn: ['piano', 'book'],
-  create: ['book', 'cabin'],
-  culture: ['stage', 'piano'],
-  food: ['vineyard', 'table'],
-  family: ['table', 'tent'],
-  give: ['sprout', 'tree'],
-  career: ['cabin', 'sprout'],
-  dare: ['stage', 'balloon'],
-  joy: ['tent', 'whale'],
-  legacy: ['tree', 'book'],
 };
-const made = new Map<Scene, string>();
-function address(k: Scene): string {
+const made = new Map<Drawing, string>();
+/** One drawing, as an image address. */
+export function drawing(k: Drawing): string {
   let u = made.get(k);
   if (!u) {
-    const [top, bottom, drawing] = SCENES[k];
+    const [top, bottom, shapes] = SCENES[k];
     u =
       'data:image/svg+xml,' +
       encodeURIComponent(
-        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="800" height="600" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs><rect width="400" height="300" fill="url(#s)"/>${drawing}</svg>`,
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" width="800" height="600" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="s" x2="0" y2="1"><stop stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs><rect width="400" height="300" fill="url(#s)"/>${shapes}</svg>`,
       );
     made.set(k, u);
   }
   return u;
 }
 /** A category's drawings, as image addresses. */
-export const scenesOf = (c: Category): string[] => OF[c].map(address);
+export const scenesOf = (c: Category): string[] => DRAWN[c].map(drawing);
 /** The drawing of a dream without a photo: always the same one of its category's. */
 export const sceneFor = (c: Category, id: string): string =>
-  address(OF[c][[...id].reduce((n, x) => n + x.charCodeAt(0), 0) % OF[c].length]);
+  drawing(DRAWN[c][[...id].reduce((n, x) => n + x.charCodeAt(0), 0) % DRAWN[c].length]);

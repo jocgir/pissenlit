@@ -35,6 +35,17 @@ export const toast = (m: string, ms = 2600, error = false, undo?: () => void): v
   tt = setTimeout(() => t.classList.remove('on'), undo ? 8000 : ms);
 };
 export const oops = (e: unknown): void => toast((e as Error).message, 6000, true);
+/** A refusal, said where it is seen: in the dialog an element is in, which covers the page's messages, or else as a toast. */
+export function warn(el: Element, why: string): void {
+  const g = el.closest('dialog');
+  if (!g) {
+    oops(new Error(why));
+    return;
+  }
+  $('[data-said]', g)?.remove();
+  $('form', g).lastElementChild!.insertAdjacentHTML('beforebegin', '<p class="err" role="alert" data-said></p>');
+  $('[data-said]', g).textContent = why;
+}
 /** Runs something once per tap: its button is off until it is over; a refusal is shown. */
 export async function busy(b: HTMLButtonElement | null | undefined, fn: () => Promise<void>): Promise<void> {
   if (b?.disabled) return;
