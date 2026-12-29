@@ -1,7 +1,7 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
 import type { Dream, ListView, SharedList } from '../../shared/api.ts';
-import { CATEGORIES, isCategory, type Status } from '../../shared/dream.ts';
+import { CATEGORIES, isCategory, placeIn, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories } from './categories.ts';
@@ -13,7 +13,7 @@ import { firstPhotos, rotateTiles } from './rotate.ts';
 import { scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, load, shareGroups, type Place } from './store.ts';
-import { categoryName, cover, flat, picture, pictures, sinceOf } from './words.ts';
+import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures, sinceOf } from './words.ts';
 
 export const pageTitle = (t: string): void => {
   document.title = `${t} · ${tx('layout.appName')}`;
@@ -64,7 +64,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   const words = flat(query).split(/\s+/).filter(Boolean),
     all = list.dreams.filter(d => !d.own?.inbox),
     ds = all.filter(d => {
-      const text = flat([d.title, categoryName(d.category), d.why, d.memory].join(' '));
+      const text = flat([d.title, categoryOf(list, d), d.why, d.memory].join(' '));
       return (!filter || d.status === filter) && words.every(w => text.includes(w));
     });
   if (words.length || filter) {
@@ -73,7 +73,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   }
   const hiding = hidesEmpty(),
     { shown, empty } = shownCategories(list, hiding);
-  const photos = shown.map(c => [...new Set([...c.of.map(cover), ...c.of.flatMap(pictures), ...scenesOf(c.id)])]),
+  const photos = shown.map(c => [...new Set([...c.of.map(cover), ...c.of.flatMap(pictures), ...drawingsOf(list, c.id)])]),
     first = firstPhotos(photos);
   const oldest = ds.filter(d => d.status !== 'done').slice(0, 4);
   const html = `<div class="row between"><h2>${h('home.categories')}</h2>${
@@ -81,7 +81,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   }</div><div class="tiles">${shown
     .map(
       (c, i) =>
-        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(categoryName(c.id))}</b><small>${c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
+        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
   flow(host, html, oldest, photos, first);
@@ -167,15 +167,17 @@ export const forgetSearch = (): void => {
 export async function viewCategory(p: Place, c: string): Promise<void> {
   const o = await open(p);
   if (!o) return;
-  if (!isCategory(c)) {
+  const { categories } = o.list;
+  if (!isCategory(c) && !categories.some(x => x.id === c)) {
     location.replace(href(p));
     return;
   }
-  pageTitle(categoryName(c));
-  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap"><p><a href="${href(p)}">‹ ${h('home.categories')}</a></p><div class="row between head"><h1>${esc(categoryName(c))}</h1>${
-    p.kind === 'mine' ? `<a class="btn" href="#new&c=${c}">${h('home.addDream')}</a>` : ''
+  const name = nameIn(o.list, c);
+  pageTitle(name);
+  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap"><p><a href="${href(p)}">‹ ${h('home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1>${
+    p.kind === 'mine' ? `<a class="btn" href="#new&c=${encodeURIComponent(c)}">${h('home.addDream')}</a>` : ''
   }</div><p class="soft">${h('home.oldestFirst')}</p><div id="results"></div></main>${footer()}`;
-  const ds = o.list.dreams.filter(d => d.category === c && !d.own?.inbox);
+  const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
   flow($('#results'), cards(ds, p), ds);
 }
 
@@ -214,7 +216,7 @@ function viewWelcome(): void {
         : `<p class="sub">${h('home.noLogin')}</p>`
     }</div>${welcomeDandelion()}</div>`,
   )}<main class="wrap"><div class="tiles">${CATEGORIES.map(
-    c => `<div class="tile turns"><div class="ph">${picture(scenesOf(c)[0])}</div><b>${esc(categoryName(c))}</b></div>`,
+    c => `<div class="tile turns"><div class="ph">${picture(scenesOf(c)[0])}</div><b>${esc(appName(c))}</b></div>`,
   ).join('')}</div></main>${footer()}`;
   rotateTiles(
     $('.tiles'),

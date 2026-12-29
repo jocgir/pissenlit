@@ -1,10 +1,11 @@
 // A dream's form: a new one (#new[&c=category]) or one of mine (#edit=id). What is typed is kept in this browser until it
 // is saved or cancelled; saving a dream sends only what changed, so another device's changes are left alone.
 import type { Dream, DreamInput } from '../../shared/api.ts';
-import { isCategory, LIMITS, STATUSES, UNKNOWN, type Audience, type Category, type Since, type Status } from '../../shared/dream.ts';
+import { LIMITS, placeIn, STATUSES, UNKNOWN, type Audience, type Since, type Status } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
-import { categoryOptions, discard } from './inbox.ts';
+import { bindNew, categoryOptions } from './category.ts';
+import { discard } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
@@ -70,7 +71,7 @@ function input(isDone: boolean): DreamInput {
   const audience = checked('audience') as Audience;
   return {
     title: val('#title').trim(),
-    category: val('#category') as Category,
+    category: val('#category'),
     since: sinceValue(),
     why: val('#why').trim() || null,
     url: val('#url').trim() || null,
@@ -100,6 +101,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   const e: Partial<Dream> = d ?? {},
     done = e.status === 'done',
     audience = e.own?.audience ?? 'private',
+    inCategory = d ? placeIn(o.list.categories, d) : (o.list.categories.find(c => c.id === category)?.id ?? 'travel'),
     draftKey = id ?? 'new',
     back = d ? href(MINE, 'd', d.id) : href(MINE);
   const radio = (v: Audience, title: string, hint: string): string =>
@@ -107,7 +109,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   pageTitle(tx(d ? 'form.edit' : 'form.new'));
   app.innerHTML = `${top(o.nav)}<main class="wrap narrow"><h1>${h(d ? 'form.edit' : 'form.new')}</h1><form id="dreamForm">
   <label class="f" for="title">${h('form.title')}</label><input type="text" id="title" required maxlength="${LIMITS.title}" value="${esc(e.title)}" placeholder="${h('form.titleHint')}">
-  <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(e.category ?? (isCategory(category) ? category : 'travel'))}</select>
+  <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(o.list, inCategory)}</select>
   ${sinceFields(e.since ?? UNKNOWN)}
   ${
     done
@@ -135,9 +137,12 @@ export async function viewForm(id: string | null, category: string | null): Prom
     draft = readDraft(draftKey);
   if (draft) {
     write(draft);
+    // The one chosen then is gone.
+    if (!val('#category')) $<HTMLSelectElement>('#category').value = inCategory;
     sync();
     if (JSON.stringify(input(done)) !== JSON.stringify(before)) toast(tx('form.restored'));
   }
+  bindNew($('#category'), o.list);
   const f = $<HTMLFormElement>('#dreamForm');
   f.addEventListener('input', () => {
     sync();

@@ -56,7 +56,9 @@ function put(d: Dream): Dream {
   if (kept?.path !== '/list') return d;
   const at = kept.list.dreams.findIndex(x => x.id === d.id);
   // A new dream, or a « since when » changed: the server sorts, at the next read.
-  if (at < 0 || sinceRank(kept.list.dreams[at].since) !== sinceRank(d.since)) kept = null;
+  // One in a category made on another device: the list is read again, with it.
+  const elsewhere = d.custom && !kept.list.categories.some(c => c.id === d.custom!.id);
+  if (at < 0 || elsewhere || sinceRank(kept.list.dreams[at].since) !== sinceRank(d.since)) kept = null;
   else kept.list.dreams[at] = d;
   return d;
 }

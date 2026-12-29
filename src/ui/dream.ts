@@ -1,6 +1,6 @@
 // A dream's page: its picture, since when, its steps; for its owner, the journal, who sees it, and the day it comes true.
 import type { Dream, ListView, Photo } from '../../shared/api.ts';
-import type { PhotoKind } from '../../shared/dream.ts';
+import { placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
 import { fly } from './dandelion.ts';
 import { h, tx } from './lang.ts';
@@ -10,7 +10,7 @@ import { arrange, gallery } from './gallery.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, href, removeNote, update, type Place } from './store.ts';
-import { categoryName, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
 /** Shows these photos in the big frame, or the dream's drawing without any. */
 function show(d: Dream, photos: Photo[]): void {
@@ -76,7 +76,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
     both = done && !!d.memoryPhotos.length,
     [since, detail] = [sinceOf(d), sinceDetail(d)].filter(Boolean);
   pageTitle(d.title);
-  app.innerHTML = `${top(nav)}${bar}<main class="wrap"><p><a href="${href(p, 'c', d.category)}">‹ ${esc(categoryName(d.category))}</a></p><div class="dream"><div>
+  app.innerHTML = `${top(nav)}${bar}<main class="wrap"><p><a href="${href(p, 'c', placeIn(list.categories, d))}">‹ ${esc(categoryOf(list, d))}</a></p><div class="dream"><div>
   <div id="big"></div>
   <div class="row mt">${both ? `<button type="button" class="btn ghost" id="flip">${h('dream.seeDream')}</button>` : ''}${
     own
