@@ -20,8 +20,9 @@ let asked = 0;
 const waiting = new Map();
 export const cdp = (method, params = {}) =>
   new Promise((ok, no) => {
-    // A page left in the middle of a script never answers.
-    const late = setTimeout(() => no(new Error(`No answer: ${method}`)), 20_000);
+    // A page left in the middle of a script never answers. The error is made now, to say which line asked.
+    const silent = new Error(`No answer: ${method}`);
+    const late = setTimeout(() => no(silent), 20_000);
     waiting.set(++asked, d => {
       clearTimeout(late);
       if (d.error) no(new Error(d.error.message));
