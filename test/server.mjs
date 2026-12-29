@@ -1,6 +1,6 @@
 // The app on throwaway local databases, for a test file: Pissenlit's migrations, the shared database's real schema, and
 // made-up people. It runs on Miniflare, what `wrangler pages dev` itself runs on, without wrangler's own server in front:
-// that one takes seconds to start, watches the files, and at times drops a request.
+// that one takes seconds to start, watches the files, and may lose its connection to the app (it then only repeats the reads).
 import { execFile } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

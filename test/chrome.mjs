@@ -68,6 +68,17 @@ const TOOLS = `(() => {
   window.save = () => q('#gardenForm .row .btn').click();
   window.drafts = () => document.querySelectorAll('[data-resume]').length;
 })();`;
+/** Opens an address, and waits until these are on the page. */
+export async function visit(url, ...ready) {
+  await cdp('Page.navigate', { url: 'about:blank' });
+  await cdp('Page.navigate', { url });
+  for (let i = 0; i < 400; i++) {
+    if (await page(`return location.href !== 'about:blank' && !!window.tap && ${JSON.stringify(ready)}.every(q)`).catch(() => false))
+      return;
+    await sleep(50);
+  }
+  assert.fail(`${url} did not open`);
+}
 export const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   'base64',

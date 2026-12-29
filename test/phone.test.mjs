@@ -2,7 +2,7 @@
 // opens large, and the search is a magnifier until it is used. A computer keeps its large dandelion.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cdp, page, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
+import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 
@@ -36,16 +36,7 @@ after(async () => {
 async function home(width, height, lang = 'fr') {
   await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
   await cdp('Network.setCookie', { name: 'lang', value: lang, url: app.base });
-  for (let tries = 3; tries; tries--) {
-    await cdp('Page.navigate', { url: 'about:blank' });
-    await cdp('Page.navigate', { url: app.base + '/' });
-    for (let i = 0; i < 80; i++) {
-      if (await page("return location.href !== 'about:blank' && !!window.tap && !!q('.tile') && !!q('.small-flower')").catch(() => false))
-        return;
-      await sleep(50);
-    }
-  }
-  assert.fail('the page did not open');
+  await visit(app.base + '/', '.tile', '.small-flower');
 }
 const key = async (k, code) => {
   for (const type of ['keyDown', 'keyUp'])
