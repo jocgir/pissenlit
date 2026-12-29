@@ -1,14 +1,18 @@
 // The garden's rules and what its API sends and takes. The bytes are opaque to the server: only the page encrypts and
 // decrypts them (src/ui/garden/crypto.ts).
 export const GARDEN = {
-  title: 160,
-  text: 10_000,
-  photos: 12,
+  /**
+   * What an entry may hold (src/ui/garden/content.ts). A page that writes entries says which one it knows: one from before
+   * would drop what it does not know, so the server refuses its changes. To raise with any new field.
+   */
+  format: 2,
+  /** Of an entry: LIMITS.photos of the dream, and as many of the day it came true. */
+  photos: 24,
   entries: 500,
   /** Entries written in one request: a few statements each, and D1 limits those of a request. */
   batch: 10,
-  /** An entry encrypted: its longest text, its photos' ids and what fills it up. */
-  entryBytes: 64_000,
+  /** An entry encrypted: a dream's words, its steps and a long journal. The page says when it is too much. */
+  entryBytes: 200_000,
   /** Room for all the entries, and for some three thousand deleted within binDays. */
   indexBytes: 256_000,
   /** A photo of LIMITS.photoBytes, and what encryption adds. */
@@ -121,6 +125,7 @@ export interface DeviceInput {
 }
 /** POST /api/garden/:id/changes: all of it or nothing, and only on the revision it was made from. */
 export interface ChangesInput {
+  format: number;
   gen: number;
   rev: number;
   index: string;
@@ -150,10 +155,12 @@ export interface AcceptInput {
 }
 /** PUT /api/garden/:id/rotation: entries under the next data key; then POST …/rotation/finish. */
 export interface RotationInput {
+  format: number;
   rotation: string;
   entries: SealedEntry[];
 }
 export interface RotationEnd {
+  format: number;
   rotation: string;
   rev: number;
   dataKey: string;

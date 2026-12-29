@@ -3,6 +3,7 @@
 import type { Dream } from '../../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../../shared/dream.ts';
 import { toast } from './dom.ts';
+import { during } from './garden/lock.ts';
 import { tx } from './lang.ts';
 import { setPhoto } from './store.ts';
 
@@ -56,7 +57,16 @@ export async function shrink(file: Blob): Promise<Blob> {
  * Sends photos to a dream, one after the other, and says how far it is; one that fails does not stop the others. Gives the
  * dream with those that made it (undefined when none did), and what to say of those that did not.
  */
-export async function sendPhotos(id: string, kind: PhotoKind, files: Blob[]): Promise<{ dream?: Dream; failed: string }> {
+export async function sendPhotos(
+  id: string,
+  kind: PhotoKind,
+  files: Blob[],
+  sent?: (f: Blob) => void,
+): Promise<{ dream?: Dream; failed: string }> {
+  // The garden does not close by itself between two of them.
+  return during(() => sendAll(id, kind, files, sent));
+}
+async function sendAll(id: string, kind: PhotoKind, files: Blob[], sent?: (f: Blob) => void): Promise<{ dream?: Dream; failed: string }> {
   let dream: Dream | undefined,
     lost = 0,
     why = '';
@@ -64,6 +74,7 @@ export async function sendPhotos(id: string, kind: PhotoKind, files: Blob[]): Pr
     if (files.length > 1) toast(tx('photos.sending', { n: i + 1, total: files.length }), 60_000);
     try {
       dream = await setPhoto(id, kind, await shrink(f));
+      sent?.(f);
     } catch (e) {
       lost++;
       why ||= (e as Error).message;

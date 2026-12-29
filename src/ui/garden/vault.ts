@@ -13,7 +13,8 @@ import type {
   SealedEntry,
 } from '../../../shared/garden.ts';
 import { GARDEN } from '../../../shared/garden.ts';
-import { readSince, STATUSES, UNKNOWN, type Since, type Status } from '../../../shared/dream.ts';
+import type { Note } from '../../../shared/api.ts';
+import { asShot, clean, same, withPhotos, type Content, type PhotoItem, type Shot, type Words } from './content.ts';
 import {
   b64,
   guestToken,
@@ -52,19 +53,6 @@ export interface Seen {
   set(garden: string, rev: number): void;
 }
 
-/** What an entry says; encrypted as a whole. */
-export interface Content {
-  title: string;
-  text: string;
-  since: Since;
-  status: Status;
-  /** The ids of its photos, in order. */
-  photos: string[];
-  created: string;
-  updated: string;
-  /** For one brought back from a backup: where it comes from, so that it comes back once. */
-  origin?: string;
-}
 export interface Entry {
   id: string;
   version: number;
@@ -72,15 +60,15 @@ export interface Entry {
   /** When it was deleted. */
   deleted?: string;
 }
-/** A photo of an entry being saved: one it has already, or a new one. */
-export type PhotoItem = string | Bytes;
 /** What a change sends, the index after it, and what it does here once made. */
-type Make = () => Promise<{ send: Omit<ChangesInput, 'gen' | 'rev' | 'index'>; index: Index; done: () => void } | null>;
+type Make = () => Promise<{ send: Omit<ChangesInput, 'format' | 'gen' | 'rev' | 'index'>; index: Index; done: () => void } | null>;
 type Line = [version: number, mark: string];
 /** What the garden holds, encrypted and changed with each entry: a missing, older or foreign one is noticed. */
 interface Index {
   live: Record<string, Line>;
   bin: Record<string, [...Line, deleted: string]>;
+  /** The garden's own name among the categories, if it was given one. */
+  name?: string;
 }
 
 /** Another device changed (or deleted: null) the entry since it was read here. */
@@ -100,30 +88,25 @@ const codeOf = (e: unknown): string => (e as { code?: string })?.code ?? '';
 /** No answer that says anything: the change may have been made or not. */
 export const unsure = (e: unknown): boolean => !codeOf(e) || codeOf(e) === 'request.serverError';
 const TRIES = 4;
+/** More words than an entry can hold. */
+const tooLong = (): Error => Object.assign(new Error(), { code: 'garden.tooLong' });
 /** The garden is no longer as it was read. */
 const changed = (): Error => Object.assign(new Error(), { code: 'garden.changed' });
 /** What trying again does not change. */
 const STOP = [Damaged, Older, Unopened];
 
-function clean(x: Partial<Content>): Content {
-  const s = (v: unknown): string => (typeof v === 'string' ? v : '');
-  return {
-    title: s(x.title),
-    text: s(x.text),
-    since: readSince(x.since) ?? UNKNOWN,
-    status: STATUSES.includes(x.status as Status) ? (x.status as Status) : 'someday',
-    photos: Array.isArray(x.photos) ? x.photos.filter(p => typeof p === 'string') : [],
-    created: s(x.created),
-    updated: s(x.updated),
-    ...(x.origin ? { origin: s(x.origin) } : {}),
-  };
+/** An entry as it is encrypted: its journal within it, under the master key, which a guest does not have. */
+type Packed = Omit<Content, 'notes'> & { journal?: string };
+async function pack(master: CryptoKey, garden: string, id: string, { notes, ...x }: Content): Promise<Packed> {
+  return notes.length ? { ...x, journal: b64(await sealJson(master, ['journal', garden, id], notes)) } : x;
 }
-export const same = (a: Content, b: Content): boolean =>
-  JSON.stringify({ ...clean(a), updated: '' }) === JSON.stringify({ ...clean(b), updated: '' });
-
-/** Opens every entry an index names. What does not open is counted, never dropped in silence. */
+/**
+ * Opens every entry an index names. What does not open is counted, never dropped in silence. `master`: for their journals;
+ * null for a guest.
+ */
 export async function openEntries(
   key: CryptoKey,
+  master: CryptoKey | null,
   garden: string,
   gen: number,
   index: Index,
@@ -135,7 +118,9 @@ export async function openEntries(
     const e = there.get(id);
     try {
       if (!e || e.version !== version || (await mark(e.data)) !== m) throw new Unopened();
-      const content = clean(await unsealJson<Content>(key, ['entry', garden, gen, id, version], e.data));
+      const { journal, ...x } = await unsealJson<Packed>(key, ['entry', garden, gen, id, version], e.data),
+        notes = journal && master ? await unsealJson<Note[]>(master, ['journal', garden, id], unb64(journal)) : [],
+        content = clean({ ...x, notes });
       return [{ id, version, content, ...(deleted ? { deleted } : {}) }];
     } catch {
       // A deleted one is erased by the server after 30 days (a day's margin: clocks differ).
@@ -314,6 +299,19 @@ export class Garden {
     return this.#master;
   }
 
+  /** What its owner calls it, if not « Garden ». */
+  get name(): string | null {
+    return this.#index.name || null;
+  }
+  /** Gives it another name, encrypted with the rest; null: none of its own. */
+  async rename(name: string | null): Promise<void> {
+    await this.#change(async () => {
+      if (this.name === name) return null;
+      const { name: _, ...index } = this.#index;
+      return { send: {}, index: name ? { ...index, name } : index, done: () => {} };
+    });
+  }
+
   /** One thing at a time: an index made from what is here must not go out after something else changed it. */
   #turn<T>(fn: () => Promise<T>): Promise<T> {
     const mine = this.#last.then(fn);
@@ -348,7 +346,7 @@ export class Garden {
       for (const e of sealed) index.live[e.id] = [e.version, await mark(e.data)];
     }
     // A guest is not sent the deleted ones.
-    const read = await openEntries(key, this.id, v.gen, this.owner ? index : { ...index, bin: {} }, sealed);
+    const read = await openEntries(key, this.#master?.key ?? null, this.id, v.gen, this.owner ? index : { ...index, bin: {} }, sealed);
     // One the index does not name is not shown, but not kept quiet either.
     wrong.lost = [...read.lost, ...sealed.map(e => e.id).filter(id => !(id in index.live) && !(id in index.bin))];
     // Closed meanwhile: nothing comes back.
@@ -381,7 +379,7 @@ export class Garden {
         if (!c) return;
         const { gen, rev } = this,
           index = b64(await sealJson(this.#key, ['index', this.id, gen, rev + 1], c.index));
-        await this.#wire.call('POST', path(this.id, '/changes'), { gen, rev, index, ...c.send }, this.#mine.token);
+        await this.#wire.call('POST', path(this.id, '/changes'), { format: GARDEN.format, gen, rev, index, ...c.send }, this.#mine.token);
         // Closed meanwhile: it is saved, and nothing comes back here.
         if (!this.#data) return;
         this.rev = rev + 1;
@@ -404,15 +402,16 @@ export class Garden {
    * them, nothing has changed. Throws a Conflict, and changes nothing, when the entry is no longer the one read. Tried again
    * after a failure, a new one is saved once only when its `id` (of newId) and the photos are the same.
    */
-  async save(id: string | null, base: number, what: Omit<Content, 'photos' | 'updated'>, photos: PhotoItem[]): Promise<string> {
+  async save(id: string | null, base: number, what: Words, photos: PhotoItem[]): Promise<string> {
     const at = id ?? newId(),
       updated = new Date().toISOString(),
-      sent: { id: string; clear: Bytes | null; gen: number }[] = photos.map(p =>
-        typeof p === 'string' ? { id: p, clear: null, gen: 0 } : { id: '', gen: 0, ...this.#before(at, p), clear: p },
-      );
+      sent: (Omit<Shot, 'is'> & { id: string; clear: Bytes | null; gen: number })[] = photos.map(asShot).map(({ is, ...more }) => ({
+        ...more,
+        ...(typeof is === 'string' ? { id: is, clear: null, gen: 0 } : { id: '', gen: 0, ...this.#before(at, is), clear: is }),
+      }));
     const make: Make = async () => {
       const now = this.entries.get(at);
-      if (now && sent.every(p => p.id) && same(now.content, { ...what, photos: sent.map(p => p.id), updated })) return null;
+      if (now && sent.every(p => p.id) && same(now.content, withPhotos(what, sent, updated))) return null;
       if ((now?.version ?? 0) !== base || this.bin.has(at)) throw new Conflict(now ?? null);
       for (const p of sent)
         if (p.clear && p.gen !== this.gen) {
@@ -426,9 +425,10 @@ export class Garden {
           p.gen = this.gen;
           this.#sent.set(p.clear, { entry: at, id: p.id, gen: p.gen });
         }
-      const content = clean({ ...what, photos: sent.map(p => p.id), updated }),
+      const content = withPhotos(what, sent, updated),
         version = base + 1,
-        data = await sealJson(this.#key, ['entry', this.id, this.gen, at, version], content);
+        data = await sealJson(this.#key, ['entry', this.id, this.gen, at, version], await pack(this.#mine.key, this.id, at, content));
+      if (data.length > GARDEN.entryBytes) throw tooLong();
       return {
         send: { put: [{ id: at, version, data: b64(data), photos: content.photos }] },
         index: { ...this.#index, live: { ...this.#index.live, [at]: [version, await mark(data)] } },
@@ -449,12 +449,12 @@ export class Garden {
     return s?.entry === entry ? { id: s.id, gen: s.gen } : null;
   }
   /** Saves as a new entry what could not be saved over another. Gives how many of its photos are no longer there. */
-  async saveCopy(what: Omit<Content, 'photos' | 'updated'>, photos: PhotoItem[], id = newId()): Promise<{ id: string; missing: number }> {
-    const got: Bytes[] = [];
+  async saveCopy(what: Words, photos: PhotoItem[], id = newId()): Promise<{ id: string; missing: number }> {
+    const got: Shot[] = [];
     let missing = 0;
-    for (const p of photos)
+    for (const p of photos.map(asShot))
       try {
-        got.push(typeof p === 'string' ? await this.photo(p) : p);
+        got.push(typeof p.is === 'string' ? { ...p, is: await this.photo(p.is) } : p);
       } catch (e) {
         if (codeOf(e) !== 'garden.notFound') throw e;
         missing++;
@@ -471,7 +471,7 @@ export class Garden {
       const { [id]: line, ...live } = this.#index.live;
       return {
         send: { remove: [id] },
-        index: { live, bin: { ...this.#pruned(), [id]: [...line, when] } },
+        index: { ...this.#index, live, bin: { ...this.#pruned(), [id]: [...line, when] } },
         done: () => {
           this.entries.delete(id);
           this.bin.set(id, { ...now, deleted: when });
@@ -491,7 +491,7 @@ export class Garden {
         { deleted: _, ...e } = now;
       return {
         send: { restore: [id] },
-        index: { live: { ...this.#index.live, [id]: [line[0], line[1]] }, bin },
+        index: { ...this.#index, live: { ...this.#index.live, [id]: [line[0], line[1]] }, bin },
         done: () => {
           this.bin.delete(id);
           this.entries.set(id, e);
@@ -510,7 +510,7 @@ export class Garden {
         Object.fromEntries(Object.entries(x).filter(([id]) => !gone.includes(id)));
       return {
         send: { forget: gone },
-        index: { live: without(this.#index.live), bin: without(this.#pruned()) },
+        index: { ...this.#index, live: without(this.#index.live), bin: without(this.#pruned()) },
         done: () => {
           this.wrong.lost = this.wrong.lost.filter(id => !gone.includes(id));
         },
@@ -600,11 +600,12 @@ export class Garden {
     raw.fill(0);
     const all = [...this.entries.values(), ...this.bin.values()],
       total = all.reduce((n, e) => n + 1 + e.content.photos.length, 0),
-      index: Index = { live: {}, bin: {} };
+      index: Index = { ...this.#index, live: {}, bin: {} };
     let done = 0;
     const lot: { id: string; version: number; data: string }[] = [];
     const flush = async (): Promise<void> => {
-      if (lot.length) await this.#wire.call('PUT', path(this.id, '/rotation'), { rotation, entries: lot.splice(0) }, token);
+      if (lot.length)
+        await this.#wire.call('PUT', path(this.id, '/rotation'), { format: GARDEN.format, rotation, entries: lot.splice(0) }, token);
     };
     for (const e of all) {
       for (const p of e.content.photos) {
@@ -632,7 +633,7 @@ export class Garden {
         );
         progress(++done, total);
       }
-      const data = await sealJson(key, ['entry', this.id, next, e.id, e.version], e.content),
+      const data = await sealJson(key, ['entry', this.id, next, e.id, e.version], await pack(master, this.id, e.id, e.content)),
         m = await mark(data);
       if (e.deleted) index.bin[e.id] = [e.version, m, e.deleted];
       else index.live[e.id] = [e.version, m];
@@ -644,7 +645,13 @@ export class Garden {
     await this.#wire.call(
       'POST',
       path(this.id, '/rotation/finish'),
-      { rotation, rev, dataKey: b64(dataKey), index: b64(await sealJson(key, ['index', this.id, next, rev + 1], index)) },
+      {
+        format: GARDEN.format,
+        rotation,
+        rev,
+        dataKey: b64(dataKey),
+        index: b64(await sealJson(key, ['index', this.id, next, rev + 1], index)),
+      },
       token,
     );
     await this.#load();
@@ -798,5 +805,5 @@ interface SealedPhoto {
   entry: string;
   data: Bytes;
 }
-export type { Index };
+export type { Content, Index, PhotoItem };
 export { masterOf };

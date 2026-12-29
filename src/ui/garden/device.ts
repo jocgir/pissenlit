@@ -6,7 +6,8 @@ import { GARDEN, type DeviceSlot } from '../../../shared/garden.ts';
 import { Already, ask, deviceName, make, NoPrf, NotGiven, possible } from './passkey.ts';
 import { random, Unopened } from './crypto.ts';
 import { unsure, type DeviceSecret, type Garden } from './vault.ts';
-import { attempt, passField, passForm } from './view.ts';
+import { passField, passForm } from './door.ts';
+import { attempt, closedHere } from './open.ts';
 
 /** Refused once a passkey was made: it stays on the device, where only the person can erase it. */
 class Left extends Error {
@@ -38,9 +39,11 @@ export const deviceButton = (devices: DeviceSlot[]): string =>
 export async function wireDevice(garden: string, devices: DeviceSlot[], open: (s: DeviceSecret) => Promise<void>): Promise<void> {
   const box = $('#gKeyBox');
   if (!box) return;
-  $('#gKey').onclick = e =>
+  const key = $<HTMLButtonElement>('#gKey');
+  /** `asked`: by the button. By itself, a refusal says nothing: the button is there. */
+  const go = (asked: boolean): Promise<void> =>
     attempt(
-      e.currentTarget as HTMLButtonElement,
+      key,
       async () => {
         const s = await words(
           ask(
@@ -48,7 +51,10 @@ export async function wireDevice(garden: string, devices: DeviceSlot[], open: (s
             devices.map(d => d.id),
           ),
           true,
-        );
+        ).catch(e => {
+          if (asked) throw e;
+        });
+        if (!s) return;
         try {
           await open(s);
         } finally {
@@ -57,7 +63,11 @@ export async function wireDevice(garden: string, devices: DeviceSlot[], open: (s
       },
       'garden.deviceGone',
     );
-  box.hidden = !(await possible());
+  key.onclick = () => void go(true);
+  const can = await possible();
+  box.hidden = !can;
+  // Straight from a touch on the garden's tile: the device asks at once. Not after closing it, which would open it again.
+  if (can && box.isConnected && !closedHere() && navigator.userActivation?.isActive) void go(false);
 }
 
 /** The card of the devices, in an open garden. */

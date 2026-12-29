@@ -35,5 +35,7 @@
   "garden.noAccount": "Esta persona todavía no tiene una cuenta de descaps.ca con la dirección que conoce el grupo. Pídele que inicie sesión una primera vez.",
   "garden.guestTaken": "El jardín ya está abierto a alguien. Termina primero ese acceso.",
   "garden.devicesMax": "Como máximo {max} dispositivos pueden abrir el jardín. Quite uno primero.",
-  "mail.appName": "Pissenlit"
+  "mail.appName": "Pissenlit",
+  "dream.changed": "Este sueño cambió en otro dispositivo. Recarga la página e inténtalo de nuevo.",
+  "garden.oldPage": "Esta página es demasiado antigua para cambiar el jardín. Copia tu texto y recarga la página."
 }

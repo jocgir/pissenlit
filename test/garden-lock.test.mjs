@@ -24,7 +24,7 @@ Object.assign(globalThis, {
   clearInterval: () => {},
 });
 Date.now = () => now;
-const { during, unwatch, watch } = await import('../src/ui/garden/lock.ts');
+const { delay, delayKnown, during, setDelay, UNTIL_LEFT, unwatch, watch } = await import('../src/ui/garden/lock.ts');
 
 let closed = 0;
 const start = () => {
@@ -41,22 +41,22 @@ const show = yes => {
   on.visibilitychange();
 };
 
-test('five minutes without a gesture', () => {
+test('fifteen minutes without a gesture', () => {
   start();
-  after(4);
+  after(14);
   on.pointerdown();
-  after(4);
+  after(14);
   tick();
   assert.equal(closed, 0);
   after(2);
   on.pointerdown();
   assert.equal(closed, 1, 'a late gesture does not give more time');
 });
-test('a minute out of sight, veiled at once', () => {
+test('as long out of sight, veiled at once', () => {
   start();
   show(false);
   assert.ok(veil.has('veil'));
-  after(0.5);
+  after(14);
   show(true);
   assert.deepEqual([closed, veil.size], [0, 0]);
   show(false);
@@ -82,7 +82,7 @@ test('something short under way changes nothing', async () => {
   start();
   await during(async () => after(1));
   assert.equal(closed, 0);
-  after(4.5);
+  after(14.5);
   tick();
   assert.equal(closed, 1);
 });
@@ -97,4 +97,58 @@ test('asleep with the page visible, during a request: veiled too', async () => {
   end();
   await work;
   assert.deepEqual([closed, veil.size], [1, 0]);
+});
+test('chosen in another tab: it counts here too', () => {
+  const kept = globalThis.localStorage;
+  let value = '0';
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => value }, configurable: true, writable: true });
+  on.storage({ key: null });
+  start();
+  after(300);
+  tick();
+  assert.equal(closed, 0);
+  value = '5';
+  on.storage({ key: 'pissenlit-garden-delay' });
+  assert.equal(closed, 1);
+  Object.defineProperty(globalThis, 'localStorage', { value: kept, configurable: true, writable: true });
+  on.storage({ key: null });
+});
+test('opened once out of sight: veiled from the start', () => {
+  page.hidden = true;
+  watch(() => {});
+  assert.ok(veil.has('veil'));
+  unwatch();
+});
+test('the time chosen, among a few', () => {
+  assert.deepEqual([delay(), delayKnown()], [15, false]);
+  setDelay(5);
+  assert.equal(delayKnown(), true);
+  start();
+  show(false);
+  after(4);
+  show(true);
+  assert.equal(closed, 0);
+  after(1.5);
+  tick();
+  assert.equal(closed, 1);
+  setDelay(60);
+  start();
+  after(50);
+  tick();
+  assert.equal(closed, 0);
+  setDelay(100_000);
+  assert.equal(delay(), 15, 'anything else is the usual one');
+  unwatch();
+});
+test('until the app is closed: never by itself, but veiled out of sight', () => {
+  setDelay(UNTIL_LEFT);
+  start();
+  show(false);
+  assert.ok(veil.has('veil'));
+  after(60 * 24 * 30);
+  tick();
+  show(true);
+  on.pointerdown();
+  assert.deepEqual([closed, veil.size], [0, 0]);
+  unwatch();
 });

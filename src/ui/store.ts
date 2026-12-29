@@ -1,16 +1,19 @@
-// The lists: mine, mine as someone sees it, one shared with me, one behind a secret link. All are drawn by the same
-// views; only mine has buttons that change something.
-import type { Dream, DreamInput, ListView, ShareGroup } from '../../shared/api.ts';
-import { isCategory, sinceRank, type PhotoKind } from '../../shared/dream.ts';
+// The lists: mine, mine as someone sees it, one shared with me, one behind a secret link, a garden opened to me. All are
+// drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
+// garden/source.ts, which encrypts it: nothing here sends it as it is.
+import type { Dream, DreamInput, ListView, ShareGroup, Step } from '../../shared/api.ts';
+import { GARDEN_ID, isCategory, sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
+import { closedError, fresh, old, theirs } from './garden/open.ts';
+import * as garden from './garden/source.ts';
 
-export type Place = { kind: 'mine' } | { kind: 'as' | 'list' | 'link'; id: string };
-export const MINE: Place = { kind: 'mine' };
-const PARAM = { as: 'as', list: 'l', link: 's' } as const;
+export type Place = { kind: 'mine' } | { kind: 'as' | 'list' | 'link'; id: string } | { kind: 'garden'; id: string };
+export const MINE = { kind: 'mine' } as const satisfies Place;
+const PARAM = { as: 'as', list: 'l', link: 's', garden: 'g' } as const;
 
-/** The list a hash names (#as=…, #l=…, #s=…, else mine). */
+/** The list a hash names (#as=…, #l=…, #s=…, #g=…, else mine). */
 export function placeOf(q: URLSearchParams): Place {
-  for (const kind of ['as', 'list', 'link'] as const) {
+  for (const kind of ['as', 'list', 'link', 'garden'] as const) {
     const id = q.get(PARAM[kind]);
     if (id) return { kind, id };
   }
@@ -32,15 +35,29 @@ let groups: Promise<ShareGroup[]> | null = null;
 export const forgetList = (): void => {
   kept = groups = null;
 };
-export const stale = (): boolean => !!kept && Date.now() - kept.at > FRESH;
+const past = (): boolean => !!kept && Date.now() - kept.at > FRESH;
+/** Whether what is shown was read a while ago; a garden opened to me is read without any list. */
+export const stale = (): boolean => past() || old();
 
-export async function load(p: Place): Promise<ListView> {
+/** A list as the server has it: without anything of a garden, open or not. */
+export async function load(p: Exclude<Place, { kind: 'garden' }>): Promise<ListView> {
   const id = p.kind === 'mine' ? '' : encodeURIComponent(p.id),
     path = { mine: '/list', as: '/list/as/' + id, list: '/shared/' + id, link: '/link/' + id }[p.kind];
-  if (kept?.path === path && !stale()) return kept.list;
+  if (kept?.path === path && !past()) return kept.list;
   const list = await api<ListView>('GET', path);
   kept = { path, at: Date.now(), list };
   return list;
+}
+/** A list as it is shown: mine has my garden among its categories, and its dreams while it is open. */
+export async function see(p: Place): Promise<ListView> {
+  if (p.kind === 'garden') {
+    await fresh();
+    if (!theirs(p.id)) throw closedError();
+    return garden.guestList();
+  }
+  if (p.kind !== 'mine') return load(p);
+  const [list] = await Promise.all([load(p), fresh()]);
+  return garden.withGarden(list);
 }
 /** My groups, to share with; asked once per visit. */
 export const shareGroups = (): Promise<ShareGroup[]> => {
@@ -63,26 +80,52 @@ function put(d: Dream): Dream {
   return d;
 }
 const at = (id: string): string => '/dreams/' + encodeURIComponent(id);
-export const create = async (b: DreamInput): Promise<Dream> => put(await api<Dream>('POST', '/dreams', b));
-export const update = async (id: string, b: DreamInput): Promise<Dream> =>
+/** Something moved between the list and the garden: the list is read again, even when it stopped on the way. */
+const moving = async (d: Promise<Dream>): Promise<Dream> => {
+  try {
+    return await d;
+  } finally {
+    kept = null;
+  }
+};
+export const create = async (b: DreamInput): Promise<Dream> =>
+  b.category === GARDEN_ID ? garden.create(b) : put(await api<Dream>('POST', '/dreams', b));
+/**
+ * Changes a dream, which moves into my garden or out of it when its category says so: its id is then another. `base`: for one
+ * of the garden, as it was read here; another change made to the same thing since is then refused (garden/source.ts, Changed).
+ */
+export const update = async (id: string, b: DreamInput, base?: Dream): Promise<Dream> => {
+  if (garden.isEntry(id)) {
+    const { category, ...more } = b;
+    return category && category !== GARDEN_ID ? moving(garden.moveOut(id, b, base)) : garden.update(id, more, base);
+  }
+  if (b.category === GARDEN_ID) return moving(garden.moveIn(id, b));
   // One of the app's is a choice here, even the one that a category of my own goes by.
-  put(await api<Dream>('PUT', at(id), isCategory(b.category) ? { ...b, custom: null } : b));
-export const addNote = async (id: string, text: string): Promise<Dream> => put(await api<Dream>('POST', at(id) + '/notes', { text }));
+  return put(await api<Dream>('PUT', at(id), isCategory(b.category) ? { ...b, custom: null } : b));
+};
+/** Changes the steps of a dream; in the garden, those it has now, whatever another device did to them since. */
+export const changeSteps = async (d: Dream, make: (steps: Step[]) => Step[]): Promise<Dream> =>
+  garden.isEntry(d.id) ? garden.changeSteps(d.id, make) : update(d.id, { steps: make(d.steps) });
+export const addNote = async (id: string, text: string): Promise<Dream> =>
+  garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text }));
 export const removeNote = async (id: string, note: string): Promise<Dream> =>
-  put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));
+  garden.isEntry(id) ? garden.removeNote(id, note) : put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));
 export const setPhoto = async (id: string, kind: PhotoKind, b: Blob): Promise<Dream> =>
-  put(await upload<Dream>(`${at(id)}/photo/${kind}`, b));
+  garden.isEntry(id) ? garden.setPhoto(id, kind, b) : put(await upload<Dream>(`${at(id)}/photo/${kind}`, b));
 const photoAt = (id: string, photo: string): string => `${at(id)}/photos/${encodeURIComponent(photo)}`;
-export const dropPhoto = async (id: string, photo: string): Promise<Dream> => put(await api<Dream>('DELETE', photoAt(id, photo)));
+export const dropPhoto = async (id: string, photo: string): Promise<Dream> =>
+  garden.isEntry(id) ? garden.dropPhoto(id, photo) : put(await api<Dream>('DELETE', photoAt(id, photo)));
 export const creditPhoto = async (id: string, photo: string, c: { author: string; license: string; source: string }): Promise<Dream> =>
-  put(await api<Dream>('PUT', photoAt(id, photo), c));
+  garden.isEntry(id) ? garden.creditPhoto(id, photo, c) : put(await api<Dream>('PUT', photoAt(id, photo), c));
 export const sortPhotos = async (id: string, order: string[]): Promise<Dream> =>
-  put(await api<Dream>('PUT', at(id) + '/photos', { order }));
+  garden.isEntry(id) ? garden.sortPhotos(id, order) : put(await api<Dream>('PUT', at(id) + '/photos', { order }));
 export async function remove(id: string): Promise<void> {
+  if (garden.isEntry(id)) return garden.remove(id);
   await api('DELETE', at(id));
   kept = null;
 }
 export async function restore(id: string): Promise<void> {
+  if (garden.isEntry(id)) return garden.restore(id);
   await api('POST', at(id) + '/restore', {});
   kept = null;
 }

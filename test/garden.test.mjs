@@ -8,7 +8,21 @@ import './keys.mjs';
 import { startApp } from './server.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 import { TOKEN_HEADER } from '../shared/garden.ts';
-import { b64, newCode, newId, random, readCode, Unopened } from '../src/ui/garden/crypto.ts';
+import {
+  b64,
+  mark,
+  newCode,
+  newId,
+  random,
+  readCode,
+  sealJson,
+  unb64,
+  Unopened,
+  unseal,
+  useDataKey,
+  useMaster,
+} from '../src/ui/garden/crypto.ts';
+import { shotsOf } from '../src/ui/garden/content.ts';
 import { makeBackup, NotBackup, openBackup, openBackupWith, restoreBackup } from '../src/ui/garden/backup.ts';
 import {
   acceptInvite,
@@ -16,6 +30,7 @@ import {
   changeKeys,
   Conflict,
   createGarden,
+  masterOf,
   Damaged,
   Older,
   openMine,
@@ -149,7 +164,8 @@ test('the server refuses anything that is not encrypted, or that it does not kno
     },
   };
   await changeKeys(spy, id, { passphrase: PASS }, { code });
-  const ask = more => J.call('POST', `/garden/${id}/changes`, { gen: g.gen, rev: g.rev, index: b64(sealedLike(1024)), ...more }, token);
+  const ask = more =>
+    J.call('POST', `/garden/${id}/changes`, { format: 2, gen: g.gen, rev: g.rev, index: b64(sealedLike(1024)), ...more }, token);
   const sealedLike = n => Uint8Array.from([1, ...random(28 + n)]);
   watched = false;
   const entry = { id: 'AAAAAAAAAAAAAAAA', version: 1, data: b64(sealedLike(1024)), photos: [] };
@@ -191,6 +207,107 @@ test('an entry is changed, deleted, and brought back; a photo no longer used is 
   const l = await open();
   assert.deepEqual(titles(l), [TITLE]);
   assert.deepEqual(await l.photo(only(l).content.photos[0]), PHOTO);
+});
+
+test('a page from before what entries hold now changes nothing: it would drop what it does not know', async () => {
+  const g = await open(),
+    before = await J.call('GET', `/garden/${id}/entries`);
+  const old = {
+    ...J,
+    call: (m, p, b, t) => J.call(m, p, b && 'format' in b ? { ...b, format: undefined } : b, t),
+  };
+  const stale = await openMine(old, device(), (await readGardens(J)).mine, { passphrase: PASS }),
+    e = only(stale);
+  await refused('garden.oldPage', stale.save(e.id, e.version, content(TITLE, 'perdu'), []));
+  await refused('garden.oldPage', stale.save(null, 0, content('Autre'), []));
+  await refused('garden.oldPage', stale.remove(e.id, e.version));
+  assert.deepEqual((await J.call('GET', `/garden/${id}/entries`)).entries, before.entries);
+  assert.deepEqual(titles(g), [TITLE]);
+});
+
+test('an entry written before opens as it is, and gains the rest', async () => {
+  const { mine } = await readGardens(J),
+    raw = await masterOf(mine, { passphrase: PASS }),
+    master = await useMaster(raw),
+    key = await useDataKey(await unseal(master.key, ['data', id, mine.gen], unb64(mine.dataKey))),
+    g = await open(),
+    at = newId();
+  // What the page wrote then, with nothing more.
+  const was = { ...content('Voir un héron', 'Au bord de la rivière'), photos: [], updated: '2026-01-02T03:04:05.000Z' },
+    data = await sealJson(key, ['entry', id, g.gen, at, 1], was),
+    { entries } = await J.call('GET', `/garden/${id}/entries`),
+    live = Object.fromEntries(await Promise.all(entries.map(async e => [e.id, [e.version, await mark(unb64(e.data))]])));
+  live[at] = [1, await mark(data)];
+  const index = b64(await sealJson(key, ['index', id, g.gen, g.rev + 1], { live, bin: {} }));
+  await J.call(
+    'POST',
+    `/garden/${id}/changes`,
+    { format: 2, gen: g.gen, rev: g.rev, index, put: [{ id: at, version: 1, data: b64(data), photos: [] }] },
+    master.token,
+  );
+  const now = await open(),
+    c = now.entries.get(at).content;
+  assert.deepEqual(now.wrong, { lost: [], index: false, older: false });
+  assert.deepEqual(
+    [c.title, c.text, c.status, c.steps, c.notes, c.url, c.memoryPhotos],
+    ['Voir un héron', 'Au bord de la rivière', 'someday', [], [], null, []],
+  );
+  await now.save(at, 1, { ...c, url: 'https://exemple.test/heron', steps: [{ text: 'Se lever tôt', done: false }] }, shotsOf(c));
+  const after = (await open()).entries.get(at).content;
+  assert.deepEqual([after.text, after.url, after.steps], [c.text, 'https://exemple.test/heron', [{ text: 'Se lever tôt', done: false }]]);
+  await now.remove(at, 2);
+});
+
+test('everything a dream holds is kept, its photos told apart with their credit; the garden has a name of its own', async () => {
+  const g = await open(),
+    all = {
+      ...content('Traverser le lac', 'À la nage'),
+      status: 'done',
+      since: { kind: 'about', at: '2019', month: 5 },
+      url: 'https://exemple.test/lac',
+      due: 'un été',
+      doneOn: '2026-07-14',
+      thanks: 'Max',
+      memory: 'Eau froide',
+      steps: [{ text: 'Nager', done: true }],
+      notes: [{ id: 'n1', text: 'Demain matin', created: '2026-07-13T00:00:00.000Z' }],
+    },
+    credit = { author: 'Max', license: 'CC BY 4.0', source: 'https://exemple.test/photo' },
+    [a, b, c] = [random(50), random(60), random(70)];
+  const at = await g.save(null, 0, all, [{ is: b, memory: true }, { is: a, credit }, c]);
+  await g.rename('Mes bulles');
+  const now = await open(),
+    e = now.entries.get(at).content;
+  assert.equal(now.name, 'Mes bulles');
+  for (const k of Object.keys(all)) assert.deepEqual(e[k], all[k], k);
+  const [pa, pc, pb] = e.photos;
+  assert.deepEqual(await Promise.all([pa, pc, pb].map(p => now.photo(p))), [a, c, b]);
+  assert.deepEqual([e.memoryPhotos, e.credits], [[pb], { [pa]: credit }]);
+  // A photo kept beside a conflict has another id: its credit and its kind follow.
+  const copy = now.entries.get((await now.saveCopy(e, shotsOf(e))).id).content;
+  assert.deepEqual([copy.memoryPhotos, copy.credits[copy.photos[0]]], [[copy.photos[2]], credit]);
+  // The name stays through every other change.
+  await now.remove(at, 1);
+  await now.restore(at);
+  assert.equal((await open()).name, 'Mes bulles');
+  await assert.rejects(
+    now.save(null, 0, { ...content(), notes: Array(60).fill({ id: 'n', text: 'x'.repeat(4000), created: '' }) }, []),
+    x => x.code === 'garden.tooLong',
+  );
+  await now.rename(null);
+  for (const x of [...now.entries.values()]) if (x.content.title === all.title) await now.remove(x.id, x.version);
+});
+
+test('where its tile stands, and whether it hides: the server knows only that', async () => {
+  const own = async () => (await J.call('GET', '/list')).own;
+  await J.call('PUT', '/list', { order: ['travel', 'garden', 'joy'] });
+  assert.deepEqual((await own()).garden, { at: 1, hidden: false });
+  await J.call('PUT', '/list', { hideGarden: true });
+  // A page from before knows neither: it leaves both.
+  await J.call('PUT', '/list', { hidden: ['career'], order: ['joy', 'travel'] });
+  assert.deepEqual([(await own()).garden, (await own()).hidden], [{ at: 1, hidden: true }, ['career']]);
+  await J.call('PUT', '/list', { hideGarden: false, hidden: [], order: [] });
+  assert.equal((await own()).garden.hidden, false);
 });
 
 test('two devices: a change elsewhere is kept, the same entry is a conflict, never silently overwritten', async () => {
@@ -382,7 +499,7 @@ test('a garden is nowhere else: not in the lists, the settings, the sharing nor 
   assert.equal(list.count, 1);
   const photo = [...(await open()).entries.values()].find(x => x.content.photos.length).content.photos[0];
   for (const [who, paths] of [
-    ['jules', ['/list', '/bin', '/session', '/list/as/m-fanny', '/list/as/link', '/share-options']],
+    ['jules', ['/bin', '/session', '/list/as/m-fanny', '/list/as/link', '/share-options']],
     ['fanny', ['/shared', '/shared/' + list.id, '/session', `/link/${link}`]],
     ['max', ['/shared', '/shared/' + list.id, '/session', '/garden', '/share-options']],
     ['sam', ['/shared', '/session', '/garden', `/link/${link}`]],
@@ -391,6 +508,12 @@ test('a garden is nowhere else: not in the lists, the settings, the sharing nor 
       const text = JSON.stringify(await wire(who).call('GET', p));
       assert.ok(!text.includes(id) && !/garden|jardin/i.test(text), `${who} ${p}`);
     }
+  // Its owner's list says where its tile is, and nothing else; the category is not one of the list.
+  const mine = await J.call('GET', '/list');
+  assert.deepEqual([Object.keys(mine.own.garden).sort(), mine.own.garden.hidden], [['at', 'hidden'], false]);
+  delete mine.own.garden;
+  assert.ok(!/garden|jardin/i.test(JSON.stringify(mine)));
+  assert.equal((await F.call('GET', '/list')).own.garden, null);
   for (const who of ['max', 'sam']) {
     await refused('garden.notFound', wire(who).call('GET', `/garden/${id}/entries`));
     await refused('garden.notFound', wire(who).bytes(`/garden/${id}/photos/${photo}`));
@@ -506,13 +629,30 @@ test('a backup opens without the server, and puts back what is gone, once', asyn
   assert.equal((await Promise.allSettled(photos.map(p => c.photo(p)))).filter(r => r.status === 'rejected').length, 1);
 });
 
+test('a backup made before entries held all of a dream is put back', async () => {
+  const g = await open(),
+    count = g.entries.size,
+    b = await openBackup(new Blob([readFileSync(new URL('fixtures/garden-before.bin', import.meta.url))]), { passphrase: PASS });
+  assert.deepEqual(await restoreBackup(g, b), { added: 2, kept: 0, damaged: 0 });
+  assert.deepEqual(await restoreBackup(g, b), { added: 0, kept: 2, damaged: 0 });
+  const back = [...(await open()).entries.values()].filter(e => ['Apprendre à siffler', 'Voir un héron'].includes(e.content.title)),
+    whistle = back.find(e => e.content.photos.length);
+  assert.equal(g.entries.size, count + 2);
+  assert.deepEqual([whistle.content.status, whistle.content.since.at, whistle.content.memoryPhotos], ['ongoing', '2019', []]);
+  assert.deepEqual([...(await g.photo(whistle.content.photos[0]))], [1, 2, 3, 4]);
+  for (const e of back) await g.remove(e.id, e.version);
+});
+
 test('a garden goes to someone else through a backup, and nothing follows a list that changes owner', async () => {
   const g = await open(),
     file = await makeBackup(g),
     M = wire('max'),
     THEIRS = 'un sentier dans la brume';
   // The list and its dreams change owner: the garden stays with Jules, and Max sees nothing of it.
-  app.sql('DB', "UPDATE dreams SET owner='acc-max'; UPDATE dream_lists SET owner='acc-max'; UPDATE dream_shares SET owner='acc-max'");
+  app.sql(
+    'DB',
+    "UPDATE dreams SET owner='acc-max'; UPDATE dream_lists SET owner='acc-max' WHERE owner='acc-jules'; UPDATE dream_shares SET owner='acc-max'",
+  );
   assert.deepEqual((await readGardens(M)).mine, null);
   assert.ok(!JSON.stringify(await M.call('GET', '/list')).includes(id));
   assert.deepEqual(titles(await open()), titles(g));
@@ -864,7 +1004,7 @@ test('an index as big as it may be goes through', async () => {
   await changeKeys(spy, id, { passphrase: PASS }, { code });
   const big = b64(Uint8Array.from([1, ...new Uint8Array(28 + 249 * 1024)]));
   // Refused for its revision, not for its size.
-  await refused('garden.changed', J.call('POST', `/garden/${id}/changes`, { gen: g.gen, rev: g.rev + 7, index: big }, token));
+  await refused('garden.changed', J.call('POST', `/garden/${id}/changes`, { format: 2, gen: g.gen, rev: g.rev + 7, index: big }, token));
 });
 
 test('a deleted entry erased by the server during a change of key is not taken for a damaged one', async () => {
@@ -1113,6 +1253,11 @@ test('no word, passphrase or code ever went through the network or into the data
     'Version A',
     'Voir la mer',
     'étoiles',
+    'Mes bulles',
+    'Demain matin',
+    'Eau froide',
+    'exemple.test/lac',
+    'héron',
     PASS,
     FANNY,
     code,

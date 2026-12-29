@@ -21,8 +21,9 @@ let asked = 0;
 const waiting = new Map();
 export const cdp = (method, params = {}) =>
   new Promise((ok, no) => {
-    // A page left in the middle of a script never answers.
-    const late = setTimeout(() => no(new Error(`No answer: ${method}`)), 20_000);
+    // A page left in the middle of a script never answers. The error is made now, to say which line asked.
+    const silent = new Error(`No answer: ${method}`);
+    const late = setTimeout(() => no(silent), 20_000);
     waiting.set(++asked, d => {
       clearTimeout(late);
       if (d.error) no(new Error(d.error.message));
@@ -62,11 +63,11 @@ const TOOLS = `(() => {
   };
   window.type = (s, v) => { const e = q(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
   window.tap = async s => (await until(() => q(s))).click();
-  window.entry = t => [...document.querySelectorAll('[data-entry]')].find(b => b.querySelector('b').textContent === t);
-  window.edit = async t => { (await until(() => entry(t))).click(); await tap('#gEdit'); await until(() => q('#gText')); };
-  window.add = async (title, text) => { await tap('#gAdd'); await until(() => q('#gText')); type('#gTitle', title); type('#gText', text); };
-  window.back = async s => { history.back(); await until(() => q(s)); };
-  window.save = () => q('#gardenForm .row .btn').click();
+  window.entry = t => [...document.querySelectorAll('.list a')].find(b => b.querySelector('b').textContent === t);
+  window.edit = async t => { (await until(() => entry(t))).click(); await tap('a[href^="#edit"]'); await until(() => q('#why')); };
+  window.add = async (title, text) => { await tap('a[href="#new&c=garden"]'); await until(() => q('#why')); type('#title', title); type('#why', text); };
+  window.go = async (h, s) => { location.hash = h; return until(() => q(s)); };
+  window.save = () => q('#dreamForm .btn').click();
   window.drafts = () => document.querySelectorAll('[data-resume]').length;
 })();`;
 /** Opens an address, and waits until these are on the page. */

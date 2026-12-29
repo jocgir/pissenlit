@@ -142,7 +142,9 @@ test('a dream is checked and cleaned', async () => {
   assert.equal(d.url, 'https://exemple.ca/bottes');
   assert.deepEqual(d.steps, [{ text: 'Choisir', done: true }]);
   assert.notEqual(d.id, 'mine');
-  assert.deepEqual(d.own, { audience: 'list', inbox: false, shares: [], notes: [] });
+  const { updated, ...own } = d.own;
+  assert.ok(updated <= new Date().toISOString());
+  assert.deepEqual(own, { audience: 'list', inbox: false, shares: [], notes: [] });
   D.boots = d.id;
   const add = async (key, title, more) => {
     D[key] = (await ok('POST', '/dreams', { title, category: 'travel', since: year, audience: 'list', ...more }, JULES)).id;
@@ -495,6 +497,46 @@ test('the bin: out of sight, brought back whole, erased after 30 days', async ()
     ),
     [{ n: 0, p: 0 }],
   );
+});
+
+test('erased for good and at once, but only as it was read', async () => {
+  const make = async more =>
+      (await ok('POST', '/dreams', { title: 'Sauter dans les flaques', category: 'joy', since: year, ...more }, JULES)).id,
+    read = async id => (await ok('GET', '/list', null, JULES)).dreams.find(d => d.id === id),
+    asRead = d => ({ updated: d.own.updated, notes: d.own.notes.map(n => n.id), photos: d.photos.map(p => p.id) }),
+    erase = (id, b, who = JULES) => ['POST', `/dreams/${id}/erase`, b, who];
+  // Made with its journal and its age, as one that comes out of the garden.
+  const id = await make({
+      created: '2020-05-06T07:08:09.000Z',
+      notes: [{ text: 'Des bottes', created: '2021-01-01T00:00:00.000Z' }, { text: ' ' }],
+    }),
+    first = await read(id);
+  assert.equal(first.created, '2020-05-06T07:08:09.000Z');
+  assert.deepEqual(
+    first.own.notes.map(n => [n.text, n.created]),
+    [['Des bottes', '2021-01-01T00:00:00.000Z']],
+  );
+  await no(404, 'dream.notFound', ...erase(id, asRead(first), FANNY));
+  await no(400, 'dream.bad', ...erase(id, { ...asRead(first), notes: 'x' }));
+  // A note, then a word changed since: nothing goes.
+  await ok('POST', `/dreams/${id}/notes`, { text: 'Encore' }, JULES);
+  await no(409, 'dream.changed', ...erase(id, asRead(first)));
+  const second = await read(id);
+  await new Promise(r => setTimeout(r, 5));
+  await ok('PUT', `/dreams/${id}`, { why: 'Pour rire' }, JULES);
+  await no(409, 'dream.changed', ...erase(id, asRead(second)));
+  // Whose photo it is, too.
+  const [photo] = (await (await putPhoto(`/dreams/${id}/photo/dream`, JULES)).json()).photos,
+    third = await read(id);
+  await new Promise(r => setTimeout(r, 5));
+  await ok('PUT', `/dreams/${id}/photos/${photo.id}`, { author: 'Ana' }, JULES);
+  await no(409, 'dream.changed', ...erase(id, asRead(third)));
+  const last = await read(id);
+  assert.deepEqual([last.why, last.own.notes.length], ['Pour rire', 2]);
+  await ok(...erase(id, asRead(last)));
+  assert.equal(await read(id), undefined);
+  assert.ok(!(await ok('GET', '/bin', null, JULES)).some(d => d.id === id), 'not in the bin either');
+  await no(404, 'dream.notFound', 'POST', `/dreams/${id}/restore`, {}, JULES);
 });
 
 test('the categories left out', async () => {

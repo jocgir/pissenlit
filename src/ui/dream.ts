@@ -1,18 +1,26 @@
 // A dream's page: its picture, since when, its steps; for its owner, the journal, who sees it, and the day it comes true.
-import type { Dream, ListView, Photo } from '../../shared/api.ts';
+import type { Dream, DreamInput, ListView, Photo } from '../../shared/api.ts';
 import { placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
-import { dropHint, takePhotos } from './drop.ts';
+import { dropHint, put, takePhotos } from './drop.ts';
+import type { Draft } from './drafts.ts';
 import { fly } from './dandelion.ts';
+import { askConflict } from './garden/conflict.ts';
+import { keepTyped, typedBase, typedFiles, typedOn } from './garden/extras.ts';
+import { decrypt, garden } from './garden/open.ts';
+import { Changed, dreamNow, inGarden } from './garden/source.ts';
+import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
+import { go, redraw } from './nav.ts';
 import { arrange, gallery } from './gallery.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
-import { addNote, href, removeNote, update, type Place } from './store.ts';
+import { addNote, changeSteps, href, MINE, removeNote, update, type Place } from './store.ts';
 import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
+const NOT_ASKED: Draft = { done: false, dOn: '', dThanks: '', dMemory: '' };
 /** The photos on their way: one lot after the other. */
 let sending: Promise<void> = Promise.resolve();
 /** Draws the page again with what was being typed. */
@@ -69,27 +77,65 @@ const journal = (d: Dream): string =>
     )
     .join(
       '',
-    )}<form class="add" id="addNote"><textarea rows="2" maxlength="4000" aria-label="${h('dream.newNote')}" placeholder="${h('dream.newNote')}" required></textarea><button class="btn ghost">${h('dream.addNote')}</button></form><p class="hint">${h('dream.journalHint')}</p></section>`;
+    )}<form class="add" id="addNote"><textarea rows="2" maxlength="4000" aria-label="${h('dream.newNote')}" placeholder="${h('dream.newNote')}" required></textarea><button class="btn ghost">${h('dream.addNote')}</button></form><p class="hint">${h(inGarden(d) ? 'garden.journalHint' : 'dream.journalHint')}</p></section>`;
+/** Who sees a dream of my garden, in a sentence. Plain text. */
+const gardenSees = (): string => (garden()?.who ? tx('garden.sees', { name: garden()!.who }) : tx('garden.seesNobody'));
 
 export async function viewDream(p: Place, id: string): Promise<void> {
   const o = await open(p);
   if (!o) return;
-  const d = o.list.dreams.find(x => x.id === id);
+  let d = o.list.dreams.find(x => x.id === id);
   if (!d) {
+    // The page of a dream of the garden, loaded again: it cannot tell. Hidden, the garden is not named.
+    if (o.list.categories.some(c => c.locked)) return viewDoor('');
     fatal(tx('dream.gone'), o.nav);
     return;
   }
-  draw(p, d, o.list, o.nav, o.bar);
+  if (!inGarden(d)) return void draw(p, d, o.list, o.nav, o.bar);
+  const here = location.hash,
+    first = photosOf(d)[0];
+  if (first) await decrypt([first.id], true);
+  if (here !== location.hash) return;
+  d = dreamNow(id) ?? undefined;
+  // Closed, or changed, meanwhile.
+  if (!d) return void redraw();
+  const askAgain = draw(p, d, o.list, o.nav, o.bar);
+  // The question that was open when the garden closed; not when it was answered just then, and its photos sent.
+  const t = typedOn(d);
+  if (t.done) {
+    const said =
+      d.status === 'done' &&
+      d.doneOn === t.dOn &&
+      (d.thanks ?? '') === String(t.dThanks).trim() &&
+      (d.memory ?? '') === String(t.dMemory).trim();
+    if (said && !typedFiles(d).length) keepTyped(d, NOT_ASKED, [], null);
+    else askAgain?.();
+  }
+  const credit = photosOf(d).findIndex(x => x.id === typedOn(d).cPhoto);
+  if (credit >= 0) $(`#arrange [data-do="credit"][data-i="${credit}"]`)?.click();
+  if (!(await decrypt([...d.photos, ...d.memoryPhotos].map(x => x.id))) && garden() && here === location.hash)
+    toast(tx('garden.photoBad'), 5000, true);
 }
 
-function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): void {
+let drawn = 0;
+/** Gives what asks for the day it came true, for its owner. */
+function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (() => void) | undefined {
+  // Closed while something was sent: nothing of it comes back on screen, the door is there.
+  if (inGarden(d) && !dreamNow(d.id)) {
+    // Drawn again, the door would lose the passphrase being typed.
+    if (!$('#gPass')) void redraw();
+    return;
+  }
   const own = p.kind === 'mine',
     done = d.status === 'done',
     kind: PhotoKind = done ? 'memory' : 'dream',
     both = done && !!d.memoryPhotos.length,
     [since, detail] = [sinceOf(d), sinceDetail(d)].filter(Boolean);
-  pageTitle(d.title);
-  app.innerHTML = `${top(nav)}${bar}<main class="wrap"><p><a href="${href(p, 'c', placeIn(list.categories, d))}">‹ ${esc(categoryOf(list, d))}</a></p><div class="dream"><div>
+  const secret = inGarden(d);
+  // Neither the browser's history nor its tabs say what is read.
+  if (secret) document.title = tx('layout.appName');
+  else pageTitle(d.title);
+  app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${secret ? 'data-garden spellcheck="false"' : ''}><p><a href="${p.kind === 'garden' ? href(p) : href(p, 'c', placeIn(list.categories, d))}">‹ ${esc(categoryOf(list, d))}</a></p><div class="dream"><div>
   <div id="big"></div>
   <div class="row mt">${both ? `<button type="button" class="btn ghost" id="flip">${h('dream.seeDream')}</button>` : ''}${
     own
@@ -102,11 +148,24 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
   ${done ? '' : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${d.due ? ` · ${esc(d.due)}` : ''}</p>`}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
-  ${own ? `${journal(d)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
+  ${own ? `${journal(d)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(secret ? gardenSees() : whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
 
+  // Which drawing of the page this is.
+  const mark = String(++drawn);
+  $('main').dataset.of = mark;
   /** The photos on screen: the memory's or, turned over, the dream's. */
   const shown = (x: Dream): Photo[] => ($('#flip')?.dataset.on === '1' ? x.photos : photosOf(x));
   show(d, shown(d));
+  // Those that were still closed, once they open.
+  if (secret && [...d.photos, ...d.memoryPhotos].some(x => !x.url.startsWith('blob:')))
+    void decrypt([...d.photos, ...d.memoryPhotos].map(x => x.id)).then(() => {
+      const x = dreamNow(d.id);
+      if (!x || !$('#big')?.isConnected || $('main').dataset.of !== mark) return;
+      const by = new Map([...x.photos, ...x.memoryPhotos].map(y => [y.id, y.url]));
+      for (const y of [...d.photos, ...d.memoryPhotos]) y.url = by.get(y.id) ?? y.url;
+      show(d, shown(d));
+      if (own) arrange($('#arrange'), d, shown(d), arranged);
+    });
   if ($('#flip'))
     $('#flip').onclick = () => {
       const dream = $('#flip').dataset.on !== '1';
@@ -116,15 +175,15 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
       void turn(dream ? { ...d, memoryPhotos: [] } : d, shown(d));
       if (own) arrange($('#arrange'), d, shown(d), arranged);
     };
+  const here = location.hash;
   if (!own) return;
   /** Draws the page again with the dream as the server has it now, unless it was left meanwhile. */
-  const here = location.hash;
-  const again = (x: Dream): void => {
+  function again(x: Dream): void {
     if (location.hash === here) draw(p, x, list, nav, bar);
-  };
+  }
   /** After a change of order, a credit, a photo removed: only the photos are drawn again, not what is being typed. */
-  const arranged = (x: Dream): void => {
-    if (location.hash !== here) return;
+  function arranged(x: Dream): void {
+    if (location.hash !== here || (secret && !dreamNow(d.id))) return;
     if (both && !x.memoryPhotos.length) {
       again(x);
       return;
@@ -132,7 +191,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
     Object.assign(d, { photos: x.photos, memoryPhotos: x.memoryPhotos });
     show(d, shown(d));
     arrange($('#arrange'), d, shown(d), arranged);
-  };
+  }
   arrange($('#arrange'), d, shown(d), arranged);
   $<HTMLInputElement>('#photo').onchange = e => {
     const input = e.target as HTMLInputElement,
@@ -152,14 +211,29 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
       }),
     );
   };
-  takePhotos($('.dream'), '#photo');
+  takePhotos($('.dream'), '#photo', { web: () => !secret });
+  if (secret)
+    for (const f of $$<HTMLFormElement>('.add')) {
+      const field = $<HTMLInputElement>(':is(input, textarea)', f);
+      f.autocomplete = 'off';
+      field.value = String(typedOn(d)[f.id] ?? '');
+      f.oninput = () => keepTyped(d, { [f.id]: field.value });
+    }
   for (const c of $$<HTMLInputElement>('[data-step]'))
     c.onchange = () =>
       busy(null, async () => {
         const next = d.steps.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
         d.steps = next;
         try {
-          await update(d.id, { steps: next });
+          const at = Number(c.dataset.step),
+            { text } = next[at],
+            x = await changeSteps(d, l => {
+              // The same one, wherever another device has put it.
+              const n = l[at]?.text === text ? at : l.findIndex(s => s.text === text);
+              return l.map((s, i) => (i === n ? { ...s, done: next[at].done } : s));
+            });
+          // Another device's steps came with it.
+          if (secret && JSON.stringify(x.steps.map(s => s.text)) !== JSON.stringify(next.map(s => s.text))) keeping(() => again(x));
         } catch (e) {
           c.checked = !c.checked;
           d.steps = next.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
@@ -167,7 +241,17 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
         }
       });
   for (const b of $$<HTMLButtonElement>('[data-unstep]'))
-    b.onclick = () => busy(b, async () => again(await update(d.id, { steps: d.steps.filter((_, i) => i !== Number(b.dataset.unstep)) })));
+    b.onclick = () =>
+      busy(b, async () => {
+        const at = Number(b.dataset.unstep),
+          { text } = d.steps[at];
+        again(
+          await changeSteps(d, l => {
+            const n = l[at]?.text === text ? at : l.findIndex(s => s.text === text);
+            return l.filter((_, i) => i !== n);
+          }),
+        );
+      });
   for (const b of $$<HTMLButtonElement>('[data-unnote]'))
     b.onclick = () => {
       if (confirm(tx('dream.removeNoteAsk'))) void busy(b, async () => again(await removeNote(d.id, b.dataset.unnote!)));
@@ -181,12 +265,14 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
       const text = $<HTMLInputElement>(field, f).value.trim();
       if (!text) return;
       void busy($<HTMLButtonElement>('button', f), async () => {
-        again(await send(text));
+        const x = await send(text);
+        keepTyped(d, { [form.slice(1)]: '' });
+        again(x);
         $<HTMLInputElement>(`${form} ${field}`)?.focus();
       });
     };
   };
-  adding('#addStep', 'input', text => update(d.id, { steps: [...d.steps, { text, done: false }] }));
+  adding('#addStep', 'input', text => changeSteps(d, l => [...l, { text, done: false }]));
   adding('#addNote', 'textarea', text => addNote(d.id, text));
   if ($('#undone'))
     $('#undone').onclick = e =>
@@ -194,42 +280,86 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): voi
         again(await update(d.id, { status: 'ongoing' }));
         toast(tx('dream.back'));
       });
-  if ($('#done'))
-    $('#done').onclick = () =>
-      askDone(d, async x => {
-        again(x);
-        scrollTo({ top: 0, behavior: reducedMotion().matches ? 'auto' : 'smooth' });
-        fly();
-        if (x.memoryPhotos.length && !reducedMotion().matches) {
-          $('#big').innerHTML = `<div class="ph">${picture(cover({ ...x, memoryPhotos: [] }))}</div>`;
-          setTimeout(() => void turn(x, x.memoryPhotos), 900);
-        }
-      });
+  const ask = (): void =>
+    askDone(d, async x => {
+      again(x);
+      // Left, or closed, meanwhile.
+      if (location.hash !== here || !$('#big')) return;
+      scrollTo({ top: 0, behavior: reducedMotion().matches ? 'auto' : 'smooth' });
+      fly();
+      if (x.memoryPhotos.length && !reducedMotion().matches) {
+        $('#big').innerHTML = `<div class="ph">${picture(cover({ ...x, memoryPhotos: [] }))}</div>`;
+        setTimeout(() => {
+          if (location.hash === here && $('#big') && (!secret || dreamNow(x.id))) void turn(x, x.memoryPhotos);
+        }, 900);
+      }
+    });
+  if ($('#done')) $('#done').onclick = ask;
+  return ask;
 }
 
 /** « Let it fly »: the day, thanks to whom, a word and a photo. */
 function askDone(d: Dream, then: (d: Dream) => void): void {
-  const g = document.createElement('dialog');
-  g.innerHTML = `<form><h2>${h('done.title')}</h2><p class="soft">${esc(d.title)}</p>
-  <label class="f" for="dOn">${h('done.on')}</label><input type="date" id="dOn" max="${today()}" value="${esc(d.doneOn ?? today())}" required>
-  <label class="f" for="dThanks">${h('done.thanks')}</label><input type="text" id="dThanks" maxlength="120" placeholder="${h('done.thanksHint')}" value="${esc(d.thanks)}">
-  <label class="f" for="dMemory">${h('done.memory')}</label><textarea id="dMemory" rows="3" maxlength="4000">${esc(d.memory)}</textarea>
+  const g = document.createElement('dialog'),
+    typed = typedOn(d),
+    secret = inGarden(d),
+    // What another device changed since is not written over.
+    base = typedBase(d) ?? { ...d };
+  g.innerHTML = `<form ${secret ? 'autocomplete="off" spellcheck="false"' : ''}><h2>${h('done.title')}</h2><p class="soft">${esc(d.title)}</p>
+  <label class="f" for="dOn">${h('done.on')}</label><input type="date" id="dOn" max="${today()}" value="${esc(typed.dOn || (d.doneOn ?? today()))}" required>
+  <label class="f" for="dThanks">${h('done.thanks')}</label><input type="text" id="dThanks" maxlength="120" placeholder="${h('done.thanksHint')}" value="${esc(typed.dThanks || d.thanks)}">
+  <label class="f" for="dMemory">${h('done.memory')}</label><textarea id="dMemory" rows="3" maxlength="4000">${esc(typed.dMemory || d.memory)}</textarea>
   <label class="f" for="dPhoto">${h('done.photo')}</label><input type="file" id="dPhoto" accept="image/*" multiple>${dropHint()}
   <div class="row mt"><button class="btn">${h('done.blow')}</button><button type="button" class="btn ghost" data-no>${h('done.later')}</button></div></form>`;
   document.body.append(g);
-  g.onclose = () => g.remove();
+  const photos = $<HTMLInputElement>('#dPhoto', g);
+  if (secret) put(photos, typedFiles(d) as File[]);
+  g.oninput = g.onchange = () =>
+    keepTyped(d, { done: true, dOn: val('#dOn'), dThanks: val('#dThanks'), dMemory: val('#dMemory') }, filesOf(photos), base);
+  g.onclose = () => {
+    keepTyped(d, NOT_ASKED, [], null);
+    g.remove();
+  };
   $('[data-no]', g).onclick = () => g.close();
   addEventListener('hashchange', () => g.close(), { once: true });
   $<HTMLFormElement>('form', g).onsubmit = e => {
     e.preventDefault();
     void busy($<HTMLButtonElement>('.btn', g), async () => {
-      const x = await update(d.id, { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks'), memory: val('#dMemory') });
-      const { dream, failed } = await sendPhotos(d.id, 'memory', filesOf($<HTMLInputElement>('#dPhoto')));
-      g.close();
-      then(dream ?? x);
-      if (failed) toast(failed, 8000, true);
+      const b: DreamInput = { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks').trim(), memory: val('#dMemory').trim() },
+        files = filesOf(photos),
+        form = $<HTMLFormElement>('form', g);
+      let left: Blob[] = files;
+      const saved = async (x: Dream): Promise<void> => {
+        const apart = x.id !== d.id;
+        if (apart) {
+          // Kept beside another device's: what is left to send is its own, and nothing more is asked of the first one.
+          keepTyped(d, NOT_ASKED, [], null);
+          keepTyped(x, { done: true, dOn: b.doneOn ?? '', dThanks: b.thanks ?? '', dMemory: b.memory ?? '' }, files, x);
+        }
+        const { dream, failed } = await sendPhotos(x.id, 'memory', files, f => {
+          // Closed halfway, the garden gives back only those still to send.
+          left = left.filter(y => y !== f);
+          if (apart || g.isConnected) keepTyped(apart ? x : d, {}, left);
+        });
+        if (apart) keepTyped(x, NOT_ASKED, [], null);
+        g.close();
+        // It has a page of its own.
+        if (!apart) then(dream ?? x);
+        else go(href(MINE, 'd', x.id).slice(1));
+        if (failed) toast(failed, 8000, true);
+      };
+      // What would be typed now would not be sent.
+      form.inert = true;
+      try {
+        await saved(await update(d.id, b, secret ? base : undefined));
+      } catch (x) {
+        if (!(x instanceof Changed) || !secret || !g.isConnected) throw x;
+        askConflict(base, b, x.theirs, saved);
+      } finally {
+        form.inert = false;
+      }
     });
   };
-  takePhotos(g, '#dPhoto', { waits: true });
+  takePhotos(g, '#dPhoto', { waits: true, web: () => !secret });
   g.showModal();
 }

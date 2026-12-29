@@ -35,5 +35,7 @@
   "garden.noAccount": "この人は、グループに登録されているアドレスの descaps.ca アカウントをまだ持っていません。一度ログインするよう頼んでください。",
   "garden.guestTaken": "庭はすでにほかの人に公開されています。先にそのアクセスを終了してください。",
   "garden.devicesMax": "庭を開ける端末は最大 {max} 台です。先に一台外してください。",
-  "mail.appName": "Pissenlit"
+  "mail.appName": "Pissenlit",
+  "dream.changed": "この夢は別の端末で変更されました。ページを再読み込みして、もう一度お試しください。",
+  "garden.oldPage": "このページは古いため、庭を変更できません。文章をコピーしてから、ページを再読み込みしてください。"
 }
