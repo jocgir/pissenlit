@@ -1,16 +1,17 @@
 // What the garden's category has that the others do not: the way to manage it, what is wrong with it, and the forms that were
 // not saved. And the gardens opened to me, among the lists shared with me.
 import type { Dream } from '../../../shared/api.ts';
-import { GARDEN_ID } from '../../../shared/dream.ts';
+import { GARDEN_ID, isLocked } from '../../../shared/dream.ts';
 import { $, $$, esc } from '../dom.ts';
 import type { Draft } from '../drafts.ts';
 import { h, tx } from '../lang.ts';
 import { redraw } from '../nav.ts';
 import { href } from '../store.ts';
 import { delay, delayKnown, setDelay } from './lock.ts';
-import { attempt, draftOf, dropSecret, garden, keepSecret, mine, pending, resume } from './open.ts';
+import { halfway, wireHalfway } from './convert.ts';
+import { attempt, catOf, draftOf, dropSecret, keepSecret, mine, pending, resume, ring } from './open.ts';
 import { inGarden } from './source.ts';
-import { readGardens } from './vault.ts';
+import { readGardens, type Garden } from './vault.ts';
 import { wire } from './wire.ts';
 
 /** The dream as it was when « let it fly » was asked. */
@@ -29,20 +30,22 @@ export function keepTyped(d: Dream, fields: Draft, files?: Blob[], base?: Dream 
 export const typedOn = (d: Dream): Draft => (inGarden(d) && draftOf('page:' + d.id)?.fields) || {};
 export const typedFiles = (d: Dream): Blob[] => (inGarden(d) && draftOf('page:' + d.id)?.files) || [];
 
-export const gardenLinks = (): string => {
-  const g = garden()!.g;
-  return `<a class="btn ghost" href="#garden${g.owner ? '' : '=' + g.id}">${h('garden.manage')}</a>`;
-};
+/** What is done with a locked category: on the garden's own page when it is the only one. */
+export const manageAt = (g: Garden): string =>
+  !g.owner ? '#garden=' + g.id : ring()!.others.length ? '#garden=' + encodeURIComponent(catOf(g)) : '#garden';
+export const gardenLinks = (g: Garden): string => `<a class="btn ghost" href="${manageAt(g)}">${h('garden.manage')}</a>`;
 
-export function gardenNotes(host: HTMLElement): void {
-  const { g } = garden()!,
-    { lost, index, older } = g.wrong,
+export function gardenNotes(host: HTMLElement, g: Garden): void {
+  const { lost, index, older } = g.wrong,
     button = (id: string, label: string): string =>
       g.owner && !index ? `<div class="row"><button type="button" class="btn ghost sm" id="${id}">${label}</button></div>` : '';
   const bad = [
     index && h('garden.indexBad'),
     lost.length && h('garden.lost', { n: lost.length }) + (older ? '' : button('gForget', h('garden.forget'))),
     older && h('garden.older') + button('gOlder', h('garden.olderAccept')),
+    ring()?.broken && h('garden.ringBroken', { n: ring()!.broken }),
+    g.owner && g.about.from && halfway('from'),
+    g.owner && !g.about.from && g.about.leaving && halfway('leaving'),
   ].filter(Boolean);
   const drafts = mine() ? pending() : [];
   host.innerHTML = `${
@@ -65,14 +68,16 @@ export function gardenNotes(host: HTMLElement): void {
     b.onclick = () => {
       const [key] = b.dataset.resume!.split('~');
       resume(b.dataset.resume!);
-      location.hash = key === 'new' ? 'new&c=' + GARDEN_ID : 'edit=' + encodeURIComponent(key);
+      const c = String(draftOf('new')?.fields.category ?? '');
+      location.hash = key === 'new' ? 'new&c=' + encodeURIComponent(isLocked(c) ? c : GARDEN_ID) : 'edit=' + encodeURIComponent(key);
     };
   for (const b of $$('[data-throw]', host))
     b.onclick = () => {
       if (!confirm(tx('garden.draftDropAsk'))) return;
       dropSecret(b.dataset.throw!);
-      gardenNotes(host);
+      gardenNotes(host, g);
     };
+  wireHalfway(host, g);
   const forget = $<HTMLButtonElement>('#gForget', host),
     accept = $('#gOlder', host);
   if (forget)

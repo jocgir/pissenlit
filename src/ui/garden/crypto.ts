@@ -4,10 +4,13 @@
 //   passphrase --PBKDF2-SHA-256--> key --encrypts--> master key
 //   recovery code --HKDF-SHA-256--> key --encrypts--> master key
 //   a passkey's PRF secret --HKDF-SHA-256--> key --encrypts--> master key (the owner's passkey), or data key (the guest's)
+//   master key --encrypts--> the master key of each other locked category, which has its own data keys and its own guest
 //   master key --encrypts--> data key (one per « generation »; ending someone's access makes a new one)
-//   data key --encrypts--> the index, the entries, the photos; a journal, within its entry, is first under the master key
+//   data key --encrypts--> the index, the entries, the photos; a journal, within its entry, is first under
+//     the master key, as is where the entry or the category comes from: it would tell a guest that there are others
 //   invitation code --HKDF-SHA-256--> key --encrypts--> data key; then the guest's passphrase --PBKDF2--> key --encrypts--> data key
-// A guest never holds the master key: a new data key is out of their reach, and the owner keeps the same passphrase and code.
+// A guest never holds a master key: a new data key is out of their reach, as are the owner's other locked categories, and the
+// owner keeps the same passphrase and code.
 //
 // Encrypted bytes: format (1 byte) · IV (12 bytes, random each time) · AES-GCM's output (with its 16-byte tag). What they are
 // (kind, garden, generation, id, version…) is authenticated with them: moved elsewhere, they no longer open.
@@ -51,7 +54,12 @@ export type Place = readonly [
     | 'entry'
     | 'journal'
     | 'photo'
-    | 'draft',
+    | 'draft'
+    | 'ring'
+    | 'own'
+    | 'about'
+    | 'kept'
+    | 'seen',
   garden: string,
   ...more: (string | number)[],
 ];

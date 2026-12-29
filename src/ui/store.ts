@@ -2,7 +2,7 @@
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
 import type { Dream, DreamInput, ListView, ShareGroup, Step } from '../../shared/api.ts';
-import { GARDEN_ID, isCategory, sinceRank, type PhotoKind } from '../../shared/dream.ts';
+import { isCategory, isLocked, sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
 import { closedError, fresh, old, theirs } from './garden/open.ts';
 import * as garden from './garden/source.ts';
@@ -89,17 +89,18 @@ const moving = async (d: Promise<Dream>): Promise<Dream> => {
   }
 };
 export const create = async (b: DreamInput): Promise<Dream> =>
-  b.category === GARDEN_ID ? garden.create(b) : put(await api<Dream>('POST', '/dreams', b));
+  isLocked(b.category) ? garden.create(b) : put(await api<Dream>('POST', '/dreams', b));
 /**
- * Changes a dream, which moves into my garden or out of it when its category says so: its id is then another. `base`: for one
+ * Changes a dream, which moves into a locked category, out of it or to another when its category says so: its id is then another. `base`: for one
  * of the garden, as it was read here; another change made to the same thing since is then refused (garden/source.ts, Changed).
  */
 export const update = async (id: string, b: DreamInput, base?: Dream): Promise<Dream> => {
   if (garden.isEntry(id)) {
     const { category, ...more } = b;
-    return category && category !== GARDEN_ID ? moving(garden.moveOut(id, b, base)) : garden.update(id, more, base);
+    if (!category || category === garden.categoryOf(id)) return garden.update(id, more, base);
+    return moving(isLocked(category) ? garden.moveBetween(id, b, base) : garden.moveOut(id, b, base));
   }
-  if (b.category === GARDEN_ID) return moving(garden.moveIn(id, b));
+  if (isLocked(b.category)) return moving(garden.moveIn(id, b));
   // One of the app's is a choice here, even the one that a category of my own goes by.
   return put(await api<Dream>('PUT', at(id), isCategory(b.category) ? { ...b, custom: null } : b));
 };

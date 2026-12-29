@@ -21,7 +21,7 @@ import { startDrops } from './drop.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
 import { viewSettings } from './settings.ts';
-import { GARDEN_ID } from '../../shared/dream.ts';
+import { GARDEN_ID, isLocked } from '../../shared/dream.ts';
 import { viewDoor, viewGarden } from './garden/door.ts';
 import { closedHere, mine, theirs } from './garden/open.ts';
 import { isEntry } from './garden/source.ts';
@@ -56,7 +56,7 @@ function show(): Promise<void> {
   }
   if (place.kind === 'mine' && !mine()) {
     const one = edit ?? dream;
-    if (category === GARDEN_ID || (one && isEntry(one)) || ((one || h.has('new')) && closedHere())) return viewDoor('');
+    if (isLocked(category) || (one && isEntry(one)) || ((one || h.has('new')) && closedHere())) return viewDoor('');
   }
   if (edit) return viewForm(edit, null);
   if (h.has('new')) return viewForm(null, category);

@@ -1,16 +1,31 @@
 // The open garden as a source of dreams: the lists' pages, a dream's page and the form show and change its entries as they do
 // any dream (store.ts sends here what is the garden's). Nothing here is sent in clear, but what leaves the garden on purpose.
-import type { Deleted, Dream, DreamInput, EraseInput, ListView, Step } from '../../../shared/api.ts';
-import { GARDEN_ID, LIMITS, sinceRank, type PhotoKind } from '../../../shared/dream.ts';
+import type { CategoryView, Deleted, Dream, DreamInput, EraseInput, ListView, Step } from '../../../shared/api.ts';
+import { GARDEN_ID, isLocked, LIMITS, sinceRank, type Drawing, type PhotoKind } from '../../../shared/dream.ts';
 import { clip, safeUrl } from '../../../shared/text.ts';
 import { api, upload } from '../api.ts';
 import { dropDraft } from '../drafts.ts';
 import { tx } from '../lang.ts';
 import { today } from '../words.ts';
 import { clean, shotsOf, type Content, type Credit, type Shot } from './content.ts';
-import { b64, newId, Unopened } from './crypto.ts';
+import { b64, newId, Unopened, type Bytes } from './crypto.ts';
 import { during } from './lock.ts';
-import { decrypt, decrypted, garden, keepPicture, mine, pictureOf, said } from './open.ts';
+import {
+  catOf,
+  decrypt,
+  decrypted,
+  garden,
+  holder,
+  isOpen,
+  keepPicture,
+  mine,
+  nameOf,
+  ofCat,
+  pictureOf,
+  ring,
+  said,
+  shown,
+} from './open.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden } from './vault.ts';
 
 /** Another device changed the same thing of a dream (or deleted it: null) since it was read here. */
@@ -25,9 +40,9 @@ export class Changed extends Error {
 /** Every entry this page has seen, open or not: what is done with one must never go to the server as for a dream in clear. */
 const seen = new Set<string>();
 export const isEntry = (id: string): boolean => seen.has(id);
-export const inGarden = (d: Pick<Dream, 'custom'>): boolean => d.custom?.id === GARDEN_ID;
+export const inGarden = (d: Pick<Dream, 'custom'>): boolean => isLocked(d.custom?.id);
 
-export function toDream({ id, content: c }: Entry, own = true): Dream {
+export function toDream({ id, content: c }: Entry, g: Garden): Dream {
   seen.add(id);
   const photos = (memory: boolean): Dream['photos'] =>
     c.photos
@@ -38,7 +53,7 @@ export function toDream({ id, content: c }: Entry, own = true): Dream {
     title: c.title,
     // The app's own that it would go by: never shown.
     category: 'joy',
-    custom: { id: GARDEN_ID, drawing: 'sprout' },
+    custom: { id: catOf(g), drawing: g.drawing },
     since: c.since,
     why: c.text || null,
     url: c.url,
@@ -51,28 +66,25 @@ export function toDream({ id, content: c }: Entry, own = true): Dream {
     photos: photos(false),
     memoryPhotos: photos(true),
     created: c.created,
-    ...(own ? { own: { audience: 'private', shares: [], inbox: false, notes: c.notes, updated: c.updated } } : {}),
+    ...(g.owner ? { own: { audience: 'private', shares: [], inbox: false, notes: c.notes, updated: c.updated } } : {}),
   };
 }
 const oldest = (ds: Dream[]): Dream[] =>
   ds.sort((a, b) => sinceRank(a.since).localeCompare(sinceRank(b.since)) || a.created.localeCompare(b.created));
 
 /**
- * My list with the garden among its categories, closed or open, and its dreams when it is open. `settings`: its category
- * only, and even when it is hidden.
+ * My list with the locked categories among the others, and their dreams, when they are open; closed, only one that says
+ * neither what they are nor how many. `settings`: the categories only, and even when that one is hidden.
  */
 export function withGarden(list: ListView, settings = false): ListView {
   const at = list.own?.garden,
-    g = mine();
-  if (!at || (at.hidden && !g && !settings)) return list;
-  const categories = [...list.categories];
-  categories.splice(at.at, 0, {
-    id: GARDEN_ID,
-    name: g?.name ?? tx('garden.title'),
-    drawing: 'sprout',
-    ...(g ? { count: g.entries.size } : { locked: true }),
-  });
-  const more = g && !settings ? [...g.entries.values()].map(e => toDream(e)) : [];
+    all = ring();
+  if (!at || (at.hidden && !all && !settings)) return list;
+  const closed: CategoryView = { id: GARDEN_ID, name: tx('garden.tile'), drawing: 'sprout', locked: true },
+    categories = all
+      ? all.among(list.categories, at.at, g => ({ id: catOf(g), name: nameOf(g), drawing: g.drawing, count: g.entries.size }))
+      : [...list.categories.slice(0, at.at), closed, ...list.categories.slice(at.at)];
+  const more = settings ? [] : (all?.all ?? []).flatMap(g => [...g.entries.values()].map(e => toDream(e, g)));
   return { ...list, categories, dreams: more.length ? oldest([...list.dreams, ...more]) : list.dreams };
 }
 /** The garden opened to me, as a list of one category. */
@@ -80,19 +92,24 @@ export function guestList(): ListView {
   const { g, who } = garden()!;
   return {
     name: who,
-    categories: [{ id: GARDEN_ID, name: g.name ?? tx('garden.of', { name: who }), drawing: 'sprout' }],
-    dreams: oldest([...g.entries.values()].map(e => toDream(e, false))),
+    categories: [{ id: GARDEN_ID, name: g.name ?? tx('garden.of', { name: who }), drawing: g.drawing }],
+    dreams: oldest([...g.entries.values()].map(e => toDream(e, g))),
   };
 }
+/** The locked category an entry is in. */
+export const categoryOf = (id: string): string | undefined => {
+  const g = holder(id);
+  return g && catOf(g);
+};
 /** A dream of the open garden, as it is now. */
 export function dreamNow(id: string): Dream | null {
-  const o = garden(),
-    e = o?.g.entries.get(id);
-  return e ? toDream(e, o!.g.owner) : null;
+  const g = holder(id),
+    e = g?.entries.get(id);
+  return e ? toDream(e, g!) : null;
 }
 /** The first photo of each dream first, then the others. */
 async function decryptAll(coversOnly: boolean): Promise<boolean> {
-  const all = [...(garden()?.g.entries.values() ?? [])].map(e => e.content),
+  const all = shown().flatMap(g => [...g.entries.values()].map(e => e.content)),
     covers = all.map(c => (c.status === 'done' && c.memoryPhotos[0]) || c.photos[0]).filter(Boolean);
   return decrypt(coversOnly ? covers : [...new Set([...covers, ...all.flatMap(c => c.photos)])], coversOnly);
 }
@@ -101,7 +118,7 @@ export async function asTheyOpen(draw: () => void): Promise<void> {
   const g = garden()?.g;
   if (!g) return;
   for (const covers of [true, false]) {
-    const ids = [...g.entries.values()].flatMap(e => e.content.photos),
+    const ids = shown().flatMap(x => [...x.entries.values()].flatMap(e => e.content.photos)),
       before = ids.filter(p => decrypted([p])).length;
     await decryptAll(covers);
     if (garden()?.g !== g) return;
@@ -110,26 +127,52 @@ export async function asTheyOpen(draw: () => void): Promise<void> {
 }
 /** The entries deleted lately, for the bin. */
 export const binned = (): Deleted[] =>
-  [...(mine()?.bin.values() ?? [])].map(e => {
-    seen.add(e.id);
-    return { id: e.id, title: e.content.title, deleted: e.deleted! };
-  });
+  (ring()?.every ?? []).flatMap(g =>
+    [...g.bin.values()].map(e => {
+      seen.add(e.id);
+      return { id: e.id, title: e.content.title, deleted: e.deleted! };
+    }),
+  );
 
-/** Runs a change on my open garden, which does not close meanwhile. Closed right after, nothing of it is given back. */
-async function doing<T>(fn: (g: Garden) => Promise<T>): Promise<T> {
-  const g = mine();
+/** Runs a change on one of my open gardens, which does not close meanwhile. Closed right after, nothing of it is given back. */
+async function doing<T>(g: Garden | undefined, fn: (g: Garden) => Promise<T>): Promise<T> {
   let r: T;
   try {
-    if (!g) throw new Unopened();
+    if (!mine()) throw new Unopened();
+    // Its category is open, and it is no longer there: deleted for long, or its category turned off elsewhere.
+    if (!g) throw new Changed(null);
     r = await during(() => fn(g));
-    if (mine() !== g) throw new Unopened();
+    if (!isOpen(g)) throw new Unopened();
   } catch (e) {
     throw said(e, 'garden.closed');
   }
   return r;
 }
-/** Gives my garden another name among the categories, encrypted like the rest; '': none of its own. */
-export const rename = (name: string): Promise<void> => doing(g => g.rename(clip(name, LIMITS.category)));
+/**
+ * Keeps the order of my categories as they are shown (by their ids here). The server gets that of those in clear, where one
+ * stands for all the locked ones; the rest is encrypted.
+ */
+export async function saveOrder(ids: string[]): Promise<void> {
+  const all = ring(),
+    order: string[] = [];
+  for (const id of ids)
+    if (!isLocked(id)) order.push(id);
+    else if (!order.includes(GARDEN_ID)) order.push(GARDEN_ID);
+  await api('PUT', '/list', { order });
+  if (!all?.others.length) return;
+  const keys = ids.flatMap(id => {
+    const g = isLocked(id) ? ofCat(id) : null;
+    return g ? [all.keyOf(g)] : g === null ? [id] : [];
+  });
+  await during(() => all.saveOrder(keys, order.indexOf(GARDEN_ID)));
+}
+/** Gives a locked category another name and another drawing, encrypted like the rest. */
+export const describe = (cat: string, name: string, drawing: Drawing): Promise<void> =>
+  doing(ofCat(cat), g => {
+    const is = clip(name, LIMITS.category);
+    return g.describe({ name: is === tx('garden.title') ? null : is, drawing });
+  });
+const J = JSON.stringify;
 const tooLong = (): Error => Object.assign(new Error(), { code: 'garden.tooLong' });
 const address = (x: string | null | undefined): string | null => {
   const u = clip(x, LIMITS.url) && safeUrl(x);
@@ -152,7 +195,6 @@ function patched(c: Content, b: DreamInput): Content {
   }
   return clean(n);
 }
-const J = JSON.stringify;
 /** Whether another device changed the very fields that `b` changes, since `base` was read. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (['title', 'since', 'why', 'url', 'due', 'thanks', 'memory', 'status', 'doneOn', 'steps'] as const).some(
@@ -171,14 +213,14 @@ async function change(g: Garden, id: string, make: (e: Entry) => Next): Promise<
     } catch (x) {
       if (!(x instanceof Conflict)) throw x;
       if (x.theirs && i < 4) continue;
-      throw new Changed(x.theirs && toDream(x.theirs));
+      throw new Changed(x.theirs && toDream(x.theirs, g));
     }
     const saved = g.entries.get(id);
     if (!saved) throw new Unopened();
     return saved;
   }
 }
-const edit = (id: string, make: (e: Entry) => Next): Promise<Dream> => doing(async g => toDream(await change(g, id, make)));
+const edit = (id: string, make: (e: Entry) => Next): Promise<Dream> => doing(holder(id), async g => toDream(await change(g, id, make), g));
 
 /**
  * The last one that could not be made, or not be seen made, the garden closing meanwhile: tried again as it was, it is there
@@ -187,22 +229,27 @@ const edit = (id: string, make: (e: Entry) => Next): Promise<Dream> => doing(asy
 let trying: { key: string; id: string; created: string } | null = null;
 const salt = newId();
 export const create = (b: DreamInput): Promise<Dream> =>
-  doing(async g => {
+  doing(ofCat(b.category!), async g => {
     const key = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(J([salt, g.id, b])))));
     if (trying?.key !== key) trying = { key, id: newId(), created: new Date().toISOString() };
     const { id, created } = trying;
     await g.save(id, 0, patched(clean({ created }), b), []);
     const e = g.entries.get(id);
-    if (!e || mine() !== g) throw new Unopened();
+    if (!e || !isOpen(g)) throw new Unopened();
     trying = null;
-    return toDream(e);
+    return toDream(e, g);
   });
 /** `base`: the dream as it was read here. Without it, the fields changed are written over whatever they say now. */
 export const update = (id: string, b: DreamInput, base?: Dream): Promise<Dream> =>
-  edit(id, e => {
-    if (base && clash(toDream(e), b, base)) throw new Changed(toDream(e));
-    return { what: patched(e.content, b), shots: shotsOf(e.content) };
-  });
+  doing(holder(id), async g =>
+    toDream(
+      await change(g, id, e => {
+        if (base && clash(toDream(e, g), b, base)) throw new Changed(toDream(e, g));
+        return { what: patched(e.content, b), shots: shotsOf(e.content) };
+      }),
+      g,
+    ),
+  );
 export const changeSteps = (id: string, make: (steps: Step[]) => Step[]): Promise<Dream> =>
   edit(id, ({ content: c }) => ({ what: patched(c, { steps: make(c.steps) }), shots: shotsOf(c) }));
 export function addNote(id: string, text: string): Promise<Dream> {
@@ -221,7 +268,7 @@ export async function setPhoto(id: string, kind: PhotoKind, b: Blob): Promise<Dr
   const bytes = new Uint8Array(await b.arrayBuffer()),
     memory = kind === 'memory';
   let before: string[] = [];
-  return doing(async g => {
+  return doing(holder(id), async g => {
     const e = await change(g, id, ({ content: c }) => {
       const shots = shotsOf(c);
       if (shots.filter(s => s.memory === memory).length >= LIMITS.photos) throw new Error(tx('garden.photosMax', { max: LIMITS.photos }));
@@ -230,7 +277,7 @@ export async function setPhoto(id: string, kind: PhotoKind, b: Blob): Promise<Dr
     });
     const added = e.content.photos.filter(p => !before.includes(p));
     if (added.length === 1) keepPicture(added[0], b);
-    return toDream(e);
+    return toDream(e, g);
   });
 }
 export const dropPhoto = (id: string, photo: string): Promise<Dream> => withShots(id, l => l.filter(s => s.is !== photo));
@@ -245,19 +292,19 @@ export function sortPhotos(id: string, order: string[]): Promise<Dream> {
   const rank = (s: Shot): number => (order.includes(s.is as string) ? order.indexOf(s.is as string) : order.length);
   return withShots(id, l => l.sort((a, b) => rank(a) - rank(b)));
 }
-export const remove = (id: string): Promise<void> => doing(g => g.remove(id, g.entries.get(id)?.version ?? 0));
-export const restore = (id: string): Promise<void> => doing(g => g.restore(id));
+export const remove = (id: string): Promise<void> => doing(holder(id), g => g.remove(id, g.entries.get(id)?.version ?? 0));
+export const restore = (id: string): Promise<void> => doing(holder(id), g => g.restore(id));
 /** What could not be saved over another device's change, beside it. Gives the new dream, and how many photos are gone. */
 /** `at`: its id, the same when it is tried again. */
 export const saveCopy = (base: Dream, b: DreamInput, at: string): Promise<{ dream: Dream; missing: number }> =>
-  doing(async g => {
+  doing(holder(base.id) ?? ofCat(base.custom!.id), async g => {
     const { what, shots } = fromDream(base);
     // Tried before without an answer: it may be there.
     await g.load();
     const missing = g.entries.has(at) ? 0 : (await g.saveCopy(patched(what, b), shots, at)).missing,
       e = g.entries.get(at);
     if (!e) throw new Unopened();
-    return { dream: toDream(e), missing };
+    return { dream: toDream(e, g), missing };
   });
 
 /** What an entry says, from a dream; its photos by their ids. */
@@ -295,14 +342,40 @@ async function erase(d: Dream): Promise<boolean> {
   }
   return true;
 }
+/** Whether an entry is this one, as the server gives it back: its words, its photos, in order, and whose they are. */
+async function whole(g: Garden, e: Entry | undefined, what: Content, shots: Shot[]): Promise<boolean> {
+  if (!e || words(e.content) !== words(what) || e.content.photos.length !== shots.length) return false;
+  const there = shotsOf(e.content);
+  for (const [n, s] of shots.entries()) {
+    if (!!there[n].memory !== !!s.memory || J(there[n].credit) !== J(s.credit)) return false;
+    if (b64(await g.photo(e.content.photos[n])) !== b64(s.is as Uint8Array)) return false;
+  }
+  return true;
+}
+/** Saves an entry that comes from elsewhere (`what.moved`: from what), and reads it again; there already, whole, it is that one. */
+async function comeIn(g: Garden, what: Content, shots: Shot[]): Promise<Entry> {
+  await g.load();
+  // From a time it stopped before the other was erased.
+  let there: string | undefined;
+  for (const e of g.entries.values()) if (e.content.moved === what.moved && (await whole(g, e, what, shots))) there = e.id;
+  if (!there) {
+    there = await g.save(null, 0, what, shots);
+    // As the server gives it back, and not as it was sent.
+    await g.load();
+    if (!(await whole(g, g.entries.get(there), what, shots))) throw new Damaged();
+  }
+  const made = g.entries.get(there);
+  if (!made) throw new Unopened();
+  return made;
+}
 const words = (c: Content): string => J({ ...clean({ ...c, photos: [], memoryPhotos: [], credits: {} }), updated: '' });
 
 /**
  * A dream goes into the garden: encrypted and saved, then read again from the server and compared, words and photos; only then
  * is the one in clear erased, for good. Stopped anywhere, one of the two is whole, and doing it again finishes it.
  */
-export const moveIn = (id: string, b: DreamInput): Promise<Dream> =>
-  doing(async g => {
+export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Promise<Dream> =>
+  doing(into, async g => {
     for (let i = 1; ; i++) {
       const d = (await inClear()).find(x => x.id === id);
       if (!d) throw new Error(tx('dream.gone'));
@@ -324,28 +397,7 @@ export const moveIn = (id: string, b: DreamInput): Promise<Dream> =>
         if (!r.ok) throw new Error(tx('common.serverDown'));
         shots.push({ ...s, is: new Uint8Array(await r.arrayBuffer()) });
       }
-      const whole = async (e: Entry | undefined): Promise<boolean> => {
-        if (!e || words(e.content) !== words(what) || e.content.photos.length !== shots.length) return false;
-        // Its photos are in order: the dream's, then the memory's.
-        const there = shotsOf(e.content);
-        for (const [n, s] of shots.entries()) {
-          if (!!there[n].memory !== !!s.memory || J(there[n].credit) !== J(s.credit)) return false;
-          if (b64(await g.photo(e.content.photos[n])) !== b64(s.is as Uint8Array)) return false;
-        }
-        return true;
-      };
-      await g.load();
-      // There already, whole: from a time it stopped before the other was erased.
-      let there: string | undefined;
-      for (const e of g.entries.values()) if (e.content.moved === id && (await whole(e))) there = e.id;
-      if (!there) {
-        there = await g.save(null, 0, what, shots);
-        // As the server gives it back, and not as it was sent.
-        await g.load();
-        if (!(await whole(g.entries.get(there)))) throw new Damaged();
-      }
-      const made = g.entries.get(there);
-      if (!made) throw new Unopened();
+      const made = await comeIn(g, what, shots);
       let gone: boolean;
       try {
         gone = await erase(d);
@@ -356,27 +408,61 @@ export const moveIn = (id: string, b: DreamInput): Promise<Dream> =>
         dropDraft(id);
         // This browser kept its photos: asked for again, they are no longer there.
         for (const url of urls.values()) void fetch(url, { credentials: 'same-origin', cache: 'reload' }).catch(() => {});
-        if (mine() !== g) throw new Unopened();
+        if (!isOpen(g)) throw new Unopened();
         for (const [n, s] of shots.entries()) keepPicture(made.content.photos[n], new Blob([s.is as Uint8Array<ArrayBuffer>]));
-        return toDream(made);
+        return toDream(made, g);
       }
       // Changed on another device since it was read: what was made goes to the garden's bin, and it is done again.
-      await g.remove(there, made.version);
+      await g.remove(made.id, made.version);
       if (i === 3) throw new Changed(d);
     }
   });
 
 /**
+ * An entry goes from one locked category to another, each with its own key and its own guest: encrypted and saved there, read
+ * again, and only then does the first go, to the bin of the category it was in.
+ */
+export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dream> =>
+  doing(holder(id), async from => {
+    const e = from.entries.get(id),
+      to = ofCat(b.category!);
+    if (!e || !to) throw new Changed(null);
+    if (base && clash(toDream(e, from), b, base)) throw new Changed(toDream(e, from));
+    const shots: Shot[] = [];
+    for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
+    // Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
+    const made = await comeIn(to, { ...patched(e.content, b), moved: `${id}/${e.version}` }, shots);
+    try {
+      await from.remove(id, e.version);
+    } catch (x) {
+      // Without an answer, it may be in the bin already.
+      if (unsure(x) && !(x instanceof Conflict)) await from.load();
+      if (!from.bin.has(id)) {
+        // Changed since on another device, or not removed: it stays where it was, once.
+        await to.remove(made.id, made.version);
+        if (x instanceof Conflict) throw new Changed(x.theirs && toDream(x.theirs, from));
+        throw x;
+      }
+    }
+    if (!isOpen(to)) throw new Unopened();
+    for (const [n, s] of shots.entries()) keepPicture(made.content.photos[n], s.is as Bytes);
+    return toDream(made, to);
+  });
+
+/** It did not go, and what was made in clear may still be there: the one thing to say first (convert.ts). */
+export class Half extends Error {}
+const half = (x: unknown): Half => new Half(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
+/**
  * An entry leaves the garden: a private dream is made with all of it, read again, and only then does the entry go, to the
  * garden's bin. Stopped before, what was made in clear is erased.
  */
 export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream> =>
-  doing(async g => {
+  doing(holder(id), async g => {
     const e = g.entries.get(id);
     if (!e) throw new Changed(null);
-    if (base && clash(toDream(e), b, base)) throw new Changed(toDream(e));
-    const was = toDream(e),
-      // Every field, so that all of it is as the server will keep it.
+    const was = toDream(e, g);
+    if (base && clash(was, b, base)) throw new Changed(was);
+    const // Every field, so that all of it is as the server will keep it.
       c = patched(e.content, { ...was, category: undefined, custom: null, ...b }),
       notes = c.notes.flatMap(({ text, created: when }) => (text.trim() ? [{ text: text.trim(), created: when }] : [])),
       photos: { blob: Blob; shot: Shot }[] = [];
@@ -426,25 +512,40 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       }
       return true;
     };
-    const before = new Set((await inClear()).map(d => d.id)),
+    const clear = await inClear(),
+      // Perhaps of a time it was cut: made in clear in that category, and the entry still here. Its photos will tell.
+      cut = clear.filter(d => g.about.leaving && d.custom?.id === g.about.leaving && d.created === c.created && isIt(d)),
+      before = new Set(clear.map(d => d.id)),
       // The title alone could be that of one written meanwhile on another device.
-      made = async (): Promise<Dream | undefined> =>
-        (await inClear()).find(
+      made = async (): Promise<Dream[]> =>
+        (await inClear()).filter(
           d =>
             !before.has(d.id) &&
-            d.created === c.created &&
             (!b.category || (d.custom?.id ?? d.category) === b.category) &&
             !d.photos.length &&
             !d.memoryPhotos.length &&
             isIt(d),
         );
     let d = await api<Dream>('POST', '/dreams', body).catch(async x => {
+      if (!unsure(x)) throw x;
       // No answer: is it there?
-      const is = unsure(x) ? await made() : undefined;
-      if (!is) throw x;
-      return is;
+      const all = await made().catch(() => {
+          throw half(x);
+        }),
+        is = all.find(d => d.created === c.created);
+      if (is) return is;
+      // The server changes a date ahead of its clock: likely this one, but not surely. It is left, and said.
+      throw all.length ? half(x) : x;
     });
     let removing = false;
+    const done = async (): Promise<Dream> => {
+      // One that holds anything else, a photo added since say, stays: twice is better than lost.
+      for (const x of cut)
+        await within(x)
+          .then(yes => yes && erase(x))
+          .catch(() => false);
+      return d;
+    };
     try {
       for (const { blob, shot } of photos) {
         const kind: PhotoKind = shot.memory ? 'memory' : 'dream';
@@ -462,18 +563,19 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       // Without an answer, the entry may be in the bin already. As long as it is not known, nothing is erased.
       if (removing && unsure(x) && !(x instanceof Conflict) && !(x instanceof Unopened))
         await g.load().catch(() => {
-          throw new Error(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
+          throw half(x);
         });
       // Not left in clear, unless the entry did go.
-      if (g.bin.has(id)) return d;
+      // Gone by another device's doing before this one was whole: the other one stays too.
+      if (g.bin.has(id)) return removing ? done() : d;
       const is = await inClear()
         .then(l => l.find(y => y.id === d.id))
         .catch(() => d);
       // What was added to it meanwhile, from the list say, is nowhere else: it stays, and that is said.
       const gone = !is || (isIt(is) && (await within(is).catch(() => false)) && (await erase(is).catch(() => false)));
-      if (!gone) throw new Error(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
-      if (x instanceof Conflict) throw new Changed(x.theirs && toDream(x.theirs));
+      if (!gone) throw half(x);
+      if (x instanceof Conflict) throw new Changed(x.theirs && toDream(x.theirs, g));
       throw x;
     }
-    return d;
+    return done();
   });

@@ -21,8 +21,12 @@ export const CATEGORIES = [
 export type Category = (typeof CATEGORIES)[number];
 export const isCategory = (x: unknown): x is Category => (CATEGORIES as readonly unknown[]).includes(x);
 
-/** The garden among the categories: its id, on its owner's list. No dream on the server is ever in it. */
+/**
+ * The garden among the categories: its id, on its owner's list. No dream on the server is ever in it. Closed, it stands for
+ * every locked category; open, for the first one, and each other has an id of the page's own, `garden:…`.
+ */
 export const GARDEN_ID = 'garden';
+export const isLocked = (id: string | null | undefined): boolean => id === GARDEN_ID || !!id?.startsWith(GARDEN_ID + ':');
 
 /** The drawings that stand for a photo (src/ui/scenes.ts), and those of each category. */
 export const DRAWINGS = [

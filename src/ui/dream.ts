@@ -7,7 +7,7 @@ import type { Draft } from './drafts.ts';
 import { fly } from './dandelion.ts';
 import { askConflict } from './garden/conflict.ts';
 import { keepTyped, typedBase, typedFiles, typedOn } from './garden/extras.ts';
-import { decrypt, garden } from './garden/open.ts';
+import { decrypt, garden, holder, whoOf } from './garden/open.ts';
 import { Changed, dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
@@ -78,8 +78,12 @@ const journal = (d: Dream): string =>
     .join(
       '',
     )}<form class="add" id="addNote"><textarea rows="2" maxlength="4000" aria-label="${h('dream.newNote')}" placeholder="${h('dream.newNote')}" required></textarea><button class="btn ghost">${h('dream.addNote')}</button></form><p class="hint">${h(inGarden(d) ? 'garden.journalHint' : 'dream.journalHint')}</p></section>`;
-/** Who sees a dream of my garden, in a sentence. Plain text. */
-const gardenSees = (): string => (garden()?.who ? tx('garden.sees', { name: garden()!.who }) : tx('garden.seesNobody'));
+/** Who sees a dream of a locked category of mine, in a sentence. Plain text. */
+const gardenSees = (d: Dream): string => {
+  const g = holder(d.id),
+    name = g && whoOf(g);
+  return name ? tx('garden.sees', { name }) : tx('garden.seesNobody');
+};
 
 export async function viewDream(p: Place, id: string): Promise<void> {
   const o = await open(p);
@@ -148,7 +152,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   ${done ? '' : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${d.due ? ` · ${esc(d.due)}` : ''}</p>`}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
-  ${own ? `${journal(d)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(secret ? gardenSees() : whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
+  ${own ? `${journal(d)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(secret ? gardenSees(d) : whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
 
   // Which drawing of the page this is.
   const mark = String(++drawn);

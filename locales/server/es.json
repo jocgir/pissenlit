@@ -31,6 +31,7 @@
   "garden.exists": "Ya tienes un jardín. Recarga la página.",
   "garden.changed": "El jardín ha cambiado en otro dispositivo. Inténtalo de nuevo.",
   "garden.locked": "Abre primero el jardín con tu frase secreta.",
+  "garden.ringMax": "Ya tienes {max, number} categorías bloqueadas.",
   "garden.tooMany": "Tu jardín ha alcanzado el límite de {max, number} entradas.",
   "garden.noAccount": "Esta persona todavía no tiene una cuenta de descaps.ca con la dirección que conoce el grupo. Pídele que inicie sesión una primera vez.",
   "garden.guestTaken": "El jardín ya está abierto a alguien. Termina primero ese acceso.",

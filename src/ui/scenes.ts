@@ -242,3 +242,6 @@ export const scenesOf = (c: Category): string[] => DRAWN[c].map(drawing);
 /** The drawing of a dream without a photo: always the same one of its category's. */
 export const sceneFor = (c: Category, id: string): string =>
   drawing(DRAWN[c][[...id].reduce((n, x) => n + x.charCodeAt(0), 0) % DRAWN[c].length]);
+/** What is locked, beside its name. */
+export const LOCK =
+  '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="11" width="15" height="9.5" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';

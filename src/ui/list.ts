@@ -1,20 +1,20 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
 import type { Dream, ListView, SharedList } from '../../shared/api.ts';
-import { CATEGORIES, GARDEN_ID, isCategory, placeIn, type Status } from '../../shared/dream.ts';
+import { CATEGORIES, isCategory, isLocked, placeIn, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
 import { dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
 import { gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
-import { garden, mine, onClose } from './garden/open.ts';
+import { garden, mine, ofCat, onClose } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden } from './garden/source.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
 import { firstPhotos, rotateTiles } from './rotate.ts';
-import { drawing, scenesOf } from './scenes.ts';
+import { drawing, LOCK, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, see, shareGroups, type Place } from './store.ts';
 import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures, sinceOf } from './words.ts';
@@ -83,8 +83,6 @@ function flow(
   host.innerHTML = `<div>${html}</div>`;
   rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)], spares);
 }
-const LOCK =
-  '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="11" width="15" height="9.5" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
 /** Draws part of a page again, the keyboard's focus staying where it was. */
 function inPlace(host: HTMLElement, draw: () => void): void {
   if (!host.isConnected) return;
@@ -121,7 +119,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   }</div><div class="tiles">${shown
     .map(
       (c, i) =>
-        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${list.categories.some(x => x.id === c.id && x.locked) ? LOCK + h('garden.locked') : c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
+        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${isLocked(c.id) && list.categories.some(x => x.id === c.id && !x.locked) ? LOCK : ''}${list.categories.some(x => x.id === c.id && x.locked) ? LOCK + h('garden.open') : c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
   flow(
@@ -225,17 +223,18 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
     location.replace(href(p));
     return;
   }
-  const secret = c === GARDEN_ID;
+  const secret = isLocked(c),
+    g = ofCat(c);
   // Closed while it was read: its door.
-  if (secret && !garden()) return void redraw();
+  if (secret && !g) return void redraw();
   const name = nameIn(o.list, c),
     guest = p.kind === 'garden';
   if (secret) document.title = tx('layout.appName');
   else pageTitle(name);
-  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${guest ? '#shared' : href(p)}">‹ ${h(guest ? 'shared.title' : 'home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1><div class="row">${secret ? gardenLinks() : ''}${
+  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${guest ? '#shared' : href(p)}">‹ ${h(guest ? 'shared.title' : 'home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1><div class="row">${g ? gardenLinks(g) : ''}${
     p.kind === 'mine' ? `<a class="btn" href="#new&c=${encodeURIComponent(c)}">${h('home.addDream')}</a>` : ''
   }</div></div>${secret ? '<div id="gNotes"></div>' : ''}<p class="soft">${h('home.oldestFirst')}</p><div id="results"></div></main>${footer()}`;
-  if (secret) gardenNotes($('#gNotes'));
+  if (g) gardenNotes($('#gNotes'), g);
   const host = $('#results');
   const show = (ds: Dream[]): void => flow(host, cards(ds, p), ds);
   const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
