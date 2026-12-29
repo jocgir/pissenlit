@@ -32,6 +32,7 @@ for (const m of ['GET', 'POST'])
 
 on('GET', '/list', (env, req, b, p, lang) => dreams.listView(env, req, lang));
 on('PUT', '/list', (env, req, b) => dreams.saveList(env, req, b));
+on('PUT', '/list/open', (env, req, b) => dreams.openDreams(env, req, b));
 on('PUT', '/list/link', (env, req, b) => dreams.saveLink(env, req, b));
 on('GET', '/list/as/:who', (env, req, b, { who }) => dreams.listAs(env, req, who));
 on('GET', '/share-options', (env, req, b, p, lang) => dreams.options(env, req, lang));

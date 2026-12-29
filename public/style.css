@@ -851,6 +851,16 @@ textarea {
 .sparts:disabled {
   opacity: 0.45;
 }
+.opens {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  column-gap: 22px;
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+#privates .sgroup {
+  margin-top: 12px;
+}
 .slab {
   font-size: 14px;
   font-weight: 800;

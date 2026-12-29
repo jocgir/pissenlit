@@ -17,7 +17,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
 - **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
-  secret link that can be ended. « See as… » shows what someone really sees.
+  secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
+  « See as… » shows what someone really sees.
 - A deleted dream can be brought back for 30 days; everything written can be downloaded as text.
 - Twelve languages, light and dark, installable.
 
@@ -29,7 +30,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 | for certain people | yes | no | yes | no |
 | private, to sort, or deleted | yes | no | no | no |
 
-Only the owner changes anything. The journal never leaves for anyone else. Who is in a group is read at each request:
+A new dream is private until its owner says otherwise. Only the owner changes anything. The journal never leaves for anyone else. Who is in a group is read at each request:
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
 

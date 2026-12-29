@@ -15,7 +15,7 @@ import {
   type Status,
 } from '../shared/dream.ts';
 import type { Lang } from 'descaps-common';
-import { clip, fail, json, now, parseList, rid, safeUrl } from './util.ts';
+import { clip, fail, inJson, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { BY_LINK, chosenShares, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
@@ -120,6 +120,16 @@ export async function saveList(env: Env, req: Request, b: Body): Promise<Respons
   if (stmts.length) await env.DB.batch(stmts);
   return json({ ok: true });
 }
+/** PUT /api/list/open { ids }: those of my private dreams follow my list from now on. Any other is left as it is. */
+export async function openDreams(env: Env, req: Request, b: Body): Promise<Response> {
+  const me = await needAccount(env, req);
+  if (!Array.isArray(b.ids) || b.ids.length > LIMITS.dreams || b.ids.some(x => typeof x !== 'string')) fail(400, 'dream.bad');
+  const r = await env.DB.prepare(`UPDATE dreams SET audience='list', updated=?
+    WHERE owner=? AND audience='private' AND inbox=0 AND deleted IS NULL AND id ${inJson}`)
+    .bind(now(), me.id, JSON.stringify(b.ids))
+    .run();
+  return json({ opened: r.meta.changes });
+}
 /** PUT /api/list/link { on }: makes the secret link (a new one each time), or ends it. */
 export async function saveLink(env: Env, req: Request, b: Body): Promise<Response> {
   const me = await needAccount(env, req);
@@ -213,7 +223,8 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
   await myList(env, me);
   const id = rid(),
     at = now(),
-    c = { ...columns(b), id, owner: me.id, created: at, updated: at };
+    // Private unless it is said otherwise; the table's own default is another one, from before.
+    c = { audience: 'private', ...columns(b), id, owner: me.id, created: at, updated: at };
   const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares);
   const names = Object.keys(c);
   const [added] = await env.DB.batch([

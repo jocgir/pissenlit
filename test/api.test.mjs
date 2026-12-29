@@ -192,6 +192,7 @@ test('a dream is checked and cleaned', async () => {
       steps: [{ text: ' Choisir ', done: true }, { text: ' ' }],
       owner: 'acc-fan',
       id: 'mine',
+      audience: 'list',
     },
     JULES,
   );
@@ -203,7 +204,7 @@ test('a dream is checked and cleaned', async () => {
   assert.deepEqual(d.own, { audience: 'list', inbox: false, shares: [], notes: [] });
   D.boots = d.id;
   const add = async (key, title, more) => {
-    D[key] = (await ok('POST', '/dreams', { title, category: 'travel', since: year, ...more }, JULES)).id;
+    D[key] = (await ok('POST', '/dreams', { title, category: 'travel', since: year, audience: 'list', ...more }, JULES)).id;
   };
   await add('some', 'Pour Léa', { audience: 'some', shares: [family('f-gagnon')] });
   await add('private', 'Privé', { audience: 'private', shares: [group('PG')] });
@@ -486,6 +487,30 @@ test('changing one thing leaves the rest; a dream done needs its day', async () 
   await ok('PUT', p, { audience: 'private' }, JULES);
   assert.deepEqual(await seen(FANNY), ['Aurores', 'Pour Léa']);
   await ok('PUT', p, { audience: 'list' }, JULES);
+});
+
+test('a new dream is private unless it says otherwise; private ones are made visible by choice, several at once', async () => {
+  const add = async (title, more) => ok('POST', '/dreams', { title, category: 'joy', since: year, ...more }, JULES);
+  const before = await seen(FANNY),
+    a = await add('Défaut A'),
+    b = await add('Défaut B', { shares: [group('PG')] }),
+    find = await add('Trouvaille', { inbox: true });
+  for (const d of [a, b, find]) assert.equal(d.own.audience, 'private');
+  assert.deepEqual(await seen(FANNY), before);
+  assert.equal((await ok('PUT', '/dreams/' + find.id, { inbox: false }, JULES)).own.audience, 'private', 'planted from « to sort » too');
+  const some = (await ok('GET', '/list', null, JULES)).dreams.find(d => d.own.audience === 'some'),
+    ids = [a.id, b.id, some.id, 'nope'];
+  assert.deepEqual(await ok('PUT', '/list/open', { ids }, FANNY), { opened: 0 }, "nobody opens someone else's");
+  assert.deepEqual(await ok('PUT', '/list/open', { ids: [] }, JULES), { opened: 0 });
+  assert.deepEqual(await seen(FANNY), before);
+  assert.deepEqual(await ok('PUT', '/list/open', { ids }, JULES), { opened: 2 }, 'one kept for certain people stays so');
+  assert.deepEqual(await seen(FANNY), [...before, 'Défaut A', 'Défaut B'].sort());
+  await no(400, 'dream.bad', 'PUT', '/list/open', { ids: 'all' }, JULES);
+  await no(401, 'account.loginRequired', 'PUT', '/list/open', { ids });
+  for (const d of [a, b, find]) {
+    await ok('DELETE', '/dreams/' + d.id, null, JULES);
+    wrangler('d1', 'execute', 'DB', '--command', `DELETE FROM dreams WHERE id='${d.id}'`);
+  }
 });
 
 test('the bin: out of sight, brought back whole, erased after 30 days', async () => {
