@@ -1,10 +1,11 @@
 // The garden's page itself, in a Chrome without a window, against the app: what is typed is never lost, whatever ends late.
-import { test, before, after, beforeEach } from 'node:test';
+import { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { cdp, drag, page, PNG, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { test } from './halves.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
