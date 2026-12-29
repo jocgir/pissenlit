@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startApp } from './server.mjs';
-import { buildUi } from '../scripts/build-ui.mjs';
+import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 import { TOKEN_HEADER } from '../shared/garden.ts';
 import { newCode } from '../src/ui/garden/crypto.ts';

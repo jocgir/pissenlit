@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { cdp, page, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
 import { startApp } from './server.mjs';
-import { buildUi } from '../scripts/build-ui.mjs';
+import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 
 let app;

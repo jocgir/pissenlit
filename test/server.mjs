@@ -1,37 +1,44 @@
 // The app on throwaway local databases, for a test file: Pissenlit's migrations, the shared database's real schema, and
-// made-up people. The same as test/api.test.mjs does, for tests that start from an empty Pissenlit.
-import { spawn, execFile } from 'node:child_process';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+// made-up people. It runs on Miniflare, what `wrangler pages dev` itself runs on, without wrangler's own server in front:
+// that one takes seconds to start, watches the files, and at times drops a request.
+import { execFile } from 'node:child_process';
+import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
+import { unstable_getMiniflareWorkerOptions as optionsOf } from 'wrangler';
 
+// Wrangler's own version of it, always.
+const { convertV4MiniflareOptions, Miniflare } = createRequire(createRequire(import.meta.url).resolve('wrangler'))('miniflare');
 const run = promisify(execFile);
+/** How the shared database keeps a session's token. */
+export const hash = t => createHash('sha256').update(t).digest('hex');
+
+/** What every test file starts from, in a new folder: the server's code, and the two databases, empty but for their tables. */
+export async function prepare() {
+  const dir = mkdtempSync(join(tmpdir(), 'pissenlit-ready-')),
+    wrangler = (...args) => run('npx', ['wrangler', ...args]),
+    d1 = (...args) => wrangler('d1', ...args, '--local', '--persist-to', join(dir, 'data'));
+  await Promise.all([
+    wrangler('pages', 'functions', 'build', '--outdir', join(dir, 'server')),
+    // One after the other: two starting at once in the same new folder get in each other's way.
+    d1('migrations', 'apply', 'DB').then(() => d1('execute', 'PL', '--file', 'node_modules/descaps-common/schema.sql')),
+  ]);
+  return dir;
+}
 
 /** `people`: signs each in with the session « t-<name> »; `sql`: their groups, in the shared database. */
 export async function startApp(people, sql) {
-  const port = 9391 + Math.floor(Math.random() * 100),
-    base = `http://127.0.0.1:${port}`,
-    dir = mkdtempSync(join(tmpdir(), 'pissenlit-garden-')),
-    wrangler = (...args) => run('npx', ['wrangler', ...args, '--local', '--persist-to', dir]),
+  const made = process.env.PISSENLIT_TEST_READY,
+    ready = made ?? (await prepare()),
+    dir = mkdtempSync(join(tmpdir(), 'pissenlit-app-')),
     at = `'${new Date().toISOString()}'`,
-    hash = t => createHash('sha256').update(t).digest('hex'),
     values = f => people.map(f).join(', ');
-  // One after the other: two starting at once in the same new folder get in each other's way.
-  await wrangler('d1', 'migrations', 'apply', 'DB');
-  await wrangler('d1', 'execute', 'PL', '--file', 'node_modules/descaps-common/schema.sql');
-  await wrangler(
-    'd1',
-    'execute',
-    'PL',
-    '--command',
-    `INSERT INTO accounts (id,email,created) VALUES ${values(p => `('acc-${p}','${p}@exemple.test',${at})`)};
-    INSERT INTO account_emails (email,account_id,confirmed) VALUES ${values(p => `('${p}@exemple.test','acc-${p}',${at})`)};
-    INSERT INTO sessions (hash,account_id,created,seen,agent) VALUES ${values(p => `('${hash('t-' + p)}','acc-${p}',${at},${at},NULL)`)};
-    ${sql.replaceAll('$NOW', at)}`,
-  );
+  cpSync(ready, dir, { recursive: true });
+  if (!made) rmSync(ready, { recursive: true, force: true });
   // Read and written directly while the app runs, as wrangler does, without starting it each time.
   const files = readdirSync(dir, { recursive: true }).filter(f => f.endsWith('.sqlite') && !f.endsWith('metadata.sqlite'));
   const open = table => {
@@ -43,35 +50,52 @@ export async function startApp(people, sql) {
     throw new Error(`No database with ${table}`);
   };
   const dbs = { DB: open('dream_lists'), PL: open('accounts') };
-  const args = ['wrangler', 'pages', 'dev', 'public', '--ip', '127.0.0.1', '--port', String(port), '--persist-to', dir];
-  for (const b of ['DEV=1', 'OFFLINE=1', 'ACCOUNTS_SECRET=test-secret']) args.push('--binding', b);
-  const server = spawn('npx', [...args, '--show-interactive-dev-session=false'], { stdio: 'ignore', detached: true });
-  const stop = () => {
+  dbs.PL.exec(`INSERT INTO accounts (id,email,created) VALUES ${values(p => `('acc-${p}','${p}@exemple.test',${at})`)};
+    INSERT INTO account_emails (email,account_id,confirmed) VALUES ${values(p => `('${p}@exemple.test','acc-${p}',${at})`)};
+    INSERT INTO sessions (hash,account_id,created,seen,agent) VALUES ${values(p => `('${hash('t-' + p)}','acc-${p}',${at},${at},NULL)`)};
+    ${sql.replaceAll('$NOW', at)}`);
+  const { workerOptions } = optionsOf('wrangler.toml');
+  const app = new Miniflare(
+    convertV4MiniflareOptions({
+      host: '127.0.0.1',
+      port: 0,
+      resourcePersistencePath: join(dir, 'data', 'v3'),
+      ...workerOptions,
+      name: 'pissenlit',
+      modules: [{ type: 'ESModule', path: join(dir, 'server', 'index.js') }],
+      modulesRoot: join(dir, 'server'),
+      modulesRules: undefined,
+      bindings: { ...workerOptions.bindings, DEV: '1', OFFLINE: '1', ACCOUNTS_SECRET: 'test-secret' },
+      // As Cloudflare Pages does: the functions first, then the files, and the page for an unknown address.
+      assets: {
+        directory: 'public',
+        binding: 'ASSETS',
+        routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
+        assetConfig: { not_found_handling: 'single-page-application' },
+      },
+    }),
+  );
+  const stop = async () => {
     for (const db of Object.values(dbs)) db.close();
-    try {
-      process.kill(-server.pid);
-    } catch {}
+    await app.dispose();
     rmSync(dir, { recursive: true, force: true });
   };
-  for (let i = 0; i < 120; i++) {
-    try {
-      if ((await fetch(base + '/')).ok)
-        return {
-          base,
-          dir,
-          stop,
-          /** SQL in a database while the app runs: 'DB' (Pissenlit's) or 'PL' (the shared one). A SELECT gives its rows. */
-          sql: (db, command) =>
-            /^SELECT/.test(command)
-              ? dbs[db]
-                  .prepare(command)
-                  .all()
-                  .map(r => ({ ...r }))
-              : dbs[db].exec(command),
-        };
-    } catch {}
-    await new Promise(r => setTimeout(r, 250));
+  try {
+    return {
+      base: (await app.ready).origin,
+      dir,
+      stop,
+      /** SQL in a database while the app runs: 'DB' (Pissenlit's) or 'PL' (the shared one). A SELECT gives its rows. */
+      sql: (db, command) =>
+        /^\s*SELECT/.test(command)
+          ? dbs[db]
+              .prepare(command)
+              .all()
+              .map(r => ({ ...r }))
+          : dbs[db].exec(command),
+    };
+  } catch (e) {
+    await stop();
+    throw e;
   }
-  stop();
-  throw new Error('Test server did not start');
 }
