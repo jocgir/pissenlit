@@ -1221,6 +1221,10 @@ dialog::backdrop {
   visibility: visible;
   translate: -50% 0;
 }
+/* Above the « new version » bar, which may take two lines. */
+body:has(.pwa-update:not([hidden])) .toast {
+  bottom: calc(124px + env(safe-area-inset-bottom));
+}
 .toast.bad {
   background: #b3261e;
 }
@@ -1291,7 +1295,7 @@ footer {
   letter-spacing: 0.04em;
   user-select: all;
 }
-/* The « new version » bar waits while something is being written. */
-body:has(:is(#dreamForm, #foundForm, .garden, .padlock button, dialog[open])) .pwa-update {
+/* The « new version » bar waits while something is being written, unless the server refuses it from this version. */
+body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, dialog[open])) .pwa-update {
   display: none;
 }

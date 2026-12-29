@@ -42,16 +42,22 @@ export async function page(script) {
   if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text);
   return r.result.value;
 }
-/** What the scripts use: `hold` keeps the requests whose address has these words, until `free`. */
+/** What the scripts use: `hold` keeps the requests whose address has these words, until `free`; `settled` waits for them all. */
 const TOOLS = `(() => {
   // From one test to the next, the page is left without being asked.
   const listen = window.addEventListener;
   window.addEventListener = (e, ...x) => { if (e !== 'beforeunload') listen.call(window, e, ...x); };
   const real = window.fetch, held = new Map();
+  let busy = 0;
   window.fetch = async (u, o) => {
-    for (const [words, all] of held) if (String(u).includes(words)) await new Promise(r => all.push(r));
-    return real(u, o);
+    busy++;
+    try {
+      for (const [words, all] of held) if (String(u).includes(words)) await new Promise(r => all.push(r));
+      return await real(u, o);
+    } finally { busy--; }
   };
+  // One save goes after another: over once nothing has been asked for a while.
+  window.settled = async () => { for (let n = 0; n < 12;) { await wait(25); n = busy ? 0 : n + 1; } };
   window.hold = words => void held.set(words, []);
   window.free = words => { const all = held.get(words); held.delete(words); for (const r of all) r(); };
   window.asked = words => until(() => held.get(words).length);
