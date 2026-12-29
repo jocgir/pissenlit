@@ -7,6 +7,7 @@ import { longDate, today } from '../words.ts';
 import { GARDEN, type GardenGuest, type GardenView } from '../../../shared/garden.ts';
 import { makeBackup, NotBackup, openBackupWith, restoreBackup } from './backup.ts';
 import { newCode } from './crypto.ts';
+import { drawDevices } from './device.ts';
 import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
 import {
   askCode,
@@ -34,15 +35,18 @@ const submit = (id: string, fn: () => void): void => {
 const card = (title: string, inner: string, id = ''): string =>
   `<section class="card mt" ${id && `id="${id}"`}><h2>${title}</h2>${inner}</section>`;
 
-export function drawManage(g: Garden, page: (inner: string) => void): void {
+export function drawManage(g: Garden, page: (inner: string) => void, owner = ''): void {
   const pass = card(h('garden.pass'), passForm('gPassForm', passField('gNow', 'garden.passNow') + newPassFields(), h('garden.passChange')));
+  const devices = '<section class="card mt" id="gDevices"></section>';
   if (!g.owner) {
-    page(backLink() + pass);
+    page(`${backLink() + devices}${pass}`);
     wirePass(g);
+    void drawDevices(g, tx('garden.of', { name: owner }), $('#gDevices'));
     return;
   }
   const bin = [...g.bin.values()];
   page(`${backLink()}<section class="card mt" id="gGuest"></section>
+  ${devices}
   ${card(h('garden.backup'), `<p class="soft mt">${h('garden.backupHint')}</p><button type="button" class="btn mt" id="gBackup">${h('settings.download')}</button><details class="mt"><summary>${h('garden.restore')}</summary><p class="soft mt">${h('garden.restoreHint')}</p>${passForm('gRestore', `<label class="f" for="gCopyFile">${h('garden.restoreFile')}</label><input type="file" id="gCopyFile" required>${passField('gSecret', 'garden.restoreSecret')}`, h('garden.restoreGo'))}<p class="hint" id="gProgress" aria-live="polite"></p></details>`)}
   ${pass}
   ${card(h('garden.code'), `<p class="soft mt">${h('garden.codeNewHint')}</p>${passForm('gCodeForm', passField('gCodePass', 'garden.pass'), h('garden.codeNew'))}`, 'gCodeCard')}
@@ -50,6 +54,7 @@ export function drawManage(g: Garden, page: (inner: string) => void): void {
   ${card(h('garden.off'), `<p class="soft mt">${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="btn ghost mt" id="gOff">${h('garden.off')}</button>`)}`);
   wirePass(g);
   void guest(g);
+  void drawDevices(g, tx('garden.title'), $('#gDevices'));
 
   for (const b of $$<HTMLButtonElement>('[data-restore]'))
     b.onclick = () =>

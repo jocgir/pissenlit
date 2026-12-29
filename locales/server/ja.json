@@ -30,5 +30,6 @@
   "garden.tooMany": "庭の項目数の上限（{max, number}件）に達しました。",
   "garden.noAccount": "この人は、グループに登録されているアドレスの descaps.ca アカウントをまだ持っていません。一度ログインするよう頼んでください。",
   "garden.guestTaken": "庭はすでにほかの人に公開されています。先にそのアクセスを終了してください。",
+  "garden.devicesMax": "庭を開ける端末は最大 {max} 台です。先に一台外してください。",
   "mail.appName": "Pissenlit"
 }

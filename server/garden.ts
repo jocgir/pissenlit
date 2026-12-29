@@ -8,12 +8,14 @@
 //   forgot everything must be able to start again); it can be undone for 30 days;
 // - the guest reads, as long as they and the owner are in the same group, and sets their own passphrase,
 //   showing a token derived from the data key: their session alone cannot shut them out;
+// - each turns on their own passkeys, showing the same tokens; a passkey's envelope is one more way to the same key, and it
+//   goes away with that person's access;
 // - for anyone else a garden does not exist: 404, whether it does or not.
 //
 // Changes that go together are one D1 batch (a transaction) whose every statement asks for the revision they were made
 // from: another device's change in between makes the whole batch do nothing, and the page is told (409).
-import type { EntriesView, GardenGuest, GardensView, GuestView, PassSlot } from '../shared/garden.ts';
-import { GARDEN, isGardenId, TOKEN_HEADER } from '../shared/garden.ts';
+import type { DeviceSlot, EntriesView, GardenGuest, GardensView, GuestView, PassSlot } from '../shared/garden.ts';
+import { GARDEN, isDeviceId, isGardenId, TOKEN_HEADER } from '../shared/garden.ts';
 import { memberOfMine, reach } from './access.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { fail, inJson, json, now, rid } from './util.ts';
@@ -155,7 +157,9 @@ async function sweep(env: Env): Promise<void> {
     env.DB.prepare(`DELETE FROM dream_garden_photos WHERE (garden, gen, entry) IN
       (SELECT garden, gen, id FROM dream_garden_entries WHERE deleted<?)`).bind(old),
     env.DB.prepare('DELETE FROM dream_garden_entries WHERE deleted<?').bind(old),
-    ...['photos', 'entries', 'guests'].map(t => env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden IN (${gone})`).bind(old)),
+    ...['photos', 'entries', 'guests', 'keys'].map(t =>
+      env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden IN (${gone})`).bind(old),
+    ),
     env.DB.prepare('DELETE FROM dream_gardens WHERE deleted<?').bind(old),
   ]);
 }
@@ -183,6 +187,7 @@ export async function gardensView(env: Env, req: Request): Promise<Response> {
       gen: u.current,
       invite,
       pass: u.wrap ? slot(u.wrap, u.salt!, u.iterations!) : null,
+      devices: u.wrap ? await devicesOf(env, u.garden, true) : [],
     });
   }
   return json({
@@ -195,10 +200,18 @@ export async function gardensView(env: Env, req: Request): Promise<Response> {
       recovery: out(g.recovery),
       dataKey: out(g.data_key),
       guest: await guestOf(env, g),
+      devices: await devicesOf(env, g.id, false),
     },
     off: off.results,
     others,
   } satisfies GardensView);
+}
+/** The passkeys of the owner, or of the guest. */
+async function devicesOf(env: Env, garden: string, guest: boolean): Promise<DeviceSlot[]> {
+  const r = await env.DB.prepare('SELECT id, wrap, name, created FROM dream_garden_keys WHERE garden=? AND guest=? ORDER BY created, id')
+    .bind(garden, Number(guest))
+    .all<{ id: string; wrap: Blob; name: Blob; created: string }>();
+  return r.results.map(d => ({ id: d.id, wrap: out(d.wrap), name: out(d.name), created: d.created }));
 }
 /** Whom my garden is open to, as I see it. */
 async function guestOf(env: Env, g: GardenRow): Promise<GardenGuest | null> {
@@ -278,6 +291,59 @@ export async function saveKeys(env: Env, req: Request, id: string, b: Body): Pro
     .bind(...binds, now(), g.id, count(x.keysRev))
     .run();
   if (!r.meta.changes) fail(409, 'garden.changed');
+  return json({ ok: true });
+}
+
+/** The person who shows they opened the garden, its owner or its guest; `who`: what asks for it again in a statement. */
+async function openedByEither(env: Env, req: Request, id: string): Promise<{ guest: boolean; who: string; ask: unknown[] }> {
+  const { g, mine } = await readable(env, req, id),
+    token = await tokenHash(req);
+  if (mine) {
+    if (token !== g.token) fail(403, 'garden.locked');
+    return { guest: false, who: 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND token=? AND deleted IS NULL)', ask: [id, token] };
+  }
+  const who = 'EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=? AND token=? AND wrap IS NOT NULL AND ended IS NULL)';
+  if (!(await env.DB.prepare(`SELECT 1 WHERE ${who}`).bind(id, token).first())) fail(403, 'garden.locked');
+  return { guest: true, who, ask: [id, token] };
+}
+/** POST /api/garden/:id/devices: one more passkey for whoever asks. */
+export async function addDevice(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { guest, who, ask } = await openedByEither(env, req, id),
+    x = only(b, ['id', 'gen', 'wrap', 'name']),
+    device = isDeviceId(x.id) ? x.id : bad(),
+    gen = count(x.gen),
+    mine = [id, Number(guest)];
+  const r = await env.DB.prepare(`INSERT OR IGNORE INTO dream_garden_keys (garden, id, guest, gen, wrap, name, created) SELECT ?,?,?,?,?,?,?
+    WHERE ${who} AND EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=?)
+      AND (SELECT COUNT(*) FROM dream_garden_keys WHERE garden=? AND guest=?) < ?`)
+    .bind(
+      id,
+      device,
+      Number(guest),
+      gen,
+      sealedKey(x.wrap),
+      sealedText(x.name, HEAD + 1024),
+      now(),
+      ...ask,
+      id,
+      gen,
+      ...mine,
+      GARDEN.devices,
+    )
+    .run();
+  if (!r.meta.changes) {
+    const n = await env.DB.prepare('SELECT COUNT(*) n FROM dream_garden_keys WHERE garden=? AND guest=?')
+      .bind(...mine)
+      .first<{ n: number }>();
+    if (n!.n >= GARDEN.devices) fail(400, 'garden.devicesMax', { max: GARDEN.devices });
+    fail(409, 'garden.changed');
+  }
+  return json({ ok: true });
+}
+/** DELETE /api/garden/:id/devices/:device: one of mine, from any device where the garden is open. Gone already is fine. */
+export async function removeDevice(env: Env, req: Request, id: string, device: string): Promise<Response> {
+  const { guest } = await openedByEither(env, req, id);
+  await env.DB.prepare('DELETE FROM dream_garden_keys WHERE garden=? AND id=? AND guest=?').bind(id, device, Number(guest)).run();
   return json({ ok: true });
 }
 
@@ -473,12 +539,27 @@ export async function invite(env: Env, req: Request, id: string, b: Body): Promi
     gen = count(x.gen),
     token = await hashOf(x.token);
   // Someone else had the key, or could have: it must change first (the end of their access does it).
-  const r = await env.DB.prepare(`INSERT INTO dream_garden_guests (garden, account, member, gen, invite, expires, token, created)
+  const add = env.DB.prepare(`INSERT INTO dream_garden_guests (garden, account, member, gen, invite, expires, token, created)
     SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND deleted IS NULL)
     ON CONFLICT (garden) DO UPDATE SET member=excluded.member, invite=excluded.invite, expires=excluded.expires, token=excluded.token, wrap=NULL, salt=NULL, iterations=NULL
-      WHERE account=excluded.account AND gen=excluded.gen AND ended IS NULL`)
-    .bind(id, account, member.id, gen, key, new Date(Date.now() + GARDEN.inviteDays * DAY).toISOString(), token, now(), id, gen)
-    .run();
+      WHERE account=excluded.account AND gen=excluded.gen AND ended IS NULL`).bind(
+    id,
+    account,
+    member.id,
+    gen,
+    key,
+    new Date(Date.now() + GARDEN.inviteDays * DAY).toISOString(),
+    token,
+    now(),
+    id,
+    gen,
+  );
+  // Invited again, the guest starts afresh: neither their passphrase nor their passkeys open it any more.
+  const [r] = await env.DB.batch([
+    add,
+    env.DB.prepare(`DELETE FROM dream_garden_keys WHERE garden=? AND guest=1
+      AND EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=? AND invite IS NOT NULL)`).bind(id, id),
+  ]);
   if (!r.meta.changes) fail(409, gen === g.gen ? 'garden.guestTaken' : 'garden.changed');
   return json({ ok: true });
 }
@@ -522,6 +603,7 @@ export async function startRotation(env: Env, req: Request, id: string, b: Body)
       id,
       rotation,
     ),
+    env.DB.prepare(`DELETE FROM dream_garden_keys WHERE garden=? AND guest=1 AND ${begun}`).bind(id, id, rotation),
     ...['entries', 'photos'].map(t =>
       env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen>? AND ${begun}`).bind(id, gen, id, rotation),
     ),

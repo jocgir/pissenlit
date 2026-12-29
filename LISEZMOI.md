@@ -49,6 +49,19 @@ quand, état, photos) est chiffré par le navigateur, avec WebCrypto, avant d'ê
   au hasard chiffre la clé de données; la phrase secrète (PBKDF2-SHA-256, un million d'itérations) et le code de
   récupération (140 bits au hasard) chiffrent chacun la clé maîtresse. Le format, numéroté, est décrit dans
   [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
+- **Face ID, Touch ID ou l'empreinte** (facultatif, activé sur chaque appareil avec la phrase secrète) : une clé d'accès
+  donne un secret (l'extension PRF de WebAuthn) qui déchiffre une enveloppe de plus autour de la même clé. Ni clé ni secret
+  ne reste dans le navigateur, et le serveur n'en reçoit pas. La phrase et le code de récupération fonctionnent toujours,
+  et eux seuls ouvrent une copie chiffrée.
+  - Le code de l'appareil peut souvent remplacer le visage ou le doigt, et une clé d'accès peut se synchroniser entre les
+    appareils d'une personne.
+  - Ces clés appartiennent à `pissenlit.descaps.ca` (`rp.id`), pas à `descaps.ca` : aucun autre site de la série ne peut
+    s'en servir, et une connexion par clé d'accès pour toute la série ne les verrait ni ne les offrirait. À une autre
+    adresse, elles cessent de fonctionner, sauf si celle-ci sert encore un `/.well-known/webauthn` qui la nomme; la phrase
+    secrète y ouvre le jardin.
+  - Changer la phrase, le code ou la clé des données ne les retire pas : la page du jardin en donne la liste, et un
+    appareil perdu se retire depuis n'importe quel autre. Celles de la personne invitée partent avec son accès, ou quand
+    on l'invite de nouveau.
 - **Ce que le serveur a** : des octets opaques, des identifiants, des tailles (celles des entrées, au kilo-octet près), des
   heures, le nombre de photos d'une entrée, et qui est la personne invitée. Il refuse ce qui n'a pas l'air chiffré
   ([server/garden.ts](server/garden.ts)). Une entrée modifiée, échangée, ramenée à une version plus ancienne ou cachée se

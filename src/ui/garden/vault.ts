@@ -2,6 +2,8 @@
 // tests run this very code against the real server. The rules of the encryption are in crypto.ts.
 import type {
   ChangesInput,
+  DeviceInput,
+  DeviceSlot,
   EntriesView,
   GardensView,
   GardenView,
@@ -16,11 +18,13 @@ import {
   b64,
   guestToken,
   lockWithCode,
+  lockWithDevice,
   lockWithPassphrase,
   mark,
   newCode,
   newId,
   openWithCode,
+  openWithDevice,
   openWithPassphrase,
   random,
   seal,
@@ -33,6 +37,7 @@ import {
   useMaster,
   type Bytes,
   type Master,
+  type Place,
 } from './crypto.ts';
 
 /** How requests are sent; `token`: what shows that the garden is open. A refusal is an error with the server's `code`. */
@@ -177,10 +182,29 @@ export async function createGarden(wire: Wire, seen: Seen, passphrase: string, c
   return g;
 }
 
-/** What opens my garden: the passphrase, or the recovery code. */
-export type Secret = { passphrase: string } | { code: string };
-const masterOf = (v: Pick<GardenView, 'id' | 'pass' | 'recovery'>, s: Secret): Promise<Bytes> =>
-  'code' in s ? openWithCode(s.code, ['recovery', v.id], v.recovery) : openWithPassphrase(s.passphrase, ['pass', v.id], v.pass);
+/** What a passkey answers: which one it is, and its secret for this garden. */
+export interface DeviceSecret {
+  device: string;
+  prf: Bytes;
+}
+/** What opens my garden: the passphrase, the recovery code, or a passkey. A backup has no passkey. */
+export type Secret = { passphrase: string } | { code: string } | DeviceSecret;
+function masterOf(v: Pick<GardenView, 'id' | 'pass' | 'recovery'> & { devices?: DeviceSlot[] }, s: Secret): Promise<Bytes> {
+  if ('device' in s) return openWithDevice(s.prf, ['device', v.id, s.device], slotOf(v.devices ?? [], s));
+  return 'code' in s ? openWithCode(s.code, ['recovery', v.id], v.recovery) : openWithPassphrase(s.passphrase, ['pass', v.id], v.pass);
+}
+function slotOf(devices: DeviceSlot[], s: DeviceSecret): string {
+  const d = devices.find(x => x.id === s.device);
+  // Taken out since.
+  if (!d) throw new Unopened();
+  return d.wrap;
+}
+/** The data key, as the guest gets it. */
+async function dataOf(v: GuestView, s: { passphrase: string } | DeviceSecret): Promise<Bytes> {
+  if (!v.pass) throw new Unopened();
+  if ('device' in s) return openWithDevice(s.prf, ['guest-device', v.id, v.gen, s.device], slotOf(v.devices, s));
+  return openWithPassphrase(s.passphrase, ['guest', v.id, v.gen], v.pass);
+}
 
 export async function openMine(wire: Wire, seen: Seen, v: GardenView, s: Secret): Promise<Garden> {
   const raw = await masterOf(v, s),
@@ -191,14 +215,13 @@ export async function openMine(wire: Wire, seen: Seen, v: GardenView, s: Secret)
   return g;
 }
 async function openAsGuest(wire: Wire, seen: Seen, v: GuestView, raw: Bytes): Promise<Garden> {
-  const g = new Garden(wire, seen, v.id, v.gen, await useDataKey(raw), null);
+  const g = new Garden(wire, seen, v.id, v.gen, await useDataKey(raw), null, await guestToken(raw));
   raw.fill(0);
   await g.load();
   return g;
 }
-export async function openTheirs(wire: Wire, seen: Seen, v: GuestView, passphrase: string): Promise<Garden> {
-  if (!v.pass) throw new Unopened();
-  return openAsGuest(wire, seen, v, await openWithPassphrase(passphrase, ['guest', v.id, v.gen], v.pass));
+export async function openTheirs(wire: Wire, seen: Seen, v: GuestView, s: string | DeviceSecret): Promise<Garden> {
+  return openAsGuest(wire, seen, v, await dataOf(v, typeof s === 'string' ? { passphrase: s } : s));
 }
 /** Accepts an invitation with the code its owner gave, and puts the data key under my own passphrase. */
 export async function acceptInvite(wire: Wire, seen: Seen, v: GuestView, code: string, passphrase: string): Promise<Garden> {
@@ -206,8 +229,7 @@ export async function acceptInvite(wire: Wire, seen: Seen, v: GuestView, code: s
   return guestKey(wire, seen, v, await openWithCode(code, ['invite', v.id, v.gen], v.invite), passphrase);
 }
 export async function changeGuestPassphrase(wire: Wire, seen: Seen, v: GuestView, now: string, next: string): Promise<Garden> {
-  if (!v.pass) throw new Unopened();
-  return guestKey(wire, seen, v, await openWithPassphrase(now, ['guest', v.id, v.gen], v.pass), next);
+  return guestKey(wire, seen, v, await dataOf(v, { passphrase: now }), next);
 }
 async function guestKey(wire: Wire, seen: Seen, v: GuestView, raw: Bytes, passphrase: string): Promise<Garden> {
   const pass = await lockWithPassphrase(passphrase, ['guest', v.id, v.gen], raw);
@@ -254,13 +276,17 @@ export class Garden {
   #seen: Seen;
   #data: CryptoKey | null;
   #master: Master | null;
+  /** What shows the server that the garden is open: the master key's token, or the guest's. */
+  #token: string;
+  /** The key itself, from the passphrase typed again until the passkey made just after encrypts it. */
+  #raw: Bytes | null = null;
   #index: Index = { live: {}, bin: {} };
   #dataKey = '';
   /** The photos already sent for an entry: saved again after a failure, they keep their ids. */
   #sent = new WeakMap<Bytes, { entry: string; id: string; gen: number }>();
   #last: Promise<unknown> = Promise.resolve();
 
-  constructor(wire: Wire, seen: Seen, id: string, gen: number, data: CryptoKey, master: Master | null) {
+  constructor(wire: Wire, seen: Seen, id: string, gen: number, data: CryptoKey, master: Master | null, token = master?.token ?? '') {
     this.id = id;
     this.gen = gen;
     this.owner = !!master;
@@ -268,10 +294,13 @@ export class Garden {
     this.#seen = seen;
     this.#data = data;
     this.#master = master;
+    this.#token = token;
   }
   /** Forgets the keys and all that was decrypted. */
   close(): void {
     this.#data = this.#master = null;
+    this.#token = '';
+    this.dropKey();
     this.#index = { live: {}, bin: {} };
     this.entries.clear();
     this.bin.clear();
@@ -636,6 +665,81 @@ export class Garden {
       draft: await unsealJson<T>(key, ['draft', this.id, 0], sealed[0]),
       photos: await Promise.all(sealed.slice(1).map((p, i) => unseal(key, ['draft', this.id, i + 1], p))),
     };
+  }
+
+  // Passkeys. Each opens what the passphrase opens: the master key for the owner, which no change of data key touches; the
+  // data key for the guest, whose passkeys end with their access.
+
+  /** The garden as the server has it now, with the envelopes of the person here. */
+  async #slots(): Promise<GardenView | GuestView> {
+    const all = await readGardens(this.#wire),
+      v = this.owner ? all.mine : all.others.find(o => o.id === this.id);
+    if (v?.id !== this.id) throw changed();
+    return v;
+  }
+  #deviceAt(id: string, gen: number): Place {
+    return this.owner ? ['device', this.id, id] : ['guest-device', this.id, gen, id];
+  }
+  get #nameKey(): CryptoKey {
+    return this.owner ? this.#mine.key : this.#key;
+  }
+  /** My passkeys. `name`: null when it does not open. */
+  async devices(): Promise<{ id: string; name: string | null; created: string }[]> {
+    const { devices } = await this.#slots(),
+      key = this.#nameKey;
+    return Promise.all(
+      devices.map(async ({ id, name, created }) => ({
+        id,
+        created,
+        name: await unsealJson<string>(key, ['device-name', this.id, id], unb64(name)).catch(() => null),
+      })),
+    );
+  }
+  /** Holds the key for the passkey about to be made. The passphrase is asked: an open garden is not enough to add a device. */
+  async holdKey(passphrase: string): Promise<void> {
+    await this.load();
+    const v = await this.#slots(),
+      raw = 'invite' in v ? await dataOf(v, { passphrase }) : await masterOf(v, { passphrase });
+    this.dropKey();
+    // Closed, or its data key changed, meanwhile.
+    if (!this.#data || v.gen !== this.gen) {
+      raw.fill(0);
+      throw changed();
+    }
+    this.#raw = raw;
+  }
+  dropKey(): void {
+    this.#raw?.fill(0);
+    this.#raw = null;
+  }
+  /** Turns a passkey on: the key held is encrypted by its secret, checked, and sent. */
+  async addDevice({ device: id, prf }: DeviceSecret, name: string): Promise<void> {
+    const raw = this.#raw,
+      { gen } = this,
+      token = this.#token;
+    if (!raw) throw new Unopened();
+    try {
+      const at = this.#deviceAt(id, gen),
+        wrap = await lockWithDevice(prf, at, raw),
+        send: DeviceInput = { id, gen, wrap, name: b64(await sealJson(this.#nameKey, ['device-name', this.id, id], name.slice(0, 60))) },
+        back = await openWithDevice(prf, at, wrap);
+      if (b64(back) !== b64(raw)) throw new Damaged();
+      back.fill(0);
+      try {
+        await this.#wire.call('POST', path(this.id, '/devices'), send, token);
+      } catch (e) {
+        if (!unsure(e)) throw e;
+        // No answer: is it there?
+        const is = await this.#slots().catch(() => null);
+        if (!is?.devices.some(d => d.wrap === wrap)) throw e;
+      }
+    } finally {
+      prf.fill(0);
+      this.dropKey();
+    }
+  }
+  async removeDevice(id: string): Promise<void> {
+    await this.#wire.call('DELETE', path(this.id, '/devices/' + encodeURIComponent(id)), undefined, this.#token);
   }
 
   /** What a backup copies, as the server has it: still encrypted, but checked. Nothing changes here meanwhile. */

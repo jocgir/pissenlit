@@ -24,7 +24,7 @@ const skip = !CHROME && !process.env.CI && 'no Chrome on this machine';
 const PASS = 'quatre canards sous la pluie';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-let app, chrome, dir, socket, garden;
+let app, site, chrome, dir, socket, garden;
 let asked = 0;
 const waiting = new Map();
 const cdp = (method, params = {}) =>
@@ -101,6 +101,8 @@ before(async () => {
   if (skip) return;
   await buildUi();
   app = await startApp(['jules'], "INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');");
+  // Passkeys want a name, not an address made of numbers.
+  site = app.base.replace('127.0.0.1', 'localhost');
   garden = await createGarden(wire, none, PASS, newCode());
   for (const t of ['Alpha', 'Bêta', 'Delta']) await garden.save(null, 0, content(t, 'premier texte'), []);
   const bin = await garden.save(null, 0, content('Jetée', ''), []);
@@ -140,7 +142,7 @@ before(async () => {
     } else if (d.method === 'Page.javascriptDialogOpening') void cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
   };
   await cdp('Page.enable');
-  await cdp('Network.setCookie', { name: 'pl_session', value: 't-jules', url: app.base });
+  await cdp('Network.setCookie', { name: 'pl_session', value: 't-jules', url: site });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TOOLS });
 });
 after(async () => {
@@ -156,7 +158,7 @@ after(async () => {
 beforeEach(async () => {
   if (skip) return;
   await cdp('Page.navigate', { url: 'about:blank' });
-  await cdp('Page.navigate', { url: app.base + '/#garden' });
+  await cdp('Page.navigate', { url: site + '/#garden' });
   for (let i = 0; i < 100 && !(await page("return location.href !== 'about:blank' && !!window.tap").catch(() => false)); i++)
     await sleep(50);
   await page(
@@ -232,4 +234,126 @@ test('nothing of an entry stays on screen while the next page comes', { skip }, 
     (await until(() => entry('Alpha'))).click(); await until(() => q('.gtitle')); hold('/api/'); location.hash = 'settings'; await wait(400);
     const left = document.body.innerText.includes('Alpha'); free('/api/'); await until(() => !q('main')?.classList.contains('garden') && q('main')); return left`);
   assert.equal(r, false);
+});
+
+/** A device's Face ID, played by Chrome. */
+const faceId = async (options = {}) => {
+  await cdp('WebAuthn.enable');
+  const { authenticatorId } = await cdp('WebAuthn.addVirtualAuthenticator', {
+    options: {
+      protocol: 'ctap2',
+      ctap2Version: 'ctap2_1',
+      transport: 'internal',
+      hasResidentKey: true,
+      hasUserVerification: true,
+      hasPrf: true,
+      isUserVerified: true,
+      automaticPresenceSimulation: true,
+      ...options,
+    },
+  });
+  return {
+    keys: async () => (await cdp('WebAuthn.getCredentials', { authenticatorId })).credentials,
+    set: yes => cdp('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: yes }),
+    gone: () => cdp('WebAuthn.removeVirtualAuthenticator', { authenticatorId }),
+  };
+};
+const told = "document.querySelector('#toast').textContent";
+const turnOn = (then = "await until(() => q('[data-device]'))") => `
+  if (!q('#gDevice')) await tap('#gManage');
+  await until(() => q('#gDevicePass')); q('#gDevicePass').value = ${JSON.stringify(PASS)}; q('#gDevice .btn').click();
+  await until(() => q('#gDeviceName')); const suggested = q('#gDeviceName').value; type('#gDeviceName', 'Mon appareil');
+  q('#gDevice .btn').click(); ${then};`;
+const slots = async () => (await readGardens(wire)).mine.devices;
+
+test('Face ID turned on, then it opens the garden; taken out, it no longer does', { skip }, async () => {
+  const face = await faceId();
+  try {
+    const on = await page(`${turnOn()} return { suggested, name: q('[data-device]').parentElement.querySelector('b').textContent,
+      kept: JSON.stringify([localStorage, sessionStorage]), dbs: (await indexedDB.databases()).length }`);
+    assert.equal(on.name, 'Mon appareil');
+    assert.ok(on.suggested);
+    assert.equal(on.dbs, 0);
+    const [slot] = await slots(),
+      [key] = await face.keys();
+    assert.equal(Buffer.from(key.credentialId, 'base64').toString('base64url'), slot.id);
+    assert.equal(key.rpId, 'localhost', 'this host, and not one above it');
+    assert.equal(key.isResidentCredential, true);
+    assert.ok(!on.kept.includes(slot.id) && !on.kept.includes(slot.wrap), 'nothing of it in the browser');
+    // Closed, then opened without a word typed.
+    const opened = await page(`q('#gClose').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden); const pass = !!q('#gPass');
+      q('#gKey').click(); await until(() => q('#gAdd')); return { pass, n: document.querySelectorAll('[data-entry]').length }`);
+    assert.equal(opened.pass, true, 'the passphrase is still asked for beside it');
+    assert.equal(opened.n, (await now()).entries.size);
+    // The same device twice: said, and nothing more is made.
+    assert.match(await page(`${turnOn(`await until(() => ${told})`)} return ${told}`), /passkey|clé d'accès/);
+    assert.equal((await slots()).length, 1);
+    // The person is not recognised: closed.
+    await face.set(false);
+    const not = await page(`q('#gClose').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden); q('#toast').textContent = '';
+      q('#gKey').click(); await until(() => ${told}); return { said: ${told}, open: !!q('#gAdd') }`);
+    assert.equal(not.open, false);
+    assert.ok(not.said);
+    await face.set(true);
+    // Taken out from another device while this page shows its button.
+    await (await now()).removeDevice(slot.id);
+    const out = await page(
+      `q('#toast').textContent = ''; q('#gKey').click(); await until(() => ${told}); return { said: ${told}, open: !!q('#gAdd') }`,
+    );
+    assert.equal(out.open, false);
+    // And the passphrase opens as before.
+    assert.equal(
+      await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gAdd')); return true`),
+      true,
+    );
+  } finally {
+    await face.gone();
+  }
+});
+
+test('a device that does not give the secret: said, and nothing is turned on', { skip }, async () => {
+  const face = await faceId({ hasPrf: false });
+  try {
+    const said = await page(`${turnOn(`await until(() => ${told})`)} return ${told}`);
+    assert.match(said, /secret/);
+    assert.deepEqual(await slots(), []);
+  } finally {
+    await face.gone();
+  }
+});
+
+test('the wrong passphrase, or a garden closed halfway, turns nothing on', { skip }, async () => {
+  const face = await faceId();
+  try {
+    const r =
+      await page(`await tap('#gManage'); await until(() => q('#gDevicePass')); q('#gDevicePass').value = 'une tout autre phrase'; q('#gDevice .btn').click();
+      await until(() => ${told}); const said = ${told}, asked = !!q('#gDeviceName'); q('#toast').textContent = '';
+      q('#gDevicePass').value = ${JSON.stringify(PASS)}; q('#gDevice .btn').click(); await until(() => q('#gDeviceName'));
+      q('#gClose').click(); await until(() => q('#gPass')); return { said, asked, button: !!q('#gKey') }`);
+    assert.ok(r.said);
+    assert.deepEqual([r.asked, r.button], [false, false]);
+    assert.deepEqual([await slots(), await face.keys()], [[], []]);
+  } finally {
+    await face.gone();
+  }
+});
+
+test('without any such lock on the device, the page says so and the passphrase is enough', { skip }, async () => {
+  const r = await page(
+    `await tap('#gManage'); await until(() => q('#gDevices p:nth-of-type(2)')?.textContent !== '…'); return !!q('#gDevicePass')`,
+  );
+  assert.equal(r, false);
+});
+
+test('a secret only given when asked again: one more answer, and it opens', { skip }, async () => {
+  const face = await faceId();
+  try {
+    await page(`const real = navigator.credentials.create.bind(navigator.credentials);
+      navigator.credentials.create = async o => { const c = await real(o); c.getClientExtensionResults = () => ({ prf: { enabled: true } }); return c; };
+      ${turnOn()} q('#gClose').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden); q('#gKey').click(); await until(() => q('#gAdd'))`);
+    assert.equal((await slots()).length, 1);
+    await (await now()).removeDevice((await slots())[0].id);
+  } finally {
+    await face.gone();
+  }
 });

@@ -1,0 +1,149 @@
+// The garden by Face ID, Touch ID or a fingerprint, on the page: the button that opens it, and the devices turned on.
+import { $, $$, esc, toast, val } from '../dom.ts';
+import { h, tx } from '../lang.ts';
+import { longDate } from '../words.ts';
+import type { DeviceSlot } from '../../../shared/garden.ts';
+import { Already, ask, deviceName, forget, make, NoPrf, NotGiven, possible } from './passkey.ts';
+import type { DeviceSecret, Garden } from './vault.ts';
+import { attempt, passField, passForm } from './view.ts';
+
+/** What the passkey refused, in words. */
+const said = (e: unknown, opening = false): unknown => {
+  if (e instanceof NoPrf) return new Error(tx(e.made ? 'garden.deviceNoPrfMade' : 'garden.deviceNoPrf'));
+  if (e instanceof Already) return new Error(tx('garden.deviceAlready'));
+  if (e instanceof NotGiven) return new Error(tx(opening ? 'garden.deviceNot' : 'garden.deviceNotMade'));
+  return e;
+};
+const words = <T>(p: Promise<T>, opening = false): Promise<T> =>
+  p.catch(e => {
+    throw said(e, opening);
+  });
+
+/** The button above the passphrase, there when some device is turned on. */
+export const deviceButton = (devices: DeviceSlot[]): string =>
+  devices.length
+    ? `<div id="gKeyBox" hidden><button type="button" class="btn" id="gKey">${h('garden.deviceOpen')}</button><p class="soft mt">${h('garden.deviceOr')}</p></div>`
+    : '';
+export async function wireDevice(garden: string, devices: DeviceSlot[], open: (s: DeviceSecret) => Promise<void>): Promise<void> {
+  const box = $('#gKeyBox');
+  if (!box) return;
+  $('#gKey').onclick = e =>
+    attempt(
+      e.currentTarget as HTMLButtonElement,
+      async () => {
+        const s = await words(
+          ask(
+            garden,
+            devices.map(d => d.id),
+          ),
+          true,
+        );
+        try {
+          await open(s);
+        } finally {
+          s.prf.fill(0);
+        }
+      },
+      'garden.deviceGone',
+    );
+  box.hidden = !(await possible());
+}
+
+/** The card of the devices, in an open garden. */
+export async function drawDevices(g: Garden, label: string, host: HTMLElement): Promise<void> {
+  g.dropKey();
+  const head = `<h2>${h('garden.device')}</h2><p class="soft mt">${h('garden.deviceHint')}</p>`;
+  host.innerHTML = `${head}<p class="soft mt">…</p>`;
+  let devices: Awaited<ReturnType<Garden['devices']>>, can: boolean;
+  try {
+    [devices, can] = await Promise.all([g.devices(), possible()]);
+  } catch (e) {
+    if (host.isConnected) host.innerHTML = `${head}<p class="mt">${esc((e as Error).message)}</p>`;
+    return;
+  }
+  if (!host.isConnected) return;
+  const again = (): Promise<void> => drawDevices(g, label, host);
+  host.innerHTML = `${head}${devices
+    .map(
+      d =>
+        `<div class="row between bin"><span><b>${d.name === null ? h('garden.deviceNoName') : esc(d.name)}</b><small class="soft">${h('garden.deviceSince', { when: longDate(d.created) })}</small></span><button type="button" class="btn ghost sm" data-device="${esc(d.id)}">${h('garden.deviceRemove')}</button></div>`,
+    )
+    .join('')}${devices.length ? `<p class="hint">${h('garden.deviceStay')} ${h('garden.deviceLost')}</p>` : ''}${
+    can
+      ? `<p class="notice mt">${h('garden.deviceWarn')}</p>${passForm('gDevice', passField('gDevicePass', 'garden.passNow'), h('garden.deviceGo'))}`
+      : `<p class="mt">${h('garden.deviceNone')}</p>`
+  }`;
+  for (const b of $$<HTMLButtonElement>('[data-device]', host))
+    b.onclick = () => {
+      const d = devices.find(x => x.id === b.dataset.device)!;
+      if (!confirm(tx('garden.deviceRemoveAsk', { name: d.name ?? tx('garden.deviceNoName') }))) return;
+      void attempt(b, async () => {
+        await g.removeDevice(d.id);
+        forget(d.id);
+        if (host.isConnected) await again();
+        toast(tx('garden.deviceRemoved'), 6000);
+      });
+    };
+  if (!can) return;
+  $<HTMLFormElement>('#gDevice').onsubmit = e => {
+    e.preventDefault();
+    // The passphrase first: deriving its key takes longer than a click allows before the device's own question.
+    void attempt(
+      $<HTMLButtonElement>('#gDevice .btn'),
+      async () => {
+        await g.holdKey(val('#gDevicePass'));
+        if (host.isConnected) name(g, label, host, devices, again);
+        else g.dropKey();
+      },
+      'garden.wrong',
+    );
+  };
+}
+function name(g: Garden, label: string, host: HTMLElement, devices: { id: string }[], again: () => Promise<void>): void {
+  const step = (text: string, field: string, button: string): void => {
+    host.innerHTML = `<h2>${h('garden.device')}</h2><p class="mt">${text}</p><form id="gDevice">${field}<div class="row mt"><button class="btn">${button}</button><button type="button" class="btn ghost" id="gDeviceNo">${h('common.cancel')}</button></div></form>`;
+    $('#gDeviceNo').onclick = () => void again();
+  };
+  const submit = (fn: () => Promise<void>): void => {
+    $<HTMLFormElement>('#gDevice').onsubmit = e => {
+      e.preventDefault();
+      void attempt($<HTMLButtonElement>('#gDevice .btn'), () => words(fn()));
+    };
+  };
+  const done = async (s: DeviceSecret, called: string): Promise<void> => {
+    try {
+      await g.addDevice(s, called);
+    } catch (e) {
+      // Not kept by the server: the passkey opens nothing.
+      forget(s.device);
+      if (host.isConnected) await again();
+      throw e;
+    }
+    if (host.isConnected) await again();
+    toast(tx('garden.deviceDone'));
+  };
+  step(
+    h('garden.deviceReady'),
+    `<label class="f" for="gDeviceName">${h('garden.deviceName')}</label><input type="text" id="gDeviceName" required maxlength="60" autocomplete="off" value="${esc(deviceName())}">`,
+    h('garden.deviceConfirm'),
+  );
+  submit(async () => {
+    const called = val('#gDeviceName').trim();
+    const { device, prf } = await make(
+      g.id,
+      !g.owner,
+      label,
+      devices.map(d => d.id),
+    );
+    if (prf) return done({ device, prf }, called);
+    // Made, but its secret is only given when asked again: at once, or after another click where the browser wants one.
+    const second = async (): Promise<void> => done(await ask(g.id, [device]), called);
+    try {
+      await second();
+    } catch (e) {
+      if (!(e instanceof NotGiven) || !host.isConnected) throw e;
+      step(h('garden.deviceAgain'), '', h('garden.deviceConfirm'));
+      submit(second);
+    }
+  });
+}

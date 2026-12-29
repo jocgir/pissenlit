@@ -3,6 +3,7 @@
 // The keys (format 1), each a random AES-256-GCM key or derived as said:
 //   passphrase --PBKDF2-SHA-256--> key --encrypts--> master key
 //   recovery code --HKDF-SHA-256--> key --encrypts--> master key
+//   a passkey's PRF secret --HKDF-SHA-256--> key --encrypts--> master key (the owner's passkey), or data key (the guest's)
 //   master key --encrypts--> data key (one per « generation »; ending someone's access makes a new one)
 //   data key --encrypts--> the index, the entries, the photos
 //   invitation code --HKDF-SHA-256--> key --encrypts--> data key; then the guest's passphrase --PBKDF2--> key --encrypts--> data key
@@ -37,7 +38,19 @@ export const newId = (): string => b64(random(12));
 
 /** What some bytes are. JSON keeps the parts apart whatever they hold. */
 export type Place = readonly [
-  kind: 'pass' | 'recovery' | 'data' | 'invite' | 'guest' | 'index' | 'entry' | 'photo' | 'draft',
+  kind:
+    | 'device'
+    | 'guest-device'
+    | 'device-name'
+    | 'pass'
+    | 'recovery'
+    | 'data'
+    | 'invite'
+    | 'guest'
+    | 'index'
+    | 'entry'
+    | 'photo'
+    | 'draft',
   garden: string,
   ...more: (string | number)[],
 ];
@@ -130,6 +143,18 @@ export const lockWithCode = async (code: string, what: Place, raw: Bytes): Promi
   b64(await seal(await codeKey(code, what), what, raw));
 export const openWithCode = async (code: string, what: Place, sealed: string): Promise<Bytes> =>
   unseal(await codeKey(code, what), what, unb64(sealed));
+
+/** What a passkey is asked for (src/ui/garden/passkey.ts): the same for a garden always, so nobody chooses it. */
+export const prfInput = (garden: string): Bytes => context(['device', garden]);
+/** The key from what the passkey answers: 32 bytes that only it can give, for this garden and this passkey. */
+const deviceKey = async (prf: Bytes, what: Place): Promise<CryptoKey> => {
+  if (prf.length !== 32) throw new Unopened();
+  return aesKey(await hkdf(prf, 'device:' + JSON.stringify(what)));
+};
+export const lockWithDevice = async (prf: Bytes, what: Place, raw: Bytes): Promise<string> =>
+  b64(await seal(await deviceKey(prf, what), what, raw));
+export const openWithDevice = async (prf: Bytes, what: Place, sealed: string): Promise<Bytes> =>
+  unseal(await deviceKey(prf, what), what, unb64(sealed));
 
 /** The owner's master key, ready to use: it opens the data keys and the drafts, and gives the token that changes ask for. */
 export interface Master {

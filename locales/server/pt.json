@@ -30,5 +30,6 @@
   "garden.tooMany": "O seu jardim atingiu o limite de {max, number} entradas.",
   "garden.noAccount": "Esta pessoa ainda não tem uma conta do descaps.ca no endereço que o grupo conhece. Peça que ela entre uma primeira vez.",
   "garden.guestTaken": "O jardim já está aberto a alguém. Encerre primeiro esse acesso.",
+  "garden.devicesMax": "No máximo {max} dispositivos podem abrir o jardim. Remova um primeiro.",
   "mail.appName": "Pissenlit"
 }

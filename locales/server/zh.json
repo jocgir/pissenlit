@@ -30,5 +30,6 @@
   "garden.tooMany": "你的花园已达到 {max, number} 条记录的上限。",
   "garden.noAccount": "此人还没有用群组所知的地址注册 descaps.ca 账户。请让对方先登录一次。",
   "garden.guestTaken": "花园已经向某人开放了。请先终止该访问。",
+  "garden.devicesMax": "最多 {max} 台设备可以打开花园。请先移除一台。",
   "mail.appName": "Pissenlit"
 }

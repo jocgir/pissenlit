@@ -909,12 +909,210 @@ test('the session of the guest alone cannot shut the guest out', async () => {
   await g.endAccess();
 });
 
+/** What a passkey would answer for this garden: here, any 32 bytes. Those that opened something are looked for in the traffic. */
+const prfs = [];
+const passkey = () => {
+  const id = b64(random(20)),
+    secret = random(32);
+  prfs.push(b64(secret), Buffer.from(secret).toString('hex'), Buffer.from(secret).toString('base64'));
+  return { device: id, secret, say: () => ({ device: id, prf: secret.slice() }) };
+};
+const outcome = async p =>
+  p.then(
+    () => 'done',
+    e => e.code ?? e.constructor.name,
+  );
+
+test('a passkey opens what the passphrase opens, and nothing else does with it', async () => {
+  let mine = (await readGardens(J)).mine;
+  const g = await openMine(J, device(), mine, { passphrase: PASS });
+  assert.deepEqual(mine.devices, [], 'none before it is asked for');
+  const k = passkey(),
+    k2 = passkey();
+  await assert.rejects(g.addDevice(k.say(), 'x'), Unopened, 'an open garden is not enough');
+  await assert.rejects(g.holdKey('pas la bonne phrase du tout'), Unopened);
+  await g.holdKey(PASS);
+  await g.addDevice(k.say(), 'Téléphone de Jules');
+  await assert.rejects(g.addDevice(k2.say(), 'x'), Unopened, 'the passphrase is asked for each');
+  mine = (await readGardens(J)).mine;
+  assert.deepEqual(
+    mine.devices.map(d => Object.keys(d)),
+    [['id', 'wrap', 'name', 'created']],
+  );
+  assert.equal((await g.devices())[0].name, 'Téléphone de Jules');
+  const open = await openMine(J, device(), mine, k.say());
+  assert.deepEqual([...open.entries.keys()].sort(), [...g.entries.keys()].sort());
+  // Another secret, another passkey's name, another garden: closed.
+  await assert.rejects(openMine(J, device(), mine, { device: k.device, prf: random(32) }), Unopened);
+  await assert.rejects(openMine(J, device(), mine, { device: k2.device, prf: k.secret.slice() }), Unopened);
+  const moved = { ...mine, devices: [{ ...mine.devices[0], id: k2.device }] };
+  await assert.rejects(openMine(J, device(), moved, { device: k2.device, prf: k.secret.slice() }), Unopened, 'an envelope moved');
+  await assert.rejects(openMine(J, device(), mine, { device: k.device, prf: new Uint8Array(0) }), Unopened);
+  // It can do what the owner does: change the garden, and take a device out.
+  await open.save(null, 0, content(), []);
+  await open.removeDevice(k.device);
+  mine = (await readGardens(J)).mine;
+  assert.deepEqual(mine.devices, []);
+  await assert.rejects(openMine(J, device(), mine, k.say()), Unopened);
+  // The key held is forgotten when the garden closes.
+  await g.holdKey(PASS);
+  g.close();
+  await assert.rejects(g.addDevice(k.say(), 'x'), Unopened);
+});
+
+test('passkeys on the server: only with the token, encrypted, at most ten, and each to its own', async () => {
+  const { mine } = await readGardens(J),
+    g = await openMine(J, device(), mine, { passphrase: PASS }),
+    k = passkey();
+  await g.holdKey(PASS);
+  await g.addDevice(k.say(), 'Un');
+  const at = `/garden/${mine.id}/devices`,
+    d = (await readGardens(J)).mine.devices[0],
+    body = { id: passkey().device, gen: g.gen, wrap: d.wrap, name: d.name };
+  for (const token of [undefined, b64(random(32))]) {
+    assert.equal(await outcome(J.call('POST', at, body, token)), 'garden.locked');
+    assert.equal(await outcome(J.call('DELETE', `${at}/${d.id}`, undefined, token)), 'garden.locked');
+  }
+  for (const who of ['sam', 'max']) {
+    assert.equal(await outcome(wire(who).call('POST', at, body, b64(random(32)))), 'garden.notFound');
+    assert.equal(await outcome(wire(who).call('DELETE', `${at}/${d.id}`, undefined, b64(random(32)))), 'garden.notFound');
+  }
+  let token;
+  const spy = {
+    ...J,
+    call: (m, p, b, t) => {
+      token = t ?? token;
+      return J.call(m, p, b, t);
+    },
+  };
+  const s = await openMine(spy, device(), (await readGardens(J)).mine, { passphrase: PASS });
+  await s.removeDevice(passkey().device);
+  watched = false;
+  for (const wrong of [{ name: 'Mon téléphone' }, { wrap: b64(random(61)) }, { id: 'court' }, { id: 7 }, { label: 'x' }])
+    assert.equal(await outcome(J.call('POST', at, { ...body, ...wrong }, token)), 'garden.bad', JSON.stringify(wrong));
+  watched = true;
+  assert.equal(await outcome(J.call('POST', at, { ...body, gen: g.gen + 1 }, token)), 'garden.changed');
+  assert.equal(await outcome(J.call('POST', at, { ...body, id: d.id }, token)), 'garden.changed', 'none is written over');
+  for (let i = 1; i < 10; i++) {
+    await g.holdKey(PASS);
+    await g.addDevice(passkey().say(), `Appareil ${i}`);
+  }
+  await g.holdKey(PASS);
+  assert.equal(await outcome(g.addDevice(passkey().say(), 'De trop')), 'garden.devicesMax');
+  for (const x of await g.devices()) await g.removeDevice(x.id);
+  assert.deepEqual(app.sql('DB', 'SELECT id FROM dream_garden_keys'), []);
+});
+
+test('an answer lost while a passkey is turned on: it is there, once', async () => {
+  const g = await openMine(J, device(), (await readGardens(J)).mine, { passphrase: PASS }),
+    k = passkey();
+  let lose = true;
+  const lossy = {
+    ...J,
+    call: async (m, p, b, t) => {
+      const r = await J.call(m, p, b, t);
+      if (lose && p.endsWith('/devices')) {
+        lose = false;
+        throw new Error('no answer');
+      }
+      return r;
+    },
+  };
+  const l = await openMine(lossy, device(), (await readGardens(J)).mine, { passphrase: PASS });
+  await l.holdKey(PASS);
+  await l.addDevice(k.say(), 'Un');
+  assert.equal((await g.devices()).length, 1);
+  await g.removeDevice(k.device);
+});
+
+test('what changes the keys, and the passkeys: the owner keeps theirs, the guest loses theirs with the access', async () => {
+  const view = async () => (await readGardens(J)).mine,
+    theirs = async () => (await readGardens(F)).others.find(o => o.id === g.id);
+  const g = await openMine(J, device(), await view(), { passphrase: PASS }),
+    kj = passkey(),
+    kf = passkey(),
+    kf2 = passkey();
+  // A garden may be open to someone since an earlier test.
+  if ((await view()).guest) await g.endAccess();
+  let given = await g.invite('m-fanny');
+  await g.holdKey(PASS);
+  await g.addDevice(kj.say(), 'Jules');
+  const file = await makeBackup(g);
+  let f = await acceptInvite(F, device(), await theirs(), given, FANNY);
+  await f.holdKey(FANNY);
+  await f.addDevice(kf.say(), 'Fanny');
+  assert.deepEqual([(await f.devices()).map(d => d.name), (await g.devices()).map(d => d.name)], [['Fanny'], ['Jules']]);
+  f = await openTheirs(F, device(), await theirs(), kf.say());
+  assert.equal(f.entries.size, g.entries.size);
+  assert.equal(f.owner, false);
+  // Neither takes out the other's, nor uses it.
+  await f.removeDevice(kj.device);
+  await g.removeDevice(kf.device);
+  assert.deepEqual([(await f.devices()).length, (await g.devices()).length], [1, 1]);
+  await assert.rejects(openMine(J, device(), await view(), kf.say()), Unopened);
+  // Another passphrase: the passkeys stay, for both.
+  const other = 'une autre phrase sous la pluie';
+  await changeKeys(J, g.id, { passphrase: PASS }, { passphrase: other });
+  await openMine(J, device(), await view(), kj.say());
+  await changeKeys(J, g.id, { passphrase: other }, { passphrase: PASS });
+  await changeGuestPassphrase(F, device(), await theirs(), FANNY, other);
+  await openTheirs(F, device(), await theirs(), kf.say());
+  // Not in the groups any more: nothing is given; back in them, as before.
+  app.sql('PL', "UPDATE members SET active=0 WHERE id='m-fanny'");
+  assert.equal(await theirs(), undefined);
+  assert.equal(await outcome(f.removeDevice(kf.device)), 'garden.notFound');
+  app.sql('PL', "UPDATE members SET active=1 WHERE id='m-fanny'");
+  // Invited again: their passkeys go with their passphrase.
+  given = await g.invite('m-fanny');
+  assert.deepEqual(app.sql('DB', 'SELECT id FROM dream_garden_keys WHERE guest=1'), []);
+  await f.holdKey(other).catch(() => {});
+  assert.notEqual(await outcome(f.addDevice(kf2.say(), 'x')), 'done', 'nor can a page left open turn one on');
+  f = await acceptInvite(F, device(), await theirs(), given, FANNY);
+  await f.holdKey(FANNY);
+  await f.addDevice(kf2.say(), 'Fanny');
+  // One about to be turned on when the access ends does not outlive it.
+  await f.holdKey(FANNY);
+  const old = await theirs();
+  await g.endAccess();
+  assert.notEqual(await outcome(f.addDevice(passkey().say(), 'x')), 'done');
+  assert.deepEqual(app.sql('DB', 'SELECT id FROM dream_garden_keys WHERE guest=1'), []);
+  assert.notEqual(await outcome(openTheirs(F, device(), old, kf2.say())), 'done', 'even with an envelope kept from before');
+  // The owner's opens the new data key, and a backup only opens with its passphrase or its code.
+  assert.equal((await openMine(J, device(), await view(), kj.say())).entries.size, g.entries.size);
+  await assert.rejects(openBackup(file, kj.say()), Unopened);
+  assert.ok(!Buffer.from(await file.arrayBuffer()).includes(kj.device), 'and names no passkey');
+  await restoreBackup(g, await openBackup(file, { passphrase: PASS }));
+  await openMine(J, device(), await view(), kj.say());
+  // Turned off and brought back, it opens as before; erased for good, its passkeys are too.
+  await J.call('DELETE', `/garden/${g.id}`);
+  await J.call('POST', `/garden/${g.id}/restore`, {});
+  await openMine(J, device(), await view(), kj.say());
+  await J.call('DELETE', `/garden/${g.id}`);
+  app.sql('DB', `UPDATE dream_gardens SET deleted='2020-01-01T00:00:00.000Z' WHERE id='${g.id}'`);
+  await readGardens(J);
+  assert.deepEqual(app.sql('DB', 'SELECT id FROM dream_garden_keys'), []);
+});
+
 test('no word, passphrase or code ever went through the network or into the database', () => {
-  const clear = [TITLE, 'pluie', TEXT, 'Version A', 'Voir la mer', 'étoiles', PASS, FANNY, code, code.replaceAll('-', '')];
+  const clear = [
+    TITLE,
+    'pluie',
+    TEXT,
+    'Version A',
+    'Voir la mer',
+    'étoiles',
+    PASS,
+    FANNY,
+    code,
+    code.replaceAll('-', ''),
+    'Téléphone',
+    ...prfs,
+  ];
   const files = readdirSync(app.dir, { recursive: true, withFileTypes: true })
     .filter(f => f.isFile())
     .map(f => readFileSync(join(f.parentPath, f.name)));
   assert.ok(files.length > 1 && traffic.length > 100);
+  assert.ok(prfs.length > 30);
   // The one made-up dream of the list is there, in clear: the search does find words.
   assert.ok(files.some(f => f.includes('Une randonnée')));
   assert.ok(traffic.some(t => t.includes('Une randonnée')));

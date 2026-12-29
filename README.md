@@ -46,6 +46,15 @@ browser, with WebCrypto, before it is sent.
 - **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key
   encrypts the data key; the passphrase (PBKDF2-SHA-256, a million iterations) and the recovery code (140 random bits) each
   encrypt the master key. The format is described, and numbered, in [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
+- **Face ID, Touch ID or a fingerprint** (optional, turned on for each device with the passphrase): a passkey gives a secret
+  (WebAuthn's PRF) that decrypts one more envelope around the same key. No key and no secret stays in the browser, and the
+  server gets neither. The passphrase and the recovery code always work, and only they open an encrypted copy.
+  - The device's passcode can often stand in for the face or the finger, and passkeys may sync between someone's devices.
+  - The passkeys belong to `pissenlit.descaps.ca` (`rp.id`), not to `descaps.ca`: no other site of the series can use them,
+    and a sign-in by passkey for all of descaps.ca would neither see nor offer them. At another address they stop working,
+    unless this one still serves a `/.well-known/webauthn` that names it; the passphrase opens the garden there.
+  - A new passphrase or code does not turn them off, and neither does a change of data key: the garden's page lists them,
+    and a lost device is taken out from any other. The guest's go away with their access, or when they are invited again.
 - **What the server has**: opaque bytes, ids, sizes (of entries, by whole kilobytes), times, how many photos an entry has,
   and who the guest is. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
   changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
