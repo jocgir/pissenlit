@@ -10,20 +10,21 @@ interface Zone {
   input: string;
   /** The photos wait in the input until the form is sent: more of them add up, and one that does not open is said at once. */
   waits: boolean;
-  /** An image dragged from another site may come as an address only, which the server then reads. Never in the garden. */
-  web: boolean;
+  /** An image dragged from another site may come as an address only, which the server then reads. Never for the garden. */
+  web: () => boolean;
 }
 const zones = new WeakMap<Element, Zone>();
 /** Says, on a computer only, that photos may be dropped or pasted. */
 export const dropHint = (): string => `<p class="hint computer">${h('drop.hint')}</p>`;
 /** Makes an element take the photos dropped on it, or pasted while it is on screen. */
-export function takePhotos(el: HTMLElement, input: string, { waits = false, web = true } = {}): void {
+export function takePhotos(el: HTMLElement, input: string, { waits = false, web = (): boolean => true } = {}): void {
   zones.set(el, { input, waits, web });
   el.dataset.drop = tx('drop.here');
   if (waits) $(input, el).addEventListener('change', e => void check(el, e.target as HTMLInputElement));
 }
 
-const put = (input: HTMLInputElement, files: Iterable<File>): void => {
+/** Puts files in an input, in the place of those it has. */
+export const put = (input: HTMLInputElement, files: Iterable<File>): void => {
   const t = new DataTransfer();
   for (const f of files) t.items.add(f);
   input.files = t.files;
@@ -59,7 +60,7 @@ function imageIn(d: DataTransfer): string | null {
 }
 async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
   try {
-    if (!z.web) throw new Error();
+    if (!z.web()) throw new Error();
     const b = await download('/photo', { url });
     if (el.isConnected) give(el, z, [new File([b], 'photo', { type: b.type })]);
   } catch {

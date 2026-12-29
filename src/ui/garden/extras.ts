@@ -1,0 +1,71 @@
+// What the garden's category has that the others do not: the way to manage it, what is wrong with it, and the forms that were
+// not saved. And the gardens opened to me, among the lists shared with me.
+import { GARDEN_ID } from '../../../shared/dream.ts';
+import { $, $$, esc } from '../dom.ts';
+import { h, tx } from '../lang.ts';
+import { redraw } from '../nav.ts';
+import { href } from '../store.ts';
+import { attempt, draftOf, dropSecret, garden, mine, pending, resume } from './open.ts';
+import { readGardens } from './vault.ts';
+import { wire } from './wire.ts';
+
+export const gardenLinks = (): string => {
+  const g = garden()!.g;
+  return `<a class="btn ghost" href="#garden${g.owner ? '' : '=' + g.id}">${h('garden.manage')}</a>`;
+};
+
+export function gardenNotes(host: HTMLElement): void {
+  const { g } = garden()!,
+    { lost, index, older } = g.wrong,
+    button = (id: string, label: string): string =>
+      g.owner && !index ? `<div class="row"><button type="button" class="btn ghost sm" id="${id}">${label}</button></div>` : '';
+  const bad = [
+    index && h('garden.indexBad'),
+    lost.length && h('garden.lost', { n: lost.length }) + (older ? '' : button('gForget', h('garden.forget'))),
+    older && h('garden.older') + button('gOlder', h('garden.olderAccept')),
+  ].filter(Boolean);
+  const drafts = mine() ? pending() : [];
+  host.innerHTML = `${bad.map(t => `<div class="notice mt" role="alert">${t}</div>`).join('')}${drafts
+    .map(
+      k =>
+        `<div class="notice mt">${h('garden.draft')} <b>${esc(draftOf(k)!.fields.title)}</b><div class="row"><button type="button" class="btn sm" data-resume="${esc(k)}">${h('garden.draftResume')}</button><button type="button" class="btn ghost sm" data-throw="${esc(k)}">${h('garden.draftDrop')}</button></div></div>`,
+    )
+    .join('')}`;
+  for (const b of $$('[data-resume]', host))
+    b.onclick = () => {
+      const [key] = b.dataset.resume!.split('~');
+      resume(b.dataset.resume!);
+      location.hash = key === 'new' ? 'new&c=' + GARDEN_ID : 'edit=' + encodeURIComponent(key);
+    };
+  for (const b of $$('[data-throw]', host))
+    b.onclick = () => {
+      if (!confirm(tx('garden.draftDropAsk'))) return;
+      dropSecret(b.dataset.throw!);
+      gardenNotes(host);
+    };
+  const forget = $<HTMLButtonElement>('#gForget', host),
+    accept = $('#gOlder', host);
+  if (forget)
+    forget.onclick = () => {
+      if (!confirm(tx('garden.forgetAsk', { n: lost.length }))) return;
+      void attempt(forget, async () => {
+        await g.forget();
+        if (host.isConnected) await redraw();
+      });
+    };
+  if (accept)
+    accept.onclick = () => {
+      if (!confirm(tx('garden.olderAsk'))) return;
+      g.acceptOlder();
+      void redraw();
+    };
+}
+
+/** The gardens opened to me, as lines of « Shared with me ». Without an answer, that page does without them. */
+export async function guestGardens(): Promise<string[]> {
+  const { others } = await readGardens(wire).catch(() => ({ others: [] }));
+  return others.map(
+    o =>
+      `<li><a href="${href({ kind: 'garden', id: o.id })}"><b>${h('garden.of', { name: o.name })}</b><small>${h(o.pass ? 'garden.locked' : 'garden.invitation')}</small></a></li>`,
+  );
+}

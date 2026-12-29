@@ -3,6 +3,7 @@ import type { Dream, ListView } from '../../shared/api.ts';
 import { placeIn } from '../../shared/dream.ts';
 import { bindNew, categoryOptions } from './category.ts';
 import { $$, busy, esc, oops, toast } from './dom.ts';
+import { mayMove } from './garden/door.ts';
 import { h, tx } from './lang.ts';
 import { go, redraw } from './nav.ts';
 import { href, MINE, remove, restore, update } from './store.ts';
@@ -37,8 +38,9 @@ export function bindInbox(list: ListView): void {
     bindNew(menu, list);
     f.querySelector<HTMLButtonElement>('[data-plant]')!.onclick = e =>
       busy(e.currentTarget as HTMLButtonElement, async () => {
-        await update(d.id, { inbox: false, ...(menu.value === was ? {} : { category: menu.value }) });
-        go(href(MINE, 'd', d.id).slice(1));
+        if (menu.value !== was && !(await mayMove(d, menu.value))) return;
+        const x = await update(d.id, { inbox: false, ...(menu.value === was ? {} : { category: menu.value }) });
+        go(href(MINE, 'd', x.id).slice(1));
         toast(tx('dream.planted'));
       });
     f.querySelector<HTMLButtonElement>('[data-drop]')!.onclick = e =>

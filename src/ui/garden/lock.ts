@@ -1,7 +1,24 @@
-// When an open garden closes by itself: a few minutes without a gesture, a while out of sight, or the page left. The time is
+// When an open garden closes by itself: some minutes without a gesture, a while out of sight, or the page left. The time is
 // read from the clock, since a device that sleeps stops the timers.
-const IDLE = 5 * 60_000;
-const HIDDEN = 60_000;
+
+/** The minutes without a gesture one may choose; out of sight, a fifth of that. Kept in this browser: it is about this device. */
+export const DELAYS = [5, 10, 30, 60] as const;
+const KEY = 'pissenlit-garden-delay';
+let minutes: number | undefined;
+export function delay(): number {
+  try {
+    minutes ??= Number(localStorage.getItem(KEY));
+  } catch {}
+  return DELAYS.find(d => d === minutes) ?? 10;
+}
+export function setDelay(m: number): void {
+  minutes = m;
+  try {
+    localStorage.setItem(KEY, String(m));
+  } catch {}
+}
+const idle = (): number => delay() * 60_000;
+export const hiddenFor = (): number => delay() / 5;
 
 let close: (() => void) | null = null,
   last = 0,
@@ -9,7 +26,7 @@ let close: (() => void) | null = null,
   working = 0,
   timer: ReturnType<typeof setInterval> | undefined;
 
-const over = (): boolean => Date.now() - last > IDLE || (!!hiddenAt && Date.now() - hiddenAt > HIDDEN);
+const over = (): boolean => Date.now() - last > idle() || (!!hiddenAt && Date.now() - hiddenAt > hiddenFor() * 60_000);
 const check = (): void => {
   if (!close || !over()) return;
   // Something is under way: the page stays veiled until it ends, and closes.

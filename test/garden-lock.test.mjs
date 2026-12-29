@@ -24,7 +24,7 @@ Object.assign(globalThis, {
   clearInterval: () => {},
 });
 Date.now = () => now;
-const { during, unwatch, watch } = await import('../src/ui/garden/lock.ts');
+const { delay, during, setDelay, unwatch, watch } = await import('../src/ui/garden/lock.ts');
 
 let closed = 0;
 const start = () => {
@@ -41,18 +41,18 @@ const show = yes => {
   on.visibilitychange();
 };
 
-test('five minutes without a gesture', () => {
+test('ten minutes without a gesture', () => {
   start();
-  after(4);
+  after(9);
   on.pointerdown();
-  after(4);
+  after(9);
   tick();
   assert.equal(closed, 0);
   after(2);
   on.pointerdown();
   assert.equal(closed, 1, 'a late gesture does not give more time');
 });
-test('a minute out of sight, veiled at once', () => {
+test('two minutes out of sight, veiled at once', () => {
   start();
   show(false);
   assert.ok(veil.has('veil'));
@@ -60,7 +60,7 @@ test('a minute out of sight, veiled at once', () => {
   show(true);
   assert.deepEqual([closed, veil.size], [0, 0]);
   show(false);
-  after(2);
+  after(3);
   show(true);
   assert.deepEqual([closed, veil.size], [1, 0]);
 });
@@ -82,7 +82,7 @@ test('something short under way changes nothing', async () => {
   start();
   await during(async () => after(1));
   assert.equal(closed, 0);
-  after(4.5);
+  after(9.5);
   tick();
   assert.equal(closed, 1);
 });
@@ -97,4 +97,20 @@ test('asleep with the page visible, during a request: veiled too', async () => {
   end();
   await work;
   assert.deepEqual([closed, veil.size], [1, 0]);
+});
+test('the time chosen, among a few', () => {
+  setDelay(5);
+  start();
+  show(false);
+  after(1.5);
+  show(true);
+  assert.equal(closed, 1);
+  setDelay(60);
+  start();
+  after(50);
+  tick();
+  assert.equal(closed, 0);
+  setDelay(100_000);
+  assert.equal(delay(), 10, 'anything else is the usual one');
+  unwatch();
 });

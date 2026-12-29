@@ -1,0 +1,56 @@
+// The same thing of a dream of the garden changed on two devices: both are there to read, and nothing goes away unasked.
+import type { Dream, DreamInput } from '../../../shared/api.ts';
+import { GARDEN_ID } from '../../../shared/dream.ts';
+import { $, busy, esc, toast, warn } from '../dom.ts';
+import { h, tx } from '../lang.ts';
+import { update } from '../store.ts';
+import { sinceOf } from '../words.ts';
+import { saveCopy } from './source.ts';
+
+/** `base`: the dream as it was when the form was begun; `b`: what the form changes; `theirs`: as it is now, null once deleted. */
+export function askConflict(base: Dream, b: DreamInput, theirs: Dream | null, saved: (d: Dream, said?: string) => void): void {
+  const d = document.createElement('dialog'),
+    { category, ...fields } = b,
+    leaves = !!category && category !== GARDEN_ID,
+    small = theirs ? [tx(`status.${theirs.status}`), theirs.due, sinceOf(theirs)].filter(Boolean).join(' · ') : '',
+    text = theirs ? [theirs.why, theirs.url, theirs.memory].filter(Boolean).join('\n\n') : '';
+  d.innerHTML = `<form><h2>${h('garden.conflict')}</h2><p class="mt">${h(theirs ? 'garden.conflictHint' : 'garden.conflictGone')}</p>${
+    theirs
+      ? `<div class="card mt"><b>${esc(theirs.title)}</b><p class="soft">${esc(small)}</p>${text ? `<p class="text mt">${esc(text)}</p>` : ''}<p class="soft">${h('garden.photoCount', { n: theirs.photos.length + theirs.memoryPhotos.length })}</p></div>`
+      : ''
+  }<div class="row mt"><button type="button" class="btn" data-both>${h(theirs ? 'garden.keepBoth' : 'garden.keepMine')}</button>${theirs ? `<button type="button" class="btn ghost" data-over>${h('garden.overwrite')}</button>` : ''}<button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div></form>`;
+  document.body.append(d);
+  const leave = (): void => d.close();
+  addEventListener('hashchange', leave);
+  d.onclose = () => {
+    removeEventListener('hashchange', leave);
+    d.remove();
+  };
+  const send = (what: string, fn: () => Promise<void>): void => {
+    const button = $<HTMLButtonElement>(what, d);
+    if (button)
+      button.onclick = () =>
+        busy(button, async () => {
+          // What it sends is the form, which waits, even once the dialog is closed (Escape).
+          const form = $<HTMLFormElement>('#dreamForm');
+          if (form) form.inert = true;
+          try {
+            await fn();
+            d.close();
+          } catch (e) {
+            if (!d.isConnected) throw e;
+            warn(d.firstElementChild!, (e as Error).message);
+          } finally {
+            if (form) form.inert = false;
+          }
+        });
+  };
+  $('[data-no]', d).onclick = leave;
+  send('[data-both]', async () => {
+    const { dream, missing } = await saveCopy(base, fields);
+    saved(dream);
+    toast(missing ? tx('garden.photosGone', { n: missing }) : tx('garden.saved'), missing ? 6000 : 2600);
+  });
+  send('[data-over]', async () => saved(await update(base.id, b), tx(leaves ? 'garden.movedOut' : 'garden.saved')));
+  d.showModal();
+}

@@ -1,7 +1,7 @@
 // Entry point: reads the address's hash and draws the matching view.
 //   (empty) my list, or the welcome page · #c=<category> · #d=<dream>
 //   #as=<member|link> my list as that person sees it · #l=<list> a list shared with me · #s=<token> one behind a secret
-//   link: each alone, or with &c=… or &d=…
+//   link: each alone, or with &c=… or &d=… · #g=<garden> the garden of someone who opened it to me, or with &d=…
 //   #new[&c=<category>] · #edit=<dream> · #import[&url=<page>] « Paste a link »
 //   #garden[=<someone's garden>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
 import { sharedHash } from '../../shared/address.ts';
@@ -21,7 +21,10 @@ import { startDrops } from './drop.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
 import { viewSettings } from './settings.ts';
-import { viewGarden } from './garden/view.ts';
+import { GARDEN_ID } from '../../shared/dream.ts';
+import { viewDoor, viewGarden } from './garden/door.ts';
+import { closedHere, mine, theirs } from './garden/open.ts';
+import { isEntry } from './garden/source.ts';
 import { viewSignIn } from './signin.ts';
 import { viewAccount } from './account.ts';
 import { viewManage } from './group.ts';
@@ -40,6 +43,15 @@ function show(): Promise<void> {
   shown = location.hash;
   if (searched !== href(place)) forgetSearch();
   searched = href(place);
+  // What a garden holds is behind its door: once open, the same address is drawn.
+  if (place.kind === 'garden') {
+    if (!theirs(place.id)) return viewDoor(place.id);
+    return dream ? viewDream(place, dream) : viewCategory(place, GARDEN_ID);
+  }
+  if (place.kind === 'mine' && !mine()) {
+    const one = edit ?? dream;
+    if (category === GARDEN_ID || (one && isEntry(one)) || ((one || h.has('new')) && closedHere())) return viewDoor('');
+  }
   if (edit) return viewForm(edit, null);
   if (h.has('new')) return viewForm(null, category);
   if (h.has('import')) return viewLink();
@@ -63,7 +75,7 @@ addEventListener('hashchange', () => void show());
 // Back on a page left open: another device may have changed the list. Never while something is being written.
 document.addEventListener('visibilitychange', () => {
   const writing = [...document.querySelectorAll<HTMLInputElement>('main :is(input, textarea)')].some(e => e.value !== e.defaultValue);
-  if (!document.hidden && stale() && !writing && !document.querySelector('dialog[open]') && /^#?((as|l|s|c|d)=.*)?$/.test(location.hash))
+  if (!document.hidden && stale() && !writing && !document.querySelector('dialog[open]') && /^#?((as|l|s|g|c|d)=.*)?$/.test(location.hash))
     void show();
 });
 const describe = (): void => {

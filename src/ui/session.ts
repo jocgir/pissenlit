@@ -8,6 +8,7 @@ import type { SessionView } from '../../shared/api.ts';
 import { api } from './api.ts';
 import { app, esc } from './dom.ts';
 import { dropDrafts } from './drafts.ts';
+import { closeGarden, forgetDrafts } from './garden/open.ts';
 import { fatal } from './layout.ts';
 import { go } from './nav.ts';
 import { forgetList } from './store.ts';
@@ -65,6 +66,8 @@ export const forget = (): void => {
 export async function signOutNow(): Promise<void> {
   await signOut('/api/auth');
   forget();
+  closeGarden();
+  forgetDrafts();
   dropDrafts();
   go('');
 }

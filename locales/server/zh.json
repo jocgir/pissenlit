@@ -35,5 +35,7 @@
   "garden.noAccount": "此人还没有用群组所知的地址注册 descaps.ca 账户。请让对方先登录一次。",
   "garden.guestTaken": "花园已经向某人开放了。请先终止该访问。",
   "garden.devicesMax": "最多 {max} 台设备可以打开花园。请先移除一台。",
-  "mail.appName": "Pissenlit"
+  "mail.appName": "Pissenlit",
+  "dream.changed": "这个梦想已在另一台设备上更改。请重新加载页面后重试。",
+  "garden.oldPage": "此页面版本太旧，无法更改花园。请先复制你的文字，再重新加载页面。"
 }

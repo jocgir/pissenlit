@@ -1,18 +1,22 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
 import type { Dream, ListView, SharedList } from '../../shared/api.ts';
-import { CATEGORIES, isCategory, placeIn, type Status } from '../../shared/dream.ts';
+import { CATEGORIES, GARDEN_ID, isCategory, placeIn, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories } from './categories.ts';
 import { dandelion, welcomeDandelion } from './dandelion.ts';
+import { gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
+import { garden, mine, onClose } from './garden/open.ts';
+import { asTheyOpen, dreamNow, inGarden } from './garden/source.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
+import { redraw } from './nav.ts';
 import { firstPhotos, rotateTiles } from './rotate.ts';
 import { scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
-import { href, load, shareGroups, type Place } from './store.ts';
+import { href, see, shareGroups, type Place } from './store.ts';
 import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures, sinceOf } from './words.ts';
 
 export const pageTitle = (t: string): void => {
@@ -30,19 +34,28 @@ async function asBar(p: Place): Promise<string> {
 }
 /**
  * The frame of a list's page, or undefined when there is nothing to draw: signed out (sent to sign in), refused, or the
- * page was left meanwhile. A secret link needs no session.
+ * page was left meanwhile. A secret link needs no session. `read`: what is shown of it, when it is not all of it.
  */
-export async function open(p: Place): Promise<{ list: ListView; bar: string; nav: string } | undefined> {
+export async function open(
+  p: Place,
+  read: (p: Place) => Promise<ListView> = see,
+): Promise<{ list: ListView; bar: string; nav: string } | undefined> {
   const here = location.hash;
   const s = p.kind === 'link' ? await getSession() : await needSession();
   if (!s || s === 'away') return;
-  const nav = s === 'down' ? '' : navLinks(s, p.kind === 'mine' ? 'list' : p.kind === 'list' ? 'shared' : p.kind === 'as' ? 'share' : '');
+  const nav =
+    s === 'down'
+      ? ''
+      : navLinks(s, p.kind === 'mine' ? 'list' : p.kind === 'list' || p.kind === 'garden' ? 'shared' : p.kind === 'as' ? 'share' : '');
   try {
-    const list = await load(p),
+    const list = await read(p),
       bar = await asBar(p);
     return here === location.hash ? { list, bar, nav } : undefined;
   } catch (e) {
-    if (here === location.hash) fatal((e as Error).message, nav);
+    if (here !== location.hash) return;
+    // Closed while it was read: its door.
+    if (p.kind === 'garden' && !garden()) void redraw();
+    else fatal((e as Error).message, nav);
   }
 }
 
@@ -59,6 +72,18 @@ export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): stri
 function flow(host: HTMLElement, html: string, ds: Dream[], tiles: string[][] = [], first: (string | null)[] = []): void {
   host.innerHTML = `<div>${html}</div>`;
   rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)]);
+}
+const LOCK =
+  '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="11" width="15" height="9.5" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg>';
+/** Draws part of a page again, the keyboard's focus staying where it was. */
+function inPlace(host: HTMLElement, draw: () => void): void {
+  if (!host.isConnected) return;
+  const at = host.contains(document.activeElement) ? document.activeElement!.getAttribute('href') : null;
+  draw();
+  if (at)
+    $$<HTMLAnchorElement>('a', host)
+      .find(a => a.getAttribute('href') === at)
+      ?.focus({ preventScroll: true });
 }
 function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   const words = flat(query).split(/\s+/).filter(Boolean),
@@ -81,7 +106,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   }</div><div class="tiles">${shown
     .map(
       (c, i) =>
-        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
+        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${list.categories.some(x => x.id === c.id && x.locked) ? LOCK + h('garden.locked') : c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
   flow(host, html, oldest, photos, first);
@@ -122,7 +147,7 @@ export async function viewList(p: Place): Promise<void> {
         ? `<div class="row"><a class="btn" href="#new">${h('home.addDream')}</a><a class="btn line" href="#import">${h('home.addLink')}</a></div>`
         : ''
     }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, id => href(p, 'd', id))}</div>`,
-  )}${bar}<main class="wrap">${p.kind === 'mine' ? inbox(list) : ''}
+  )}${bar}<main class="wrap" ${p.kind === 'mine' && mine() ? 'data-garden' : ''}>${p.kind === 'mine' ? inbox(list) : ''}
   ${
     ds.length
       ? `<div class="row bar"><input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"><div class="row">${(
@@ -138,6 +163,14 @@ export async function viewList(p: Place): Promise<void> {
   const host = $('#results');
   drawResults(host, list, p);
   bindInbox(list);
+  if (p.kind === 'mine' && mine())
+    void asTheyOpen(() =>
+      inPlace(host, () => {
+        // Their pictures have an address now.
+        for (const d of list.dreams) Object.assign(d, inGarden(d) ? dreamNow(d.id) : null);
+        drawResults(host, list, p);
+      }),
+    );
   const q = $<HTMLInputElement>('#q');
   if (q)
     q.oninput = () => {
@@ -163,6 +196,8 @@ export async function viewList(p: Place): Promise<void> {
 export const forgetSearch = (): void => {
   query = filter = '';
 };
+// What was looked for may name one of its dreams.
+onClose(forgetSearch);
 
 export async function viewCategory(p: Place, c: string): Promise<void> {
   const o = await open(p);
@@ -172,21 +207,30 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
     location.replace(href(p));
     return;
   }
-  const name = nameIn(o.list, c);
-  pageTitle(name);
-  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap"><p><a href="${href(p)}">‹ ${h('home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1>${
+  const secret = c === GARDEN_ID;
+  // Closed while it was read: its door.
+  if (secret && !garden()) return void redraw();
+  const name = nameIn(o.list, c),
+    guest = p.kind === 'garden';
+  if (secret) document.title = tx('layout.appName');
+  else pageTitle(name);
+  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${guest ? '#shared' : href(p)}">‹ ${h(guest ? 'shared.title' : 'home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1><div class="row">${secret ? gardenLinks() : ''}${
     p.kind === 'mine' ? `<a class="btn" href="#new&c=${encodeURIComponent(c)}">${h('home.addDream')}</a>` : ''
-  }</div><p class="soft">${h('home.oldestFirst')}</p><div id="results"></div></main>${footer()}`;
+  }</div></div>${secret ? '<div id="gNotes"></div>' : ''}<p class="soft">${h('home.oldestFirst')}</p><div id="results"></div></main>${footer()}`;
+  if (secret) gardenNotes($('#gNotes'));
+  const host = $('#results');
+  const show = (ds: Dream[]): void => flow(host, cards(ds, p), ds);
   const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
-  flow($('#results'), cards(ds, p), ds);
+  show(ds);
+  if (secret) void asTheyOpen(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id) ?? []))));
 }
 
 export async function viewShared(): Promise<void> {
   const s = await needSession();
   if (!s) return;
-  let lists: SharedList[];
+  let lists: SharedList[], gardens: string[];
   try {
-    lists = await api<SharedList[]>('GET', '/shared');
+    [lists, gardens] = await Promise.all([api<SharedList[]>('GET', '/shared'), guestGardens()]);
   } catch (e) {
     fatal((e as Error).message, navLinks(s));
     return;
@@ -194,13 +238,13 @@ export async function viewShared(): Promise<void> {
   if (location.hash !== '#shared') return;
   pageTitle(tx('shared.title'));
   app.innerHTML = `${top(navLinks(s, 'shared'))}<main class="wrap narrow"><h1>${h('shared.title')}</h1>${
-    lists.length
+    lists.length || gardens.length
       ? `<ul class="people">${lists
           .map(
             l =>
               `<li><a href="${href({ kind: 'list', id: l.id })}"><b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: l.count })}</small></a></li>`,
           )
-          .join('')}</ul>`
+          .join('')}${gardens.join('')}</ul>`
       : `<p class="soft none">${h('shared.none')}</p>`
   }</main>${footer()}`;
 }

@@ -35,5 +35,7 @@
   "garden.noAccount": "This person has no descaps.ca account yet at the address the group knows. Ask them to sign in once first.",
   "garden.guestTaken": "The garden is already open to someone. End that access first.",
   "garden.devicesMax": "At most {max} devices can open the garden. Remove one first.",
-  "mail.appName": "Pissenlit"
+  "mail.appName": "Pissenlit",
+  "dream.changed": "This dream was changed on another device. Reload the page and try again.",
+  "garden.oldPage": "This page is too old to change the garden. Copy your text, then reload the page."
 }

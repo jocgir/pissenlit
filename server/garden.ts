@@ -68,6 +68,10 @@ function only(x: unknown, fields: string[]): Record<string, unknown> {
 }
 const count = (x: unknown): number => (Number.isSafeInteger(x) && (x as number) > 0 ? (x as number) : bad());
 const gardenId = (x: unknown): string => (isGardenId(x) ? x : bad());
+/** Refuses a page from before, which would drop what it does not know of an entry. */
+const knows = (format: unknown): void => {
+  if (format !== GARDEN.format) fail(409, 'garden.oldPage');
+};
 function list<T>(x: unknown, max: number, one: (y: unknown) => T): T[] {
   if (x === undefined) return [];
   return Array.isArray(x) && x.length <= max ? x.map(one) : bad();
@@ -368,8 +372,9 @@ export async function entriesView(env: Env, req: Request, id: string): Promise<R
 /** POST /api/garden/:id/changes: entries written, deleted or brought back, with the index that says so. */
 export async function change(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { g } = await opened(env, req, id),
-    x = only(b, ['gen', 'rev', 'index', 'put', 'remove', 'restore', 'forget']),
-    gen = count(x.gen),
+    x = only(b, ['format', 'gen', 'rev', 'index', 'put', 'remove', 'restore', 'forget']);
+  knows(x.format);
+  const gen = count(x.gen),
     rev = count(x.rev),
     index = sealedText(x.index, GARDEN.indexBytes),
     at = now();
@@ -614,8 +619,9 @@ export async function startRotation(env: Env, req: Request, id: string, b: Body)
 /** PUT /api/garden/:id/rotation: some entries under the next key. */
 export async function rotateEntries(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { g } = await opened(env, req, id),
-    x = only(b, ['rotation', 'entries']),
-    rotation = typeof x.rotation === 'string' ? x.rotation : bad();
+    x = only(b, ['format', 'rotation', 'entries']);
+  knows(x.format);
+  const rotation = typeof x.rotation === 'string' ? x.rotation : bad();
   const entries = list(x.entries, GARDEN.batch, y => {
     const e = only(y, ['id', 'version', 'data']);
     return { id: gardenId(e.id), version: count(e.version), data: sealedText(e.data, GARDEN.entryBytes) };
@@ -641,8 +647,9 @@ export async function rotateEntries(env: Env, req: Request, id: string, b: Body)
 /** POST /api/garden/:id/rotation/finish: the next key is in use, if everything is under it and nothing changed meanwhile. */
 export async function finishRotation(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { g } = await opened(env, req, id),
-    x = only(b, ['rotation', 'rev', 'dataKey', 'index']),
-    rev = count(x.rev),
+    x = only(b, ['format', 'rotation', 'rev', 'dataKey', 'index']);
+  knows(x.format);
+  const rev = count(x.rev),
     key = sealedKey(x.dataKey),
     index = sealedText(x.index, GARDEN.indexBytes),
     next = g.gen + 1;

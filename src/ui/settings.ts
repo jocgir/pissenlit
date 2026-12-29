@@ -5,6 +5,8 @@ import { $, $$, app, busy, esc, toast } from './dom.ts';
 import { api } from './api.ts';
 import { manageCategories } from './category.ts';
 import { gardenCard } from './garden/card.ts';
+import { mine } from './garden/open.ts';
+import { binned, withGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
@@ -16,7 +18,7 @@ import { categoryOf, longDate, sinceDetail, sinceOf, today, whoSees } from './wo
 export async function viewSettings(): Promise<void> {
   // Read again: how many dreams each category holds is said before one is removed.
   forgetList();
-  const o = await open(MINE);
+  const o = await open(MINE, async () => withGarden(await load(MINE), true));
   if (!o) return;
   let bin: Deleted[];
   try {
@@ -26,10 +28,11 @@ export async function viewSettings(): Promise<void> {
     return;
   }
   if (location.hash !== '#settings') return;
+  bin = [...bin, ...binned()].sort((a, b) => b.deleted.localeCompare(a.deleted));
   pageTitle(tx('settings.title'));
-  app.innerHTML = `${top(navLinks(known()))}<main class="wrap"><h1>${h('settings.title')}</h1><div class="two">
+  app.innerHTML = `${top(navLinks(known()))}<main class="wrap" ${mine() ? 'data-garden' : ''}><h1>${h('settings.title')}</h1><div class="two">
   <section class="card" id="cats"></section>
-  <div><section class="card"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
+  <div><section class="card"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}${o.list.own?.garden ? ` ${h('garden.notExported')}` : ''}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
   <section class="card mt"><h2>${h('settings.bin')}</h2><p class="soft">${h('settings.binHint', { days: LIMITS.binDays })}</p>${
     bin.length
       ? bin
@@ -59,7 +62,7 @@ export async function viewSettings(): Promise<void> {
     });
 }
 
-/** My whole list as text: every word of it, private ones and the journal included. */
+/** My whole list as text: every word of it, private ones and the journal included. Never anything of the garden. */
 export function asText(list: ListView): string {
   const one = (d: Dream): string => {
     const part = (title: string, body: string | null | undefined): string => (body ? `\n${title}\n${body}` : '');

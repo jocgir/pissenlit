@@ -1,16 +1,21 @@
 // A dream's form: a new one (#new[&c=category]) or one of mine (#edit=id). What is typed is kept in this browser until it
-// is saved or cancelled; saving a dream sends only what changed, so another device's changes are left alone.
+// is saved or cancelled; saving a dream sends only what changed, so another device's changes are left alone. In the garden, or
+// about to go there, what is typed is kept in the open garden's memory only (garden/open.ts).
 import type { Dream, DreamInput } from '../../shared/api.ts';
-import { LIMITS, placeIn, STATUSES, UNKNOWN, type Audience, type Since, type Status } from '../../shared/dream.ts';
-import { $, $$, app, busy, esc, toast, val } from './dom.ts';
+import { GARDEN_ID, LIMITS, placeIn, STATUSES, UNKNOWN, type Audience, type Since, type Status } from '../../shared/dream.ts';
+import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { bindNew, categoryOptions } from './category.ts';
 import { discard } from './inbox.ts';
-import { dropHint, takePhotos } from './drop.ts';
+import { dropHint, put, takePhotos } from './drop.ts';
+import { askConflict } from './garden/conflict.ts';
+import { askDoor, mayMove } from './garden/door.ts';
+import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
+import { Changed, inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
-import { go } from './nav.ts';
+import { go, redraw } from './nav.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { pickerValue, sharePicker, wirePickers } from './share.ts';
 import { create, href, MINE, shareGroups, update } from './store.ts';
@@ -69,15 +74,16 @@ function write(d: Draft): void {
 }
 /** What the form holds, as the API takes it. */
 function input(isDone: boolean): DreamInput {
-  const audience = checked('audience') as Audience;
+  const audience = checked('audience') as Audience,
+    // The garden is shared as a whole, and what comes out of it is private.
+    apart = $('#audience').hidden;
   return {
     title: val('#title').trim(),
     category: val('#category'),
     since: sinceValue(),
     why: val('#why').trim() || null,
     url: val('#url').trim() || null,
-    audience,
-    shares: audience === 'some' ? pickerValue($('#some')) : [],
+    ...(apart ? {} : { audience, shares: audience === 'some' ? pickerValue($('#some')) : [] }),
     ...(isDone
       ? { doneOn: val('#doneOn'), thanks: val('#thanks').trim() || null, memory: val('#memory').trim() || null }
       : { status: val('#status') as Status, due: val('#due').trim() || null }),
@@ -99,11 +105,18 @@ export async function viewForm(id: string | null, category: string | null): Prom
     fatal(tx('common.serverDown'), o.nav);
     return;
   }
-  const e: Partial<Dream> = d ?? {},
+  const secret = !!d && inGarden(d);
+  // Closed while the form was being prepared.
+  if (secret && !mine()) return void redraw();
+  const draftKey = id ?? 'new';
+  // Another new dream than the one begun in the garden, which waits there.
+  if (!d && category && category !== GARDEN_ID && draftOf(draftKey) && draftOf(draftKey)!.at !== here) setAside(draftKey);
+  const kept = draftOf(draftKey),
+    // As it was when it was begun: only what is changed here is sent.
+    e: Partial<Dream> = (secret && kept?.base) || d || {},
     done = e.status === 'done',
     audience = e.own?.audience ?? 'private',
     inCategory = d ? placeIn(o.list.categories, d) : (o.list.categories.find(c => c.id === category)?.id ?? 'travel'),
-    draftKey = id ?? 'new',
     back = d ? href(MINE, 'd', d.id) : href(MINE);
   const radio = (v: Audience, title: string, hint: string): string =>
     `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(audience === v)}><span>${title}<small>${hint}</small></span></label>`;
@@ -125,17 +138,30 @@ export async function viewForm(id: string | null, category: string | null): Prom
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}">${esc(e.why)}</textarea>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>${dropHint()}`}
-  <fieldset class="plain"><legend>${h('form.audience')}</legend>${radio('list', h('form.asList'), esc(listNames(o.list)))}${groups.length ? radio('some', h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>${radio('private', h('form.private'), h('form.privateHint'))}</fieldset>
+  <p class="notice mt" id="apart" hidden></p>
+  <fieldset class="plain" id="audience"><legend>${h('form.audience')}</legend>${radio('list', h('form.asList'), esc(listNames(o.list)))}${groups.length ? radio('some', h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>${radio('private', h('form.private'), h('form.privateHint'))}</fieldset>
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
+  const f = $<HTMLFormElement>('#dreamForm'),
+    menu = $<HTMLSelectElement>('#category'),
+    files = $<HTMLInputElement>('#file');
   const sync = (): void => {
     syncSince();
+    const into = menu.value === GARDEN_ID,
+      apart = into || secret;
+    $('#audience').hidden = apart;
+    $('#apart').hidden = !apart;
+    if (apart) $('#apart').textContent = tx(into ? 'form.inGarden' : 'form.outOfGarden');
+    // Closing the garden takes this page away with it; what the browser would remember of it, it does not.
+    $('main').toggleAttribute('data-garden', apart);
+    f.autocomplete = apart ? 'off' : 'on';
+    f.spellcheck = !apart;
     $('#some').hidden = checked('audience') !== 'some';
     wirePickers();
   };
   sync();
   const before = input(done),
-    draft = readDraft(draftKey);
+    draft = kept?.fields ?? readDraft(draftKey);
   if (draft) {
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
@@ -143,48 +169,109 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // The one chosen then is gone.
     if (!val('#category')) $<HTMLSelectElement>('#category').value = inCategory;
     sync();
+    if (files && kept) put(files, kept.files as File[]);
     if (JSON.stringify(input(done)) !== JSON.stringify(before)) toast(tx('form.restored'));
   }
-  bindNew($('#category'), o.list);
-  const f = $<HTMLFormElement>('#dreamForm');
-  if (!d) takePhotos(f, '#file', { waits: true });
-  f.addEventListener('input', () => {
+  const forget = (): void => {
+    dropDraft(draftKey);
+    dropSecret(draftKey);
+  };
+  const keep = (): void => {
     sync();
-    keepDraft(draftKey, { ...read(), v: '2' });
+    const fields = { ...read(), v: '2' };
+    if (!secret && menu.value !== GARDEN_ID) {
+      dropSecret(draftKey);
+      keepDraft(draftKey, fields);
+      return;
+    }
+    // Not even what was typed before the garden was chosen.
+    dropDraft(draftKey);
+    if (mine()) keepSecret(draftKey, { fields, files: filesOf(files), at: here, ...(secret ? { base: e as Dream } : {}) });
+  };
+  /** The garden, chosen while it is closed, opens first; else the menu goes back to what it said. */
+  let was = menu.value;
+  menu.addEventListener('change', () => {
+    if (menu.value !== GARDEN_ID || mine()) {
+      was = menu.value;
+      return;
+    }
+    void askDoor()
+      .catch(x => {
+        oops(x);
+        return false;
+      })
+      .then(open => {
+        if (!menu.isConnected) return;
+        if (open) setAside(draftKey);
+        else menu.value = was;
+        for (const x of ['input', 'change']) menu.dispatchEvent(new Event(x, { bubbles: true }));
+      });
   });
-  $('#cancel').onclick = () => dropDraft(draftKey);
+  bindNew(menu, o.list);
+  if (!d) takePhotos(f, '#file', { waits: true, web: () => menu.value !== GARDEN_ID });
+  f.addEventListener('input', keep);
+  files?.addEventListener('change', keep);
+  $('#cancel').onclick = forget;
   if ($('#delete'))
     $('#delete').onclick = ev =>
       busy(ev.currentTarget as HTMLButtonElement, async () => {
         await discard(d!.id, tx('dream.deleted'));
-        dropDraft(draftKey);
-        go('');
+        forget();
+        go(secret ? 'c=' + GARDEN_ID : '');
       });
   f.onsubmit = ev => {
     ev.preventDefault();
     void busy($<HTMLButtonElement>('.btn', f), async () => {
       const now = input(done);
+      if (now.category === GARDEN_ID && !(await askDoor())) return;
+      // What is typed once it is on its way would go with the form; what is begun again elsewhere stays.
+      const sent = draftOf(draftKey);
+      const saved = (x: Dream, said = ''): void => {
+        dropDraft(draftKey);
+        if (draftOf(draftKey) === sent) dropSecret(draftKey);
+        if (location.hash === here) go(href(MINE, 'd', x.id).slice(1));
+        if (said) toast(said, 6000);
+      };
       if (d) {
         const changed = Object.fromEntries(
           Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k as keyof DreamInput])),
         ) as DreamInput;
-        if (Object.keys(changed).length) await update(d.id, changed);
-        dropDraft(draftKey);
-        go(back.slice(1));
+        const to = changed.category;
+        if (to && !(await mayMove(d, to))) return;
+        f.inert = true;
+        try {
+          const x = Object.keys(changed).length ? await update(d.id, changed, secret ? (e as Dream) : undefined) : d;
+          saved(x, to === GARDEN_ID ? tx('garden.movedIn') : to && secret ? tx('garden.movedOut') : '');
+        } catch (x) {
+          if (!(x instanceof Changed) || !secret) throw x;
+          if (!mine()) throw closedError();
+          if (f.isConnected) askConflict(e as Dream, changed, x.theirs, saved);
+        } finally {
+          f.inert = false;
+        }
         return;
       }
-      await plant(now, filesOf($<HTMLInputElement>('#file')), () => dropDraft(draftKey));
+      f.inert = true;
+      try {
+        await plant(now, filesOf(files), () => {
+          dropDraft(draftKey);
+          if (draftOf(draftKey) === sent) dropSecret(draftKey);
+        });
+      } finally {
+        f.inert = false;
+      }
     });
   };
 }
 /** Makes a dream, then sends its photos, then shows it: a photo refused loses neither the dream nor the others. */
 export async function plant(b: DreamInput, photos: Blob[], made: () => void): Promise<void> {
-  const d = await create(b);
+  const here = location.hash,
+    d = await create(b);
   made();
   // The page's own photo, which the server fetches: too big or refused, it is said.
   const why =
     (b.photoUrl && !d.photos.length ? tx('photo.notSaved', { why: tx('photo.unreadable') }) : '') ||
     (await sendPhotos(d.id, 'dream', photos)).failed;
-  go(b.inbox ? '' : href(MINE, 'd', d.id).slice(1));
+  if (here === location.hash) go(b.inbox ? '' : href(MINE, 'd', d.id).slice(1));
   toast(why || tx(b.inbox ? 'link.kept' : 'dream.planted'), why ? 8000 : 2600, !!why);
 }
