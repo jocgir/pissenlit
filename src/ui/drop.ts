@@ -85,8 +85,11 @@ const zoneAt = (t: EventTarget | null): HTMLElement | null => {
   const el = t instanceof Element ? t.closest<HTMLElement>('[data-drop]') : null;
   return el && zones.has(el) && !el.closest('[inert]') ? el : null;
 };
+/** A field that takes text: neither a menu nor a date. */
 const writable = (t: EventTarget | null): boolean =>
-  t instanceof HTMLElement && (t.isContentEditable || t.matches('textarea, select, input:not([type=file], [type=radio], [type=checkbox])'));
+  t instanceof HTMLElement &&
+  (t.isContentEditable ||
+    t.matches('textarea, input:is(:not([type]), [type=text], [type=search], [type=url], [type=email], [type=password])'));
 
 let inside = false,
   lit: HTMLElement | null = null,
@@ -102,10 +105,13 @@ const light = (el: HTMLElement | null): void => {
   // The drag that leaves the window, or is given up, says so in no way that all browsers share: it only stops moving.
   if (el) timer = setTimeout(() => light(null), 500);
 };
-/** Whether this drag is ours to handle: a file, or an address outside a text field. Not one of this page's own. */
+/**
+ * Whether this drag is ours to handle: a file, or an address, except one that a text field can write. Without its text, or on
+ * a menu or a date, the browser would open it, and leave the page. Not one of this page's own.
+ */
 const ours = (e: DragEvent): boolean => {
   const types = e.dataTransfer?.types ?? [];
-  return !inside && (types.includes('Files') || (types.includes('text/uri-list') && !writable(e.target)));
+  return !inside && (types.includes('Files') || (types.includes('text/uri-list') && !(writable(e.target) && types.includes('text/plain'))));
 };
 /** Listens on the whole page: a photo dropped beside its place must not open instead of the page, and lose what is typed. */
 export function startDrops(): void {

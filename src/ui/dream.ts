@@ -325,22 +325,31 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
   $<HTMLFormElement>('form', g).onsubmit = e => {
     e.preventDefault();
     void busy($<HTMLButtonElement>('.btn', g), async () => {
-      const b: DreamInput = { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks'), memory: val('#dMemory') },
+      const b: DreamInput = { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks').trim(), memory: val('#dMemory').trim() },
         files = filesOf(photos),
         form = $<HTMLFormElement>('form', g);
       let left: Blob[] = files;
       const saved = async (x: Dream): Promise<void> => {
+        const apart = x.id !== d.id;
+        if (apart) {
+          // Kept beside another device's: what is left to send is its own, and nothing more is asked of the first one.
+          keepTyped(d, NOT_ASKED, [], null);
+          keepTyped(x, { done: true, dOn: val('#dOn'), dThanks: b.thanks ?? '', dMemory: b.memory ?? '' }, files, x);
+        }
         const { dream, failed } = await sendPhotos(x.id, 'memory', files, f => {
           // Closed halfway, the garden gives back only those still to send.
           left = left.filter(y => y !== f);
-          if (g.isConnected) keepTyped(d, {}, left);
+          if (g.isConnected) keepTyped(apart ? x : d, {}, left);
         });
+        if (apart) keepTyped(x, NOT_ASKED, [], null);
         g.close();
-        // Kept beside another device's: it has a page of its own.
-        if (x.id === d.id) then(dream ?? x);
+        // It has a page of its own.
+        if (!apart) then(dream ?? x);
         else go(href(MINE, 'd', x.id).slice(1));
         if (failed) toast(failed, 8000, true);
       };
+      // What would be typed now would not be sent.
+      form.inert = true;
       try {
         await saved(await update(d.id, b, secret ? base : undefined));
       } catch (x) {
@@ -349,6 +358,8 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
           form.inert = true;
           void saved(y).finally(() => (form.inert = false));
         });
+      } finally {
+        form.inert = false;
       }
     });
   };

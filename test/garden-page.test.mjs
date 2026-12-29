@@ -402,13 +402,18 @@ test('a photo of another site, by its address, is asked of nobody', { skip }, as
   await page(
     "await add('Déposée', 'un'); window.sent = []; const f = fetch; window.fetch = (u, o) => (sent.push(String(u)), f(u, o)); q('#toast').textContent = ''",
   );
-  await drag('#dreamForm', {
-    items: [
-      { mimeType: 'text/uri-list', data: 'https://exemple.ca/a.png' },
-      { mimeType: 'text/html', data: '<img src="https://exemple.ca/a.png">' },
-    ],
-  });
-  await page("await until(() => q('#toast').textContent)");
+  // On a menu and on a text field too, where the browser would open it.
+  for (const on of ['#category', '#why']) {
+    await page("q('#toast').textContent = ''");
+    await drag(on, {
+      items: [
+        { mimeType: 'text/uri-list', data: 'https://exemple.ca/a.png' },
+        { mimeType: 'text/html', data: '<img src="https://exemple.ca/a.png">' },
+      ],
+    });
+    await page("await until(() => q('#toast').textContent)");
+  }
+  assert.equal((await cdp('Target.getTargets')).targetInfos.filter(t => t.type === 'page').length, 1, 'no other tab');
   assert.deepEqual(await page("return [sent, performance.getEntriesByType('resource').filter(x => x.name.includes('exemple')).length]"), [
     [],
     0,
