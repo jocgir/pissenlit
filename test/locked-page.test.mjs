@@ -2,9 +2,10 @@
 // is there, stopping halfway, unlocking, and what someone who opens the app without the passphrase can tell.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import './keys.mjs';
 import { cdp, page, PNG, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
 import { startApp } from './server.mjs';
-import { buildUi } from '../scripts/build-ui.mjs';
+import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 import { TOKEN_HEADER } from '../shared/garden.ts';
 import { Ring } from '../src/ui/garden/ring.ts';
