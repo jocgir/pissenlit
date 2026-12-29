@@ -67,7 +67,7 @@ on('GET', '/garden/:id/photos/:photo', (env, req, b, { id, photo }) => garden.ge
 on('PUT', '/garden/:id/photos/:photo', (env, req, b, { id, photo }) => garden.putPhoto(env, req, id, photo), true);
 on('POST', '/garden/:id/guest', (env, req, b, { id }) => garden.invite(env, req, id, b));
 on('PUT', '/garden/:id/guest', (env, req, b, { id }) => garden.accept(env, req, id, b));
-on('POST', '/garden/:id/rotation', (env, req, b, { id }) => garden.startRotation(env, req, id));
+on('POST', '/garden/:id/rotation', (env, req, b, { id }) => garden.startRotation(env, req, id, b));
 on('PUT', '/garden/:id/rotation', (env, req, b, { id }) => garden.rotateEntries(env, req, id, b));
 on('POST', '/garden/:id/rotation/finish', (env, req, b, { id }) => garden.finishRotation(env, req, id, b));
 

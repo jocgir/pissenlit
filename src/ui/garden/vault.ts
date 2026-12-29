@@ -1,6 +1,6 @@
 // An open garden: its keys, held in memory only, and what is done with them. Nothing here touches the page, so that the
 // tests run this very code against the real server. The rules of the encryption are in crypto.ts.
-import type { ChangesInput, EntriesView, GardensView, GardenView, GuestView, InviteInput } from '../../../shared/garden.ts';
+import type { ChangesInput, EntriesView, GardensView, GardenView, GuestView, InviteInput, RotationStart } from '../../../shared/garden.ts';
 import { GARDEN } from '../../../shared/garden.ts';
 import { readSince, STATUSES, UNKNOWN, type Since, type Status } from '../../../shared/dream.ts';
 import {
@@ -59,6 +59,8 @@ export interface Entry {
 }
 /** A photo of an entry being saved: one it has already, or a new one. */
 export type PhotoItem = string | Bytes;
+/** What a change sends, the index after it, and what it does here once made. */
+type Make = () => Promise<{ send: Omit<ChangesInput, 'gen' | 'rev' | 'index'>; index: Index; done: () => void } | null>;
 type Line = [version: number, mark: string];
 /** What the garden holds, encrypted and changed with each entry: a missing, older or foreign one is noticed. */
 interface Index {
@@ -76,11 +78,15 @@ export class Conflict extends Error {
 }
 /** Something of the garden does not open: what was asked would lose it. */
 export class Damaged extends Error {}
+/** The server gave an older garden than one seen here: nothing is written over it until it is accepted. */
+export class Older extends Error {}
 
 const codeOf = (e: unknown): string => (e as { code?: string })?.code ?? '';
 /** No answer that says anything: the change may have been made or not. */
 const unsure = (e: unknown): boolean => !codeOf(e) || codeOf(e) === 'request.serverError';
 const TRIES = 4;
+/** What trying again does not change. */
+const STOP = [Damaged, Older, Unopened];
 
 function clean(x: Partial<Content>): Content {
   const s = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -238,6 +244,9 @@ export class Garden {
   #master: Master | null;
   #index: Index = { live: {}, bin: {} };
   #dataKey = '';
+  /** The photos already sent for an entry: saved again after a failure, they keep their ids. */
+  #sent = new WeakMap<Bytes, { entry: string; id: string; gen: number }>();
+  #last: Promise<unknown> = Promise.resolve();
 
   constructor(wire: Wire, seen: Seen, id: string, gen: number, data: CryptoKey, master: Master | null) {
     this.id = id;
@@ -264,8 +273,17 @@ export class Garden {
     return this.#master;
   }
 
+  /** One thing at a time: an index made from what is here must not go out after something else changed it. */
+  #turn<T>(fn: () => Promise<T>): Promise<T> {
+    const mine = this.#last.then(fn);
+    this.#last = mine.catch(() => {});
+    return mine;
+  }
   /** Reads the garden as the server has it now, and checks all of it. */
-  async load(): Promise<void> {
+  load(): Promise<void> {
+    return this.#turn(() => this.#load());
+  }
+  async #load(): Promise<void> {
     const v = await this.#wire.call<EntriesView>('GET', path(this.id, '/entries'));
     let key = this.#key;
     if (v.gen !== this.gen) {
@@ -286,7 +304,8 @@ export class Garden {
     }
     // A guest is not sent the deleted ones.
     const read = await openEntries(key, this.id, v.gen, this.owner ? index : { ...index, bin: {} }, sealed);
-    wrong.lost = read.lost;
+    // One the index does not name is not shown, but not kept quiet either.
+    wrong.lost = [...read.lost, ...sealed.map(e => e.id).filter(id => !(id in index.live) && !(id in index.bin))];
     // Closed meanwhile: nothing comes back.
     if (!this.#data) throw new Unopened();
     open = read.entries;
@@ -305,17 +324,21 @@ export class Garden {
    * Makes a change on the garden as it is here; when another device changed something meanwhile, reads it and makes it again
    * on what is there now. `make` gives null when there is nothing left to do, and throws when it no longer can be done.
    */
-  async #change(
-    make: () => Promise<{ send: Omit<ChangesInput, 'gen' | 'rev' | 'index'>; index: Index; done: () => void } | null>,
-  ): Promise<void> {
+  #change(make: Make): Promise<void> {
+    return this.#turn(() => this.#changeNow(make));
+  }
+  async #changeNow(make: Make): Promise<void> {
     for (let i = 1; ; i++) {
       if (this.wrong.index) throw new Damaged();
+      if (this.wrong.older) throw new Older();
       try {
         const c = await make();
         if (!c) return;
         const { gen, rev } = this,
           index = b64(await sealJson(this.#key, ['index', this.id, gen, rev + 1], c.index));
         await this.#wire.call('POST', path(this.id, '/changes'), { gen, rev, index, ...c.send }, this.#mine.token);
+        // Closed meanwhile: it is saved, and nothing comes back here.
+        if (!this.#data) return;
         this.rev = rev + 1;
         this.#index = c.index;
         c.done();
@@ -324,7 +347,7 @@ export class Garden {
       } catch (e) {
         if (e instanceof Conflict || e instanceof Unopened || i === TRIES || !(codeOf(e) === 'garden.changed' || unsure(e))) throw e;
         // When even this fails, the first reason is the one to say.
-        await this.load().catch(() => {
+        await this.#load().catch(() => {
           throw e;
         });
       }
@@ -333,13 +356,14 @@ export class Garden {
 
   /**
    * Saves an entry read at version `base` (0: a new one). Its photos are sent first, encrypted: until the entry is saved with
-   * them, nothing has changed. Throws a Conflict, and changes nothing, when the entry is no longer the one read.
+   * them, nothing has changed. Throws a Conflict, and changes nothing, when the entry is no longer the one read. Tried again
+   * after a failure, a new one is saved once only when its `id` (of newId) and the photos are the same.
    */
   async save(id: string | null, base: number, what: Omit<Content, 'photos' | 'updated'>, photos: PhotoItem[]): Promise<string> {
     const at = id ?? newId(),
       updated = new Date().toISOString(),
       sent: { id: string; clear: Bytes | null; gen: number }[] = photos.map(p =>
-        typeof p === 'string' ? { id: p, clear: null, gen: 0 } : { id: '', clear: p, gen: 0 },
+        typeof p === 'string' ? { id: p, clear: null, gen: 0 } : { id: '', gen: 0, ...this.#before(at, p), clear: p },
       );
     await this.#change(async () => {
       const now = this.entries.get(at);
@@ -355,6 +379,7 @@ export class Garden {
             this.#mine.token,
           );
           p.gen = this.gen;
+          this.#sent.set(p.clear, { entry: at, id: p.id, gen: p.gen });
         }
       const content = clean({ ...what, photos: sent.map(p => p.id), updated }),
         version = base + 1,
@@ -367,8 +392,12 @@ export class Garden {
     });
     return at;
   }
+  #before(entry: string, photo: Bytes): { id: string; gen: number } | null {
+    const s = this.#sent.get(photo);
+    return s?.entry === entry ? { id: s.id, gen: s.gen } : null;
+  }
   /** Saves as a new entry what could not be saved over another. Gives how many of its photos are no longer there. */
-  async saveCopy(what: Omit<Content, 'photos' | 'updated'>, photos: PhotoItem[]): Promise<{ id: string; missing: number }> {
+  async saveCopy(what: Omit<Content, 'photos' | 'updated'>, photos: PhotoItem[], id = newId()): Promise<{ id: string; missing: number }> {
     const got: Bytes[] = [];
     let missing = 0;
     for (const p of photos)
@@ -378,7 +407,7 @@ export class Garden {
         if (codeOf(e) !== 'garden.notFound') throw e;
         missing++;
       }
-    return { id: await this.save(null, 0, what, got), missing };
+    return { id: await this.save(id, 0, what, got), missing };
   }
   /** Puts an entry in the bin, as it was read: changed since, it is a Conflict. */
   async remove(id: string, base: number): Promise<void> {
@@ -401,7 +430,11 @@ export class Garden {
   async restore(id: string): Promise<void> {
     await this.#change(async () => {
       const now = this.bin.get(id);
-      if (!now) return null;
+      if (!now) {
+        if (this.entries.has(id)) return null;
+        // Erased since.
+        throw new Conflict(null);
+      }
       const { [id]: line, ...bin } = this.#index.bin,
         { deleted: _, ...e } = now;
       return {
@@ -413,6 +446,29 @@ export class Garden {
         },
       };
     });
+  }
+  /** Gives up what does not open (`wrong.lost`), which otherwise stays in the way of a change of key. */
+  async forget(): Promise<void> {
+    const ids = new Set(this.wrong.lost);
+    await this.#change(async () => {
+      // Read again meanwhile, one may open after all.
+      const gone = this.wrong.lost.filter(id => ids.has(id));
+      if (!gone.length) return null;
+      const without = <T>(x: Record<string, T>): Record<string, T> =>
+        Object.fromEntries(Object.entries(x).filter(([id]) => !gone.includes(id)));
+      return {
+        send: { forget: gone },
+        index: { live: without(this.#index.live), bin: without(this.#pruned()) },
+        done: () => {
+          this.wrong.lost = this.wrong.lost.filter(id => !gone.includes(id));
+        },
+      };
+    });
+  }
+  /** Goes on from an older garden than the last one seen here. */
+  acceptOlder(): void {
+    this.wrong.older = false;
+    this.#seen.set(this.id, this.rev);
   }
   /** The index's bin without what the server has erased. */
   #pruned(): Index['bin'] {
@@ -432,37 +488,49 @@ export class Garden {
   }
 
   /** Invites someone: gives the code to hand to them, which the server never sees. */
-  async invite(member: string): Promise<string> {
-    await this.load();
-    const code = newCode(),
-      raw = await unseal(this.#mine.key, ['data', this.id, this.gen], unb64(this.#dataKey)),
-      invite = await lockWithCode(code, ['invite', this.id, this.gen], raw);
-    raw.fill(0);
-    await this.#wire.call('POST', path(this.id, '/guest'), { member, gen: this.gen, invite } satisfies InviteInput, this.#mine.token);
-    return code;
+  invite(member: string): Promise<string> {
+    return this.#turn(async () => {
+      await this.#load();
+      const code = newCode(),
+        raw = await unseal(this.#mine.key, ['data', this.id, this.gen], unb64(this.#dataKey)),
+        invite = await lockWithCode(code, ['invite', this.id, this.gen], raw);
+      raw.fill(0);
+      await this.#wire.call('POST', path(this.id, '/guest'), { member, gen: this.gen, invite } satisfies InviteInput, this.#mine.token);
+      return code;
+    });
   }
   /**
    * Ends the guest's access: at once on the server, then everything goes under a new data key, sent beside the present one
    * and put in use in one step at the end. Stopped anywhere before, the garden stays as it was, and this can be done again.
+   * `from`: the data key that guest has; if it is no longer in use, theirs is over, and a later guest's is not touched.
    */
-  async endAccess(progress: (done: number, total: number) => void = () => {}): Promise<void> {
-    let first = 0;
-    for (let i = 1; ; i++)
-      try {
-        // The access ends first, whatever happens to the rest.
-        const { rotation } = await this.#wire.call<{ rotation: string }>('POST', path(this.id, '/rotation'), {}, this.#mine.token);
-        await this.load();
-        // Another try, whose answer was lost, or another device did it.
-        if (first && this.gen > first) return;
-        first ||= this.gen;
-        await this.#rotate(rotation, progress);
-        return;
-      } catch (e) {
-        if (i === TRIES || !(codeOf(e) === 'garden.changed' || unsure(e)) || e instanceof Damaged || e instanceof Unopened) throw e;
-      }
+  endAccess(progress: (done: number, total: number) => void = () => {}, from = this.gen): Promise<void> {
+    return this.#turn(async () => {
+      for (let i = 1; ; i++)
+        try {
+          // Another try, whose answer was lost, or another device did it.
+          if (i > 1) {
+            await this.#load();
+            if (this.gen > from) return;
+          }
+          // The access ends first, whatever happens to the rest.
+          const { rotation } = await this.#wire.call<{ rotation: string }>(
+            'POST',
+            path(this.id, '/rotation'),
+            { gen: from } satisfies RotationStart,
+            this.#mine.token,
+          );
+          await this.#load();
+          await this.#rotate(rotation, progress);
+          return;
+        } catch (e) {
+          if (i === TRIES || !(codeOf(e) === 'garden.changed' || unsure(e)) || STOP.some(c => e instanceof c)) throw e;
+        }
+    });
   }
   async #rotate(rotation: string, progress: (done: number, total: number) => void): Promise<void> {
     if (this.wrong.index || this.wrong.lost.length) throw new Damaged();
+    if (this.wrong.older) throw new Older();
     const { gen, rev } = this,
       next = gen + 1,
       { key: master, token } = this.#mine,
@@ -489,8 +557,13 @@ export class Garden {
           if (!(x instanceof Unopened) && codeOf(x) !== 'garden.notFound') throw x;
           // Another device changed the garden, and this is tried again; or the photo is damaged, and its entry is named.
           const before = this.rev;
-          await this.load();
-          throw this.rev === before ? new Damaged(e.content.title) : Object.assign(new Error(), { code: 'garden.changed' });
+          await this.#load();
+          if (this.rev !== before) throw Object.assign(new Error(), { code: 'garden.changed' });
+          if (!e.deleted) throw new Damaged(e.content.title);
+          // Nothing can be taken out of a deleted entry: it counts with those to give up.
+          this.bin.delete(e.id);
+          this.wrong.lost.push(e.id);
+          throw new Damaged();
         }
         await this.#wire.bytes(
           path(this.id, `/photos/${p}?entry=${e.id}&gen=${next}&rotation=${encodeURIComponent(rotation)}`),
@@ -514,7 +587,7 @@ export class Garden {
       { rotation, rev, dataKey: b64(dataKey), index: b64(await sealJson(key, ['index', this.id, next, rev + 1], index)) },
       token,
     );
-    await this.load();
+    await this.#load();
   }
 
   /** Something not saved yet, encrypted under the master key: it outlives a change of data key, not the page. */

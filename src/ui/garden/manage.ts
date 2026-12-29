@@ -2,24 +2,23 @@
 // and turning it off. A guest finds only their own passphrase here.
 import { $, $$, esc, toast, val } from '../dom.ts';
 import { h, tx } from '../lang.ts';
-import { go } from '../nav.ts';
 import { shareGroups } from '../store.ts';
 import { longDate, today } from '../words.ts';
 import { GARDEN, type GardenGuest, type GardenView } from '../../../shared/garden.ts';
-import { makeBackup, NotBackup, openBackup, restoreBackup } from './backup.ts';
-import { newCode, readCode } from './crypto.ts';
+import { makeBackup, NotBackup, openBackupWith, restoreBackup } from './backup.ts';
+import { newCode } from './crypto.ts';
 import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
 import {
   askCode,
   attempt,
   backLink,
-  closeGarden,
   codeBox,
   draw,
   newPass,
   newPassFields,
   passField,
   passForm,
+  turnOff,
   wireCode,
   wireNewPass,
 } from './view.ts';
@@ -55,8 +54,11 @@ export function drawManage(g: Garden, page: (inner: string) => void): void {
   for (const b of $$<HTMLButtonElement>('[data-restore]'))
     b.onclick = () =>
       attempt(b, async () => {
-        await g.restore(b.dataset.restore!);
-        draw();
+        try {
+          await g.restore(b.dataset.restore!);
+        } finally {
+          draw();
+        }
         toast(tx('garden.back2'));
       });
   $('#gBackup').onclick = e =>
@@ -76,7 +78,7 @@ export function drawManage(g: Garden, page: (inner: string) => void): void {
           say = (n: number, total: number): void => {
             if ($('#gProgress')) $('#gProgress').textContent = `${n} / ${total}`;
           };
-        const b = await openBackup(file, readCode(typed) ? { code: typed } : { passphrase: typed }).catch(e => {
+        const b = await openBackupWith(file, typed).catch(e => {
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
         const r = await restoreBackup(g, b, say);
@@ -107,15 +109,7 @@ export function drawManage(g: Garden, page: (inner: string) => void): void {
       'garden.wrong',
     );
   });
-  $('#gOff').onclick = e => {
-    if (!confirm(tx('garden.offAsk', { days: GARDEN.binDays }))) return;
-    void attempt(e.currentTarget as HTMLButtonElement, async () => {
-      await wire.call('DELETE', `/garden/${g.id}`);
-      closeGarden();
-      go('settings');
-      toast(tx('garden.offDone'));
-    });
-  };
+  $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, g.id);
 }
 /** Says no here and now when the passphrase is not the garden's. */
 async function tryPass(g: Garden, passphrase: string): Promise<void> {
@@ -157,7 +151,7 @@ async function guest(g: Garden): Promise<void> {
   }
   if (!host.isConnected || !v) return;
   const u = v.guest;
-  if (u) return drawGuest(g, host, u);
+  if (u) return drawGuest(g, host, u, v.gen);
   const people = groups.filter(x => x.members.length);
   host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">${h('garden.guestHint')}</p>${
     people.length
@@ -178,7 +172,7 @@ const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, member: s
     wireCode(code);
     $('#gGiven').onclick = () => guest(g);
   });
-function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest): void {
+function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number): void {
   const name = u.name || '?',
     state = u.name ? h(`garden.guest_${u.state}`, { name }) : h('garden.guestLeft');
   host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="mt">${state}</p><div class="row mt">${
@@ -195,7 +189,7 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest): void {
       try {
         await g.endAccess((n, total) => {
           if ($('#gEnding')) $('#gEnding').textContent = tx('garden.ending', { n, total });
-        });
+        }, gen);
         toast(tx('garden.endDone'));
       } finally {
         if (host.isConnected) await guest(g);

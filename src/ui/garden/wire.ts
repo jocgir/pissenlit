@@ -7,11 +7,21 @@ import { tx } from '../lang.ts';
 import type { Bytes } from './crypto.ts';
 import type { Seen, Wire } from './vault.ts';
 
+/** A request that never answers would keep the garden from closing. */
+const LONGEST = 120_000;
+
 async function send(method: string, path: string, body?: BodyInit, token?: string, type?: string): Promise<Response> {
   const headers: Record<string, string> = {};
   if (token) headers[TOKEN_HEADER] = token;
   if (type) headers['content-type'] = type;
-  const r = await fetch('/api' + path, { method, headers, body, credentials: 'same-origin', cache: 'no-store' }).catch(() => {
+  const r = await fetch('/api' + path, {
+    method,
+    headers,
+    body,
+    credentials: 'same-origin',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(LONGEST),
+  }).catch(() => {
     throw new ApiError(tx('common.serverDown'), '', 0);
   });
   if (r.ok) return r;

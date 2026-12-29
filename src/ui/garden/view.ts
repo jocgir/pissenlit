@@ -6,13 +6,13 @@ import { sinceFields, sinceValue, syncSince } from '../form.ts';
 import { h, tx, type MessageKey } from '../lang.ts';
 import { fatal, footer, top } from '../layout.ts';
 import { pageTitle } from '../list.ts';
-import { redraw } from '../nav.ts';
+import { go, redraw } from '../nav.ts';
 import { filesOf, shrink } from '../photo.ts';
 import { known, navLinks, needSession } from '../session.ts';
 import { longDate, sinceText } from '../words.ts';
 import { GARDEN, type GardensView, type GardenView, type GuestView } from '../../../shared/garden.ts';
 import { STATUSES, UNKNOWN, type Status } from '../../../shared/dream.ts';
-import { newCode, readCode, Unopened, weakness, type Bytes } from './crypto.ts';
+import { newCode, newId, readCode, Unopened, weakness, type Bytes } from './crypto.ts';
 import { during, unwatch, watch } from './lock.ts';
 import { drawManage } from './manage.ts';
 import {
@@ -22,6 +22,7 @@ import {
   createGarden,
   Damaged,
   openMine,
+  Older,
   openTheirs,
   readGardens,
   type Content,
@@ -35,6 +36,10 @@ type Screen = { at: 'list' | 'manage' } | { at: 'entry'; id: string } | { at: 'f
 /** A form as it stands: what is typed, the photos it keeps and those it adds. */
 interface Form {
   id: string | null;
+  /** The entry's id, or the one a new entry will have: saved twice (an answer lost), it is there once. */
+  at: string;
+  /** The same for « keep both ». */
+  copy: string;
   base: number;
   content: Omit<Content, 'photos' | 'updated'>;
   photos: PhotoItem[];
@@ -45,8 +50,10 @@ let open: Garden | null = null,
   screens: Screen[] = [{ at: 'list' }],
   /** The form on screen; `touched`: it holds something not saved. */
   form: (Form & { touched: boolean }) | null = null,
-  /** One not saved when the garden closed: encrypted, in memory only. */
-  draft: { garden: string; sealed: Promise<Bytes[]> } | null = null;
+  /** Those not saved when their page or the garden closed: encrypted, in memory only. `at`: their form's. */
+  drafts: { garden: string; at: string; sealed: Promise<Bytes[]> }[] = [];
+const draftsOf = (garden: string): typeof drafts => drafts.filter(d => d.garden === garden);
+const dropDraft = (at: string): void => void (drafts = drafts.filter(d => d.at !== at));
 /** The photos already decrypted, by id: addresses that mean something to this page only. */
 const pictures = new Map<string, string>();
 
@@ -71,6 +78,9 @@ export function closeGarden(say = false): void {
   pictures.clear();
   for (const d of $$<HTMLDialogElement>('dialog[data-garden]')) d.remove();
   unwatch();
+  // A message may name an entry.
+  $('#toast').classList.remove('on');
+  $('#toast').textContent = '';
   if (here() === null) return;
   app.replaceChildren();
   void redraw();
@@ -80,15 +90,17 @@ export function closeGarden(say = false): void {
 function putAside(): void {
   if (!open?.owner || !form?.touched) return;
   readForm();
-  const { id, base, content, photos } = form;
+  const { id, at, copy, base, content, photos } = form;
+  dropDraft(at);
   // Begun with the key in hand, before it is forgotten.
-  draft = {
+  drafts.push({
     garden: open.id,
+    at,
     sealed: open.sealDraft(
-      { id, base, content, photos: photos.map(p => (typeof p === 'string' ? p : null)) },
+      { id, at, copy, base, content, photos: photos.map(p => (typeof p === 'string' ? p : null)) },
       photos.filter(p => typeof p !== 'string'),
     ),
-  };
+  });
   form = null;
 }
 addEventListener('hashchange', () => {
@@ -103,7 +115,7 @@ addEventListener('pageshow', e => {
   if (e.persisted && here() !== null) void redraw();
 });
 addEventListener('beforeunload', e => {
-  if (form?.touched || draft) e.preventDefault();
+  if (form?.touched || drafts.length) e.preventDefault();
 });
 addEventListener('popstate', () => {
   if (here() === null || !open) return;
@@ -134,7 +146,10 @@ function home(): void {
 
 const said = (e: unknown, unopened: MessageKey): Error => {
   if (e instanceof Unopened) return new Error(tx(unopened));
-  if (e instanceof Damaged) return new Error(e.message ? tx('garden.damaged', { title: e.message }) : tx('garden.damagedAny'));
+  if (e instanceof Older) return new Error(tx('garden.older'));
+  if (e instanceof Conflict) return new Error(tx(e.theirs ? 'garden.changedElsewhere' : 'garden.binGone'));
+  // Once closed, nothing is named any more.
+  if (e instanceof Damaged) return new Error(e.message && open ? tx('garden.damaged', { title: e.message }) : tx('garden.damagedAny'));
   return e as Error;
 };
 /** Runs what a button asks for; `unopened`: what to say when the passphrase or the code is not the right one. */
@@ -220,7 +235,7 @@ export async function viewGarden(which: string): Promise<void> {
   if (here() !== which || open) return;
   pageTitle(tx('garden.title'));
   if (!which) {
-    if (v.mine) drawClosed(v.mine);
+    if (v.mine) drawClosed(v.mine, v);
     else drawNone(v);
     return;
   }
@@ -229,7 +244,7 @@ export async function viewGarden(which: string): Promise<void> {
   else if (theirs.pass) drawTheirs(theirs);
   else drawInvite(theirs);
 }
-const draftNote = (id: string): string => (draft?.garden === id ? `<p class="notice mt">${h('garden.draftClosed')}</p>` : '');
+const draftNote = (id: string): string => (draftsOf(id).length ? `<p class="notice mt">${h('garden.draftClosed')}</p>` : '');
 function opened(g: Garden, name = ''): void {
   // The page was left while it opened.
   if (here() !== (g.owner ? '' : g.id)) {
@@ -240,7 +255,6 @@ function opened(g: Garden, name = ''): void {
   owner = name;
   screens = [{ at: 'list' }];
   history.replaceState(null, '', location.hash);
-  if (draft && draft.garden !== g.id) draft = null;
   watch(() => closeGarden(true));
   // A refusal shown a moment ago (the wrong passphrase) has been answered.
   $('#toast').classList.remove('on');
@@ -258,12 +272,7 @@ function onSubmit(id: string, fn: () => Promise<void>, unopened: MessageKey): vo
 function drawNone(v: GardensView): void {
   app.innerHTML = frame(
     h('garden.title'),
-    `<div class="card mt" id="gMake"><p>${h('garden.intro')}</p><p class="mt">${h('garden.introApart')}</p><p class="notice mt">${h('garden.introWarn')}</p>${passForm('gCreate', newPassFields('garden.pass'), h('garden.next'), `<a class="btn ghost" href="#settings">${h('common.cancel')}</a>`)}</div>${v.off
-      .map(
-        o =>
-          `<div class="card mt row between"><span>${h('garden.offOn', { when: longDate(o.deleted) })}</span><button type="button" class="btn ghost sm" data-back="${esc(o.id)}">${h('settings.restore')}</button></div>`,
-      )
-      .join('')}`,
+    `<div class="card mt" id="gMake"><p>${h('garden.intro')}</p><p class="mt">${h('garden.introApart')}</p><p class="notice mt">${h('garden.introWarn')}</p>${passForm('gCreate', newPassFields('garden.pass'), h('garden.next'), `<a class="btn ghost" href="#settings">${h('common.cancel')}</a>`)}</div>${offList(v)}`,
   );
   wireNewPass();
   onSubmit(
@@ -275,22 +284,52 @@ function drawNone(v: GardensView): void {
     },
     'garden.wrong',
   );
-  for (const b of $$<HTMLButtonElement>('[data-back]'))
-    b.onclick = () =>
-      attempt(b, async () => {
-        await wire.call('POST', `/garden/${b.dataset.back}/restore`, {});
-        await redraw();
-      });
+  wireOff(null);
 }
-function drawClosed(v: GardenView): void {
+/** My gardens turned off, to bring back. */
+const offList = (v: GardensView): string =>
+  v.off
+    .map(
+      o =>
+        `<div class="card mt row between"><span>${h('garden.offOn', { when: longDate(o.deleted) })}</span><button type="button" class="btn ghost sm" data-back="${esc(o.id)}">${h('settings.restore')}</button></div>`,
+    )
+    .join('');
+/** `present`: my garden in use, which gives its place to the one brought back, and can be brought back in turn. */
+function wireOff(present: string | null): void {
+  for (const b of $$<HTMLButtonElement>('[data-back]'))
+    b.onclick = () => {
+      if (present && !confirm(tx('garden.offSwap', { days: GARDEN.binDays }))) return;
+      void attempt(b, async () => {
+        try {
+          if (present) await wire.call('DELETE', `/garden/${present}`);
+          await wire.call('POST', `/garden/${b.dataset.back}/restore`, {});
+        } finally {
+          await redraw();
+        }
+      });
+    };
+}
+/** Turns my garden off, open or not. */
+export function turnOff(b: HTMLButtonElement, id: string): void {
+  if (!confirm(tx('garden.offAsk', { days: GARDEN.binDays }))) return;
+  void attempt(b, async () => {
+    await wire.call('DELETE', `/garden/${id}`);
+    closeGarden();
+    go('settings');
+    toast(tx('garden.offDone'));
+  });
+}
+function drawClosed(v: GardenView, all: GardensView): void {
   app.innerHTML = frame(
     h('garden.title'),
-    `${draftNote(v.id)}<div class="card mt">${passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>`,
+    `${draftNote(v.id)}<div class="card mt">${passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>${offList(all)}`,
   );
+  wireOff(v.id);
   onSubmit('gOpen', async () => opened(await openMine(wire, seen, v, { passphrase: val('#gPass') })), 'garden.wrong');
   $('#gForgot').onclick = () => {
     $('.card').innerHTML =
-      `<h2>${h('garden.forgot')}</h2><p class="soft mt">${h('garden.forgotHint')}</p>${passForm('gReset', `<label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" required autocomplete="off" autocapitalize="characters" spellcheck="false">${newPassFields()}`, h('garden.open'))}`;
+      `<h2>${h('garden.forgot')}</h2><p class="soft mt">${h('garden.forgotHint')}</p>${passForm('gReset', `<label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" required autocomplete="off" autocapitalize="characters" spellcheck="false">${newPassFields()}`, h('garden.open'))}<p class="hint mt2">${h('garden.forgotAll')} ${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="chip" id="gOff">${h('garden.off')}</button>`;
+    $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, v.id);
     wireNewPass();
     onSubmit(
       'gReset',
@@ -359,15 +398,22 @@ export const backLink = (): string => `<p><button type="button" class="link" dat
 function drawList(g: Garden, page: (inner: string) => void): void {
   const { lost, index, older } = g.wrong,
     all = [...g.entries.values()].sort((a, b) => b.content.created.localeCompare(a.content.created));
-  const bad = [index && h('garden.indexBad'), lost.length && h('garden.lost', { n: lost.length }), older && h('garden.older')].filter(
-    Boolean,
-  );
+  const chip = (id: string, label: MessageKey): string =>
+    g.owner && !index ? `<div class="row"><button type="button" class="btn ghost sm" id="${id}">${h(label)}</button></div>` : '';
+  const bad = [
+    index && h('garden.indexBad'),
+    lost.length && h('garden.lost', { n: lost.length }) + (older ? '' : chip('gForget', 'garden.forget')),
+    older && h('garden.older') + chip('gOlder', 'garden.olderAccept'),
+  ].filter(Boolean);
   page(
-    `${bad.map(t => `<p class="notice mt" role="alert">${t}</p>`).join('')}${
-      draft && g.owner
-        ? `<div class="notice mt">${h('garden.draft')}<div class="row"><button type="button" class="btn sm" id="gResume">${h('garden.draftResume')}</button><button type="button" class="btn ghost sm" id="gDrop">${h('garden.draftDrop')}</button></div></div>`
-        : ''
-    }<div class="row mt">${g.owner ? `<button type="button" class="btn" id="gAdd">${h('common.add')}</button>` : `<span class="soft">${h('garden.readOnly')}</span>`}<button type="button" class="btn ghost" id="gManage">${h('garden.manage')}</button></div>${
+    `${bad.map(t => `<div class="notice mt" role="alert">${t}</div>`).join('')}${draftsOf(g.id)
+      .map(
+        d =>
+          `<div class="notice mt">${h('garden.draft')}<div class="row"><button type="button" class="btn sm" data-resume="${esc(d.at)}">${h('garden.draftResume')}</button><button type="button" class="btn ghost sm" data-drop="${esc(d.at)}">${h('garden.draftDrop')}</button></div></div>`,
+      )
+      .join(
+        '',
+      )}<div class="row mt">${g.owner ? `<button type="button" class="btn" id="gAdd">${h('common.add')}</button>` : `<span class="soft">${h('garden.readOnly')}</span>`}<button type="button" class="btn ghost" id="gManage">${h('garden.manage')}</button></div>${
       all.length
         ? `<ul class="people">${all.map(e => `<li><button type="button" data-entry="${esc(e.id)}"><b>${esc(e.content.title)}</b><small>${esc(small(e.content))}</small></button></li>`).join('')}</ul>`
         : `<p class="soft mt2">${h('garden.empty')}</p>`
@@ -376,19 +422,36 @@ function drawList(g: Garden, page: (inner: string) => void): void {
   $('#gManage').onclick = () => enter({ at: 'manage' });
   if ($('#gAdd')) $('#gAdd').onclick = () => enter({ at: 'form', id: null });
   for (const b of $$('[data-entry]')) b.onclick = () => enter({ at: 'entry', id: b.dataset.entry! });
-  if ($('#gResume'))
-    $('#gResume').onclick = ev =>
-      attempt(ev.currentTarget as HTMLButtonElement, async () => {
-        const { draft: d, photos } = await g.openDraft<Omit<Form, 'photos'> & { photos: (string | null)[] }>(await draft!.sealed);
+  for (const b of $$<HTMLButtonElement>('[data-resume]'))
+    b.onclick = () =>
+      attempt(b, async () => {
+        const at = b.dataset.resume!,
+          sealed = drafts.find(d => d.at === at)?.sealed;
+        if (!sealed) return draw();
+        const { draft: d, photos } = await g.openDraft<Omit<Form, 'photos'> & { photos: (string | null)[] }>(await sealed);
         if (open !== g) return;
-        draft = null;
+        dropDraft(at);
         form = { ...d, photos: d.photos.map(p => p ?? photos.shift()!), touched: true };
         enter({ at: 'form', id: d.id });
       });
-  if ($('#gDrop'))
-    $('#gDrop').onclick = () => {
+  for (const b of $$('[data-drop]'))
+    b.onclick = () => {
       if (!confirm(tx('garden.draftDropAsk'))) return;
-      draft = null;
+      dropDraft(b.dataset.drop!);
+      draw();
+    };
+  if ($('#gForget'))
+    $('#gForget').onclick = ev => {
+      if (!confirm(tx('garden.forgetAsk', { n: lost.length }))) return;
+      void attempt(ev.currentTarget as HTMLButtonElement, async () => {
+        await g.forget();
+        draw();
+      });
+    };
+  if ($('#gOlder'))
+    $('#gOlder').onclick = () => {
+      if (!confirm(tx('garden.olderAsk'))) return;
+      g.acceptOlder();
       draw();
     };
 }
@@ -401,8 +464,8 @@ function showPhotos(g: Garden, fresh: PhotoItem[] = []): void {
       let src = pictures.get(key);
       if (!src) {
         const bytes = /^\d+$/.test(key) ? (fresh[Number(key)] as Bytes) : await g.photo(key);
-        if (open !== g) return;
-        src = URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
+        if (open !== g || !box.isConnected) return;
+        src = pictures.get(key) ?? URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' }));
         // One not saved yet has no id: its address goes with the page.
         if (!/^\d+$/.test(key)) pictures.set(key, src);
         else pictures.set(`new:${src}`, src);
@@ -466,6 +529,8 @@ function drawForm(g: Garden, id: string | null, page: (inner: string) => void): 
     const c = e?.content;
     form = {
       id,
+      at: id ?? newId(),
+      copy: newId(),
       base: e?.version ?? 0,
       content: {
         title: c?.title ?? '',
@@ -523,16 +588,23 @@ function drawForm(g: Garden, id: string | null, page: (inner: string) => void): 
     ev.preventDefault();
     void attempt($<HTMLButtonElement>('.row .btn', el), async () => {
       readForm();
+      // Nothing typed while it is sent, which would go away with the form.
+      el.inert = true;
       try {
-        await g.save(f.id, f.base, f.content, f.photos);
+        await g.save(f.at, f.base, f.content, f.photos);
       } catch (x) {
+        el.inert = false;
         if (!(x instanceof Conflict)) throw x;
         if (open === g && form === f) askConflict(g, f, x.theirs);
         return;
       }
+      // The page may have been left meanwhile: what was put aside is saved after all, and another form is not touched.
+      dropDraft(f.at);
       if (open !== g) return;
-      form = null;
-      history.back();
+      if (form === f) {
+        form = null;
+        history.back();
+      } else if (screens.at(-1)!.at === 'list') draw();
       toast(tx('garden.saved'));
     });
   };
@@ -558,7 +630,7 @@ function askConflict(g: Garden, f: Form, theirs: Entry | null): void {
   };
   $('#gStay', d).onclick = () => d.close();
   $('#gBoth', d).onclick = ev =>
-    attempt(ev.currentTarget as HTMLButtonElement, async () => over((await g.saveCopy(f.content, f.photos)).missing));
+    attempt(ev.currentTarget as HTMLButtonElement, async () => over((await g.saveCopy(f.content, f.photos, f.copy)).missing));
   if (theirs)
     $('#gOver', d).onclick = ev =>
       attempt(ev.currentTarget as HTMLButtonElement, async () => {

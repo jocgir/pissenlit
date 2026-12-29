@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { startApp } from './server.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 import { TOKEN_HEADER } from '../shared/garden.ts';
-import { b64, newCode, random, Unopened } from '../src/ui/garden/crypto.ts';
-import { makeBackup, NotBackup, openBackup, restoreBackup } from '../src/ui/garden/backup.ts';
+import { b64, newCode, newId, random, readCode, Unopened } from '../src/ui/garden/crypto.ts';
+import { makeBackup, NotBackup, openBackup, openBackupWith, restoreBackup } from '../src/ui/garden/backup.ts';
 import {
   acceptInvite,
   changeGuestPassphrase,
@@ -16,6 +16,7 @@ import {
   Conflict,
   createGarden,
   Damaged,
+  Older,
   openMine,
   openTheirs,
   readGardens,
@@ -552,6 +553,167 @@ test('turned off, it can be brought back for 30 days, then all of it is erased',
     ['garden_guests', 'garden'],
   ])
     assert.equal(app.sql('DB', `SELECT COUNT(*) n FROM dream_${t} WHERE ${c}='${id}'`)[0].n, 0, t);
+});
+
+test('saves at the same moment on one open garden: all of them are there, and the key can still change', async () => {
+  id = (await createGarden(J, device(), PASS, code)).id;
+  const g = await open();
+  await Promise.all(Array.from({ length: 12 }, (_, i) => g.save(null, 0, content('Vague ' + i), [])));
+  await Promise.all([g.save(null, 0, content('Marée'), [random(40)]), g.load(), g.remove([...g.entries.keys()][0], 1)]);
+  const now = await open();
+  assert.equal(now.entries.size, 12);
+  assert.deepEqual(now.wrong, { lost: [], index: false, older: false });
+  await now.endAccess();
+  assert.equal((await open()).entries.size, 12);
+});
+
+test('neither an answer nor a reload: saved again, an entry is there once', async () => {
+  let down = false;
+  const lossy = {
+    ...J,
+    call: async (m, p, b, t) => {
+      if (down) throw new TypeError('Failed to fetch');
+      const r = await J.call(m, p, b, t);
+      if (p.endsWith('/changes') && armed) {
+        down = true;
+        throw new TypeError('Failed to fetch');
+      }
+      return r;
+    },
+  };
+  let armed = true;
+  const g = await openMine(lossy, device(), (await readGardens(J)).mine, { passphrase: PASS }),
+    count = g.entries.size,
+    at = newId(),
+    photo = random(60);
+  await assert.rejects(g.save(at, 0, content('Une fois'), [photo]), TypeError);
+  armed = down = false;
+  await g.save(at, 0, content('Une fois'), [photo]);
+  assert.equal(g.entries.size, count + 1);
+  // One there already, with a new photo: no conflict with oneself.
+  const e = g.entries.get(at),
+    more = [...e.content.photos, random(61)];
+  armed = true;
+  await assert.rejects(g.save(at, e.version, content('Une fois', 'deux photos'), more), TypeError);
+  armed = down = false;
+  await g.save(at, e.version, content('Une fois', 'deux photos'), more);
+  const now = (await open()).entries.get(at);
+  assert.deepEqual([now.version, now.content.photos.length], [2, 2]);
+});
+
+test('closed while it saves: it is saved, and nothing comes back in memory', async () => {
+  const g = await open();
+  hook = (m, p) => {
+    if (p.endsWith('/changes')) g.close();
+  };
+  await g.save(null, 0, content('Juste avant'), []);
+  hook = null;
+  assert.equal(g.entries.size, 0);
+  assert.ok(titles(await open()).includes('Juste avant'));
+});
+
+test('an older garden than the last one seen: nothing is written over it until it is accepted', async () => {
+  const seen = device(),
+    keep = ['dream_gardens', 'dream_garden_entries'].map(t => {
+      app.sql('DB', `DROP TABLE IF EXISTS old_${t}; CREATE TABLE old_${t} AS SELECT * FROM ${t}`);
+      return t;
+    }),
+    g = await open(seen);
+  const before = titles(g);
+  await g.save(null, 0, content('Perdu'), []);
+  app.sql('DB', 'PRAGMA foreign_keys=OFF');
+  app.sql(
+    'DB',
+    `UPDATE dream_gardens SET (rev, idx)=(SELECT rev, idx FROM old_dream_gardens o WHERE o.id=dream_gardens.id) WHERE id='${id}'`,
+  );
+  app.sql('DB', `DELETE FROM dream_garden_entries WHERE id NOT IN (SELECT id FROM old_dream_garden_entries)`);
+  for (const t of keep) app.sql('DB', `DROP TABLE old_${t}`);
+  // The one that was open notices it too, instead of writing on it.
+  await assert.rejects(g.save(null, 0, content('Encore'), []), Older);
+  const h = await open(seen);
+  assert.equal(h.wrong.older, true);
+  await assert.rejects(h.save(null, 0, content('Encore'), []), Older);
+  await assert.rejects(h.endAccess(), Older);
+  assert.equal((await open(seen)).wrong.older, true, 'still said');
+  h.acceptOlder();
+  await h.save(null, 0, content('Encore'), []);
+  const now = await open(seen);
+  assert.equal(now.wrong.older, false);
+  assert.deepEqual(titles(now), [...before, 'Encore'].sort());
+});
+
+test('what no longer opens can be given up, and then the key can change', async () => {
+  const g = await open(),
+    [a, b] = [...g.entries.values()].filter(e => !e.content.photos.length),
+    withPhoto = [...g.entries.values()].find(e => e.content.photos.length),
+    count = g.entries.size;
+  await g.remove(withPhoto.id, withPhoto.version);
+  const flip = (t, where) =>
+    app.sql('DB', `UPDATE dream_garden_${t} SET data=CAST(X'01'||randomblob(length(data)-1) AS BLOB) WHERE ${where}`);
+  flip('entries', `id='${a.id}'`);
+  app.sql('DB', `DELETE FROM dream_garden_entries WHERE id='${b.id}'`);
+  // One the index does not know is told as well.
+  app.sql(
+    'DB',
+    `INSERT INTO dream_garden_entries SELECT garden, gen, 'AAAAAAAAAAAAAAAA', 1, updated, NULL, data FROM dream_garden_entries WHERE id='${a.id}'`,
+  );
+  const h = await open();
+  assert.deepEqual([...h.wrong.lost].sort(), [a.id, b.id, 'AAAAAAAAAAAAAAAA'].sort());
+  await assert.rejects(h.endAccess(), Damaged);
+  await h.forget();
+  assert.deepEqual((await open()).wrong.lost, []);
+  // A damaged photo of a deleted entry: it cannot be taken out of it, so the entry is among those to give up.
+  flip('photos', `entry='${withPhoto.id}'`);
+  await assert.rejects(h.endAccess(), Damaged);
+  assert.deepEqual(h.wrong.lost, [withPhoto.id]);
+  await h.forget();
+  await h.endAccess();
+  const now = await open();
+  assert.equal(now.entries.size, count - 3);
+  assert.deepEqual(now.wrong, { lost: [], index: false, older: false });
+  await assert.rejects(now.restore(withPhoto.id), Conflict, 'one erased is not said to be back');
+});
+
+test('the end of an access asked late does not touch the guest invited since', async () => {
+  const g = await open(),
+    code1 = await g.invite('m-fanny');
+  await acceptInvite(F, device(), (await readGardens(F)).others[0], code1, FANNY);
+  const late = await open(),
+    from = g.gen;
+  await g.endAccess();
+  const M = wire('max'),
+    given = await g.invite('m-max');
+  await acceptInvite(M, device(), (await readGardens(M)).others[0], given, FANNY);
+  await late.endAccess(() => {}, from);
+  assert.equal((await readGardens(J)).mine.guest.state, 'open');
+  assert.ok((await openTheirs(M, device(), (await readGardens(M)).others[0], FANNY)).entries.size);
+});
+
+test('a passphrase that looks like a recovery code opens its backup', async () => {
+  const shaped = 'cheval montagne terre citron roc';
+  assert.ok(readCode(shaped));
+  await changeKeys(J, id, { passphrase: PASS }, { passphrase: shaped });
+  const file = await makeBackup(await openMine(J, device(), (await readGardens(J)).mine, { passphrase: shaped }));
+  for (const typed of [shaped, code]) assert.ok((await openBackupWith(file, typed)).entries.length);
+  await assert.rejects(openBackupWith(file, PASS), Unopened);
+  await changeKeys(J, id, { passphrase: shaped }, { passphrase: PASS });
+});
+
+test('the room for photos is one person’s, not one garden’s; and what is old goes whoever comes', async () => {
+  const S = wire('sam'),
+    make = async () => createGarden(S, device(), PASS, newCode());
+  const first = await make();
+  await first.save(null, 0, content(), [random(30)]);
+  app.sql('DB', `UPDATE dream_garden_photos SET bytes=19999990 WHERE garden='${first.id}'`);
+  await S.call('DELETE', `/garden/${first.id}`);
+  const second = await make();
+  await refused('photo.full', second.save(null, 0, content(), [random(30)]));
+  const old = new Date(Date.now() - 31 * 86_400_000).toISOString();
+  app.sql('DB', `UPDATE dream_gardens SET deleted='${old}' WHERE id='${first.id}'`);
+  await readGardens(F);
+  for (const t of ['garden_entries', 'garden_photos'])
+    assert.equal(app.sql('DB', `SELECT COUNT(*) n FROM dream_${t} WHERE garden='${first.id}'`)[0].n, 0, t);
+  await second.save(null, 0, content(), [random(30)]);
 });
 
 test('no word, passphrase or code ever went through the network or into the database', () => {

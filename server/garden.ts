@@ -141,28 +141,27 @@ async function readable(env: Env, req: Request, id: string): Promise<{ g: Garden
 }
 const none = (): never => fail(404, 'garden.notFound');
 
-/** Erases, of my gardens, what was deleted more than 30 days ago, and the photos sent for an entry that was never saved. */
-async function sweep(env: Env, me: Account): Promise<void> {
+/**
+ * Erases what was deleted more than 30 days ago, and the photos sent for an entry that was never saved: everyone's, since
+ * someone who turned their garden off may never come back to this page.
+ */
+async function sweep(env: Env): Promise<void> {
   const old = ago(GARDEN.binDays),
-    all = 'SELECT id FROM dream_gardens WHERE owner=?',
-    gone = `${all} AND deleted<?`;
+    gone = 'SELECT id FROM dream_gardens WHERE deleted<?';
   await env.DB.batch([
-    env.DB.prepare(`DELETE FROM dream_garden_photos WHERE garden IN (${all}) AND kept=0 AND created<?`).bind(me.id, ago(1)),
-    env.DB.prepare(`DELETE FROM dream_garden_photos WHERE garden IN (${all})
-      AND EXISTS (SELECT 1 FROM dream_garden_entries e WHERE e.garden=dream_garden_photos.garden AND e.id=dream_garden_photos.entry AND e.deleted<?)`).bind(
-      me.id,
-      old,
-    ),
-    env.DB.prepare(`DELETE FROM dream_garden_entries WHERE garden IN (${all}) AND deleted<?`).bind(me.id, old),
-    ...['photos', 'entries', 'guests'].map(t => env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden IN (${gone})`).bind(me.id, old)),
-    env.DB.prepare('DELETE FROM dream_gardens WHERE owner=? AND deleted<?').bind(me.id, old),
+    env.DB.prepare('DELETE FROM dream_garden_photos WHERE kept=0 AND created<?').bind(ago(1)),
+    env.DB.prepare(`DELETE FROM dream_garden_photos WHERE (garden, gen, entry) IN
+      (SELECT garden, gen, id FROM dream_garden_entries WHERE deleted<?)`).bind(old),
+    env.DB.prepare('DELETE FROM dream_garden_entries WHERE deleted<?').bind(old),
+    ...['photos', 'entries', 'guests'].map(t => env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden IN (${gone})`).bind(old)),
+    env.DB.prepare('DELETE FROM dream_gardens WHERE deleted<?').bind(old),
   ]);
 }
 
 /** GET /api/garden: mine, those turned off lately, and those opened to me. */
 export async function gardensView(env: Env, req: Request): Promise<Response> {
   const me = await needAccount(env, req);
-  await sweep(env, me);
+  await sweep(env);
   const g = await env.DB.prepare('SELECT * FROM dream_gardens WHERE owner=? AND deleted IS NULL').bind(me.id).first<GardenRow>();
   const off = await env.DB.prepare('SELECT id, deleted FROM dream_gardens WHERE owner=? AND deleted IS NOT NULL ORDER BY deleted DESC')
     .bind(me.id)
@@ -301,7 +300,7 @@ export async function entriesView(env: Env, req: Request, id: string): Promise<R
 /** POST /api/garden/:id/changes: entries written, deleted or brought back, with the index that says so. */
 export async function change(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { g } = await opened(env, req, id),
-    x = only(b, ['gen', 'rev', 'index', 'put', 'remove', 'restore']),
+    x = only(b, ['gen', 'rev', 'index', 'put', 'remove', 'restore', 'forget']),
     gen = count(x.gen),
     rev = count(x.rev),
     index = sealedText(x.index, GARDEN.indexBytes),
@@ -316,7 +315,9 @@ export async function change(env: Env, req: Request, id: string, b: Body): Promi
     };
   });
   const remove = list(x.remove, GARDEN.entries, gardenId),
-    restore = list(x.restore, GARDEN.entries, gardenId);
+    restore = list(x.restore, GARDEN.entries, gardenId),
+    // Those may not be there: that can be what is wrong with them.
+    forget = list(x.forget, 5000, gardenId);
   if (gen !== g.gen || rev !== g.rev) fail(409, 'garden.changed');
   // Read before the batch: what is read here only changes with the revision, which the batch asks for.
   const rows = await env.DB.prepare('SELECT id, version, deleted FROM dream_garden_entries WHERE garden=? AND gen=?')
@@ -326,6 +327,7 @@ export async function change(env: Env, req: Request, id: string, b: Body): Promi
     binned = new Set(rows.results.filter(r => r.deleted).map(r => r.id));
   if (put.some(e => binned.has(e.id) || e.version !== (live.get(e.id) ?? 0) + 1)) fail(409, 'garden.changed');
   if (remove.some(e => !live.has(e)) || restore.some(e => !binned.has(e))) fail(409, 'garden.changed');
+  for (const e of forget) live.delete(e);
   if (live.size + put.filter(e => !live.has(e.id)).length + restore.length - remove.length > GARDEN.entries)
     fail(400, 'garden.tooMany', { max: GARDEN.entries });
   const wanted = put.flatMap(e => e.photos.map(p => [e.id, p].join()));
@@ -372,6 +374,19 @@ export async function change(env: Env, req: Request, id: string, b: Body): Promi
     ]),
     ...(remove.length ? [mark(at, remove)] : []),
     ...(restore.length ? [mark(null, restore)] : []),
+    ...(forget.length
+      ? [
+          ['photos', 'entry'],
+          ['entries', 'id'],
+        ].map(([t, c]) =>
+          env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen=? AND ${c} ${inJson} AND ${same}`).bind(
+            id,
+            gen,
+            JSON.stringify(forget),
+            ...ask,
+          ),
+        )
+      : []),
     env.DB.prepare('UPDATE dream_gardens SET rev=rev+1, idx=?, updated=? WHERE id=? AND gen=? AND rev=? AND deleted IS NULL').bind(
       index,
       at,
@@ -422,10 +437,10 @@ export async function putPhoto(env: Env, req: Request, id: string, photo: string
     return json({ ok: true });
   }
   if (gen !== g.gen) fail(409, 'garden.changed');
-  const sums = await env.DB.prepare(
-    'SELECT COALESCE(SUM(bytes), 0) every, COALESCE(SUM(CASE WHEN garden=? AND gen=? THEN bytes END), 0) mine FROM dream_garden_photos',
-  )
-    .bind(id, gen)
+  // Those of a garden turned off count too: making one after another gives no more room.
+  const sums = await env.DB.prepare(`SELECT COALESCE(SUM(bytes), 0) every, (SELECT COALESCE(SUM(p.bytes), 0)
+      FROM dream_gardens g JOIN dream_garden_photos p ON p.garden=g.id AND p.gen=g.gen WHERE g.owner=?) mine FROM dream_garden_photos`)
+    .bind(g.owner)
     .first<{ every: number; mine: number }>();
   if (sums!.mine + data.length > GARDEN.totalBytes || sums!.every + data.length > GARDEN.allBytes) fail(413, 'photo.full');
   const r = await env.DB.prepare(`${add}) ON CONFLICT DO NOTHING`)
@@ -477,17 +492,26 @@ export async function accept(env: Env, req: Request, id: string, b: Body): Promi
  * POST /api/garden/:id/rotation: begins a change of data key, and ends the guest's access there and then. The entries and
  * photos under the next key are sent beside the present ones, which stay in use until all of them are there.
  */
-export async function startRotation(env: Env, req: Request, id: string): Promise<Response> {
+export async function startRotation(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { g } = await opened(env, req, id),
+    gen = count(only(b, ['gen']).gen),
     rotation = rid();
-  const next = ['entries', 'photos'].map(t =>
-    env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=?1 AND gen>(SELECT gen FROM dream_gardens WHERE id=?1)`).bind(id),
-  );
-  await env.DB.batch([
-    env.DB.prepare('UPDATE dream_garden_guests SET ended=COALESCE(ended, ?), invite=NULL, wrap=NULL WHERE garden=?').bind(now(), id),
-    env.DB.prepare('UPDATE dream_gardens SET rotation=? WHERE id=?').bind(rotation, g.id),
-    ...next,
+  // The key already changed: whoever has the new one was invited since, and is not the one meant.
+  if (gen !== g.gen) fail(409, 'garden.changed');
+  const begun = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND rotation=?)';
+  const done = await env.DB.batch([
+    env.DB.prepare('UPDATE dream_gardens SET rotation=? WHERE id=? AND gen=?').bind(rotation, id, gen),
+    env.DB.prepare(`UPDATE dream_garden_guests SET ended=COALESCE(ended, ?), invite=NULL, wrap=NULL WHERE garden=? AND ${begun}`).bind(
+      now(),
+      id,
+      id,
+      rotation,
+    ),
+    ...['entries', 'photos'].map(t =>
+      env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen>? AND ${begun}`).bind(id, gen, id, rotation),
+    ),
   ]);
+  if (!done[0].meta.changes) fail(409, 'garden.changed');
   return json({ rotation });
 }
 /** PUT /api/garden/:id/rotation: some entries under the next key. */

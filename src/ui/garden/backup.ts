@@ -5,7 +5,7 @@
 // The file: « PLGARDEN » · the header's length (4 bytes) · the header (JSON: the keys as the server keeps them, the index,
 // the ids and sizes) · the entries and the photos, one after the other. Nothing in it is in clear but ids, sizes and times.
 import { GARDEN, isGardenId, type PassSlot } from '../../../shared/garden.ts';
-import { unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
+import { readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
 import { masterOf, openEntries, type Entry, type Garden, type Index, type Secret } from './vault.ts';
 
 const MAGIC = 'PLGARDEN';
@@ -62,6 +62,16 @@ export interface Backup {
 }
 const read = async (b: Blob): Promise<Bytes> => new Uint8Array(await b.arrayBuffer());
 
+/** Opens a backup with what was typed: some passphrases have the shape of a recovery code, so one is tried, then the other. */
+export async function openBackupWith(file: Blob, typed: string): Promise<Backup> {
+  if (readCode(typed))
+    try {
+      return await openBackup(file, { code: typed });
+    } catch (e) {
+      if (!(e instanceof Unopened)) throw e;
+    }
+  return openBackup(file, { passphrase: typed });
+}
 /** Opens a backup and checks its entries; each photo is checked when it is read. */
 export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
   const start = await read(file.slice(0, 12)),

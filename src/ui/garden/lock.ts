@@ -9,26 +9,26 @@ let close: (() => void) | null = null,
   working = 0,
   timer: ReturnType<typeof setInterval> | undefined;
 
+const over = (): boolean => Date.now() - last > IDLE || (!!hiddenAt && Date.now() - hiddenAt > HIDDEN);
 const check = (): void => {
-  if (!close || working) return;
-  const now = Date.now();
-  if (now - last > IDLE || (hiddenAt && now - hiddenAt > HIDDEN)) close();
+  if (close && !working && over()) close();
 };
 const gesture = (): void => {
   // Late: the first gesture on a page left open does not reopen the time.
   check();
-  last = Date.now();
+  if (!over()) last = Date.now();
 };
 for (const e of ['pointerdown', 'keydown', 'wheel', 'touchmove', 'input']) addEventListener(e, gesture, { capture: true, passive: true });
 document.addEventListener('visibilitychange', () => {
   if (!close) return;
-  // Out of sight, the page shows nothing: neither the list of open apps nor a screenshot of it.
-  document.documentElement.classList.toggle('veil', document.hidden);
-  if (document.hidden) hiddenAt = Date.now();
+  if (document.hidden) hiddenAt ||= Date.now();
   else {
     check();
-    hiddenAt = 0;
+    // Too late, but something is under way: the page stays veiled until it ends, and closes.
+    if (!over()) hiddenAt = 0;
   }
+  // Out of sight, the page shows nothing: neither the list of open apps nor a screenshot of it.
+  document.documentElement.classList.toggle('veil', !!close && !!hiddenAt);
 });
 
 /** Watches over an open garden; `onClose` closes it. */
@@ -44,14 +44,13 @@ export function unwatch(): void {
   clearInterval(timer);
   document.documentElement.classList.remove('veil');
 }
-/** Something long under way (a change of key, a backup) is not cut: the time starts again after it. */
+/** Something under way (a change of key, a backup) is not cut: a garden that should have closed closes after it. */
 export async function during<T>(fn: () => Promise<T>): Promise<T> {
   working++;
   try {
     return await fn();
   } finally {
     working--;
-    last = Date.now();
-    if (hiddenAt) hiddenAt = Date.now();
+    check();
   }
 }

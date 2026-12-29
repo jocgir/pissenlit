@@ -9,10 +9,11 @@ export const GARDEN = {
   batch: 10,
   /** An entry encrypted: its longest text, its photos' ids and what fills it up. */
   entryBytes: 64_000,
-  indexBytes: 64_000,
+  /** Room for all the entries, and for some three thousand deleted within binDays. */
+  indexBytes: 256_000,
   /** A photo of LIMITS.photoBytes, and what encryption adds. */
   photoBytes: 1_000_029,
-  /** All of a garden's photos together, about sixty… */
+  /** All the photos of a person's gardens together (those turned off lately too), about sixty… */
   totalBytes: 20_000_000,
   /** …and every garden's: apart from the dreams' photos (LIMITS.allBytes), in the same database. */
   allBytes: 60_000_000,
@@ -106,6 +107,12 @@ export interface ChangesInput {
   put?: (SealedEntry & { photos: string[] })[];
   remove?: string[];
   restore?: string[];
+  /** Entries that no longer open, given up: erased, if they are there at all. */
+  forget?: string[];
+}
+/** POST /api/garden/:id/rotation. `gen`: the key to replace; when it already is, nobody's access ends. */
+export interface RotationStart {
+  gen: number;
 }
 /** POST /api/garden/:id/guest */
 export interface InviteInput {

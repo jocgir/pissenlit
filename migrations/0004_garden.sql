@@ -27,6 +27,7 @@ CREATE TABLE dream_gardens (
   deleted    TEXT
 );
 CREATE UNIQUE INDEX dream_gardens_owner ON dream_gardens(owner) WHERE deleted IS NULL;
+CREATE INDEX dream_gardens_deleted ON dream_gardens(deleted) WHERE deleted IS NOT NULL;
 
 CREATE TABLE dream_garden_entries (
   garden  TEXT NOT NULL REFERENCES dream_gardens(id) ON DELETE CASCADE,
@@ -38,6 +39,7 @@ CREATE TABLE dream_garden_entries (
   data    BLOB NOT NULL,
   PRIMARY KEY (garden, gen, id)
 );
+CREATE INDEX dream_garden_entries_deleted ON dream_garden_entries(deleted) WHERE deleted IS NOT NULL;
 
 -- kept: 0 from the moment a photo is sent until its entry is saved with it. bytes: the size of data, in the index, so that
 -- adding sizes up never reads a photo.
@@ -53,6 +55,7 @@ CREATE TABLE dream_garden_photos (
   PRIMARY KEY (garden, gen, id)
 );
 CREATE INDEX dream_garden_photos_entry ON dream_garden_photos(garden, gen, entry, kept, bytes);
+CREATE INDEX dream_garden_photos_waiting ON dream_garden_photos(created) WHERE kept=0;
 
 -- The one other person. account and member: who they are, both checked at each request, with the owner's groups.
 -- invite: the data key encrypted by the invitation's code, until expires; then wrap: the same by their own passphrase.
