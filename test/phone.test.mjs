@@ -32,7 +32,7 @@ after(async () => {
   await stopChrome();
   app?.stop();
 });
-/** Opens the home page at this size and in this language, asked for again when the local server drops a request of it. */
+/** Opens the home page at this size and in this language. */
 async function home(width, height, lang = 'fr') {
   await cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
   await cdp('Network.setCookie', { name: 'lang', value: lang, url: app.base });

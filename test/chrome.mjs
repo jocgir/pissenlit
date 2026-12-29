@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { keep, release } from './keeper.mjs';
 
 const CHROME = [
   process.env.CHROME,
@@ -103,6 +104,7 @@ export async function warmChrome() {
 /** Opens it, signed in to the app as this session. */
 export async function startChrome(base, session) {
   dir = mkdtempSync(join(tmpdir(), 'pissenlit-chrome-'));
+  keep(dir);
   chrome = spawn(
     CHROME,
     [
@@ -117,6 +119,7 @@ export async function startChrome(base, session) {
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
+  keep(chrome.pid);
   let target,
     told = '';
   chrome.stderr.on('data', x => (told += x));
@@ -141,13 +144,23 @@ export async function startChrome(base, session) {
   await cdp('Page.enable');
   await cdp('Network.setCookie', { name: 'pl_session', value: session, url: base });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TOOLS });
+  return { pid: chrome.pid, dir };
 }
 export async function stopChrome() {
   socket?.close();
-  if (chrome) {
+  if (!chrome) return;
+  // One that stopped by itself says so no more.
+  if (chrome.exitCode === null && chrome.signalCode === null) {
     const gone = new Promise(r => chrome.once('exit', r));
     chrome.kill();
+    const late = setTimeout(() => chrome.kill('SIGKILL'), 5000);
     await gone;
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    clearTimeout(late);
   }
+  release(chrome.pid);
+  // Else the keeper erases it: what else is to be stopped does not wait for it.
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    release(dir);
+  } catch {}
 }

@@ -1,6 +1,7 @@
 // The app on throwaway local databases, for a test file: Pissenlit's migrations, the shared database's real schema, and
 // made-up people. It runs on Miniflare, what `wrangler pages dev` itself runs on, without wrangler's own server in front:
 // that one takes seconds to start, watches the files, and may lose its connection to the app (it then only repeats the reads).
+import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
+import { keep, release } from './keeper.mjs';
 import { unstable_getMiniflareWorkerOptions as optionsOf } from 'wrangler';
 
 // Wrangler's own version of it, always.
@@ -19,8 +21,9 @@ export const hash = t => createHash('sha256').update(t).digest('hex');
 
 /** What every test file starts from, in a new folder: the server's code, and the two databases, empty but for their tables. */
 export async function prepare() {
-  const dir = mkdtempSync(join(tmpdir(), 'pissenlit-ready-')),
-    wrangler = (...args) => run('npx', ['wrangler', ...args]),
+  const dir = mkdtempSync(join(tmpdir(), 'pissenlit-ready-'));
+  keep(dir);
+  const wrangler = (...args) => run('npx', ['wrangler', ...args]),
     d1 = (...args) => wrangler('d1', ...args, '--local', '--persist-to', join(dir, 'data'));
   await Promise.all([
     wrangler('pages', 'functions', 'build', '--outdir', join(dir, 'server')),
@@ -30,6 +33,14 @@ export async function prepare() {
   return dir;
 }
 
+/** The number of the server's process, which Miniflare does not give: this one's child. */
+async function workerd() {
+  const { stdout } = await run('ps', ['-A', '-o', 'pid=,ppid=,command=']);
+  const line = stdout.split('\n').find(l => Number(l.trim().split(/\s+/)[1]) === process.pid && l.includes('workerd'));
+  assert.ok(line, 'the server runs');
+  return Number(line.trim().split(/\s+/)[0]);
+}
+
 /** `people`: signs each in with the session « t-<name> »; `sql`: their groups, in the shared database. */
 export async function startApp(people, sql) {
   const made = process.env.PISSENLIT_TEST_READY,
@@ -37,6 +48,7 @@ export async function startApp(people, sql) {
     dir = mkdtempSync(join(tmpdir(), 'pissenlit-app-')),
     at = `'${new Date().toISOString()}'`,
     values = f => people.map(f).join(', ');
+  keep(dir);
   cpSync(ready, dir, { recursive: true });
   if (!made) rmSync(ready, { recursive: true, force: true });
   // Read and written directly while the app runs, as wrangler does, without starting it each time.
@@ -75,15 +87,22 @@ export async function startApp(people, sql) {
       },
     }),
   );
+  let pid;
   const stop = async () => {
     for (const db of Object.values(dbs)) db.close();
     await app.dispose();
+    release(pid);
     rmSync(dir, { recursive: true, force: true });
+    release(dir);
   };
   try {
+    const base = (await app.ready).origin;
+    pid = await workerd();
+    keep(pid);
     return {
-      base: (await app.ready).origin,
+      base,
       dir,
+      pid,
       stop,
       /** SQL in a database while the app runs: 'DB' (Pissenlit's) or 'PL' (the shared one). A SELECT gives its rows. */
       sql: (db, command) =>
