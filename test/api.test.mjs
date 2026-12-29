@@ -169,6 +169,7 @@ test('nothing without an account', async () => {
     ['POST', '/dreams/x/notes'],
     ['DELETE', '/dreams/x/notes/y'],
     ['GET', '/dreams/x/photos/x'],
+    ['POST', '/photo', { url: 'https://exemple.ca/a.png' }],
     ['PUT', '/dreams/x/photo/dream'],
     ['DELETE', '/dreams/x/photos/x'],
   ])

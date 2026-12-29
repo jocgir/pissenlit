@@ -39,6 +39,7 @@ on('GET', '/list/as/:who', (env, req, b, { who }) => dreams.listAs(env, req, who
 on('GET', '/share-options', (env, req, b, p, lang) => dreams.options(env, req, lang));
 on('GET', '/bin', (env, req) => dreams.binView(env, req));
 on('POST', '/read', (env, req, b) => dreams.readLink(env, req, b));
+on('POST', '/photo', (env, req, b) => dreams.readPhoto(env, req, b));
 on('POST', '/dreams', (env, req, b, p, lang) => dreams.createDream(env, req, b, lang));
 on('PUT', '/dreams/:id', (env, req, b, { id }, lang) => dreams.updateDream(env, req, id, b, lang));
 on('DELETE', '/dreams/:id', (env, req, b, { id }) => dreams.deleteDream(env, req, id));

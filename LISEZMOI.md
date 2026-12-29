@@ -15,6 +15,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   facultatif (auteur, licence, lien). Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
   d'animations.
 - **Un journal** par rêve, pour son propriétaire seulement.
+- **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
+  reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse.
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de

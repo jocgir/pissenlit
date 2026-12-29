@@ -18,7 +18,18 @@ import type { Lang } from 'descaps-common';
 import { clip, fail, inJson, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { BY_LINK, chosenShares, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
-import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
+import {
+  addPhoto,
+  creditPhoto,
+  imageType,
+  isKind,
+  orderPhotos,
+  photoResponse,
+  photosOf,
+  removePhoto,
+  webPhoto,
+  type Photos,
+} from './photos.ts';
 import { readPage } from './page.ts';
 import type { Body, DreamRow, Env, ListRow } from './types.ts';
 
@@ -346,6 +357,14 @@ export async function linkedPhoto(env: Env, token: string, id: string, photo: st
 export async function readLink(env: Env, req: Request, b: Body): Promise<Response> {
   await needAccount(env, req);
   return json(await readPage(req, b.url));
+}
+/** POST /api/photo { url }: an image dragged from another site, for the page to make lighter. */
+export async function readPhoto(env: Env, req: Request, b: Body): Promise<Response> {
+  await needAccount(env, req);
+  const bytes = (await webPhoto(b.url, LIMITS.webPhotoBytes)) || fail(404, 'photo.none');
+  return new Response(bytes, {
+    headers: { 'content-type': imageType(bytes)!, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+  });
 }
 export const options = async (env: Env, req: Request, lang: Lang): Promise<Response> =>
   json(await shareOptions(env, await needAccount(env, req), lang));

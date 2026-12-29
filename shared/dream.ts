@@ -42,6 +42,8 @@ export const LIMITS = {
   shares: 100,
   /** Photos of a dream, and as many of the day it came true. */
   photos: 12,
+  /** An image read from another site for the page, which then shrinks it. */
+  webPhotoBytes: 12_000_000,
   /** What the page aims for when it shrinks a photo… */
   photoTarget: 300_000,
   /** …and the most the server takes, for one from the web, kept as it is. */
