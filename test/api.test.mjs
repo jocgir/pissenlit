@@ -178,7 +178,7 @@ test('nothing without an account', async () => {
 
 test('a dream is checked and cleaned', async () => {
   await no(400, 'dream.titleRequired', 'POST', '/dreams', { title: ' ', category: 'object', since: year }, JULES);
-  await no(400, 'dream.bad', 'POST', '/dreams', { title: 'X', category: 'nope', since: year }, JULES);
+  await no(404, 'category.notFound', 'POST', '/dreams', { title: 'X', category: 'nope', since: year }, JULES);
   await no(400, 'dream.badSince', 'POST', '/dreams', { title: 'X', category: 'object', since: { kind: 'day', at: '2024-02-30' } }, JULES);
   await no(400, 'link.badUrl', 'POST', '/dreams', { title: 'X', category: 'object', since: year, url: 'javascript:alert(1)' }, JULES);
   await no(400, 'dream.bad', 'POST', '/dreams', { title: 'X', category: 'object', since: year, status: 'done' }, JULES);
