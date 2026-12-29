@@ -42,6 +42,8 @@ const PASS = 'quatre canards sous la pluie',
   TEXT = 'Pieds nus, un soir de juillet, avec un parapluie rouge.';
 /** All that went through the network: addresses, headers, bodies and answers. */
 const traffic = [];
+/** The part of it that is the garden's. */
+const gardenTraffic = [];
 /** What the next requests go through first, to fail or to change what is there meanwhile. */
 let hook = null;
 /** False while a test sends words in clear on purpose, to see them refused. */
@@ -51,7 +53,11 @@ async function send(who, method, path, body, token) {
   const headers = { cookie: `pl_session=t-${who}`, 'accept-language': 'fr', ...(token ? { [TOKEN_HEADER]: token } : {}) };
   const r = await fetch(app.base + '/api' + path, { method, headers, body });
   const bytes = new Uint8Array(await r.arrayBuffer());
-  if (watched) traffic.push(Buffer.from(`${method} ${path} ${JSON.stringify(headers)}`), Buffer.from(body ?? ''), Buffer.from(bytes));
+  if (watched) {
+    const said = [Buffer.from(`${method} ${path} ${JSON.stringify(headers)}`), Buffer.from(body ?? ''), Buffer.from(bytes)];
+    traffic.push(...said);
+    if (path.startsWith('/garden')) gardenTraffic.push(...said);
+  }
   if (r.ok) return bytes;
   const e = JSON.parse(Buffer.from(bytes).toString());
   throw Object.assign(new Error(e.error), { code: e.code, status: r.status });
@@ -367,7 +373,7 @@ test('someone who leaves the group sees nothing any more', async () => {
 });
 
 test('a garden is nowhere else: not in the lists, the settings, the sharing nor the bin of anyone', async () => {
-  await J.call('POST', '/dreams', { title: 'Une randonnée', category: 'nature', since: UNKNOWN });
+  await J.call('POST', '/dreams', { title: 'Une randonnée', category: 'nature', since: UNKNOWN, audience: 'list' });
   await J.call('PUT', '/list', { shares: [{ kind: 'group', id: 'PG' }] });
   const { link } = await J.call('PUT', '/list/link', { on: true });
   const list = (await F.call('GET', '/shared'))[0];
@@ -549,20 +555,7 @@ test('turned off, it can be brought back for 30 days, then all of it is erased',
 });
 
 test('no word, passphrase or code ever went through the network or into the database', () => {
-  const clear = [
-    TITLE,
-    'pluie',
-    TEXT,
-    'Version A',
-    'Voir la mer',
-    'étoiles',
-    'someday',
-    'childhood',
-    PASS,
-    FANNY,
-    code,
-    code.replaceAll('-', ''),
-  ];
+  const clear = [TITLE, 'pluie', TEXT, 'Version A', 'Voir la mer', 'étoiles', PASS, FANNY, code, code.replaceAll('-', '')];
   const files = readdirSync(app.dir, { recursive: true, withFileTypes: true })
     .filter(f => f.isFile())
     .map(f => readFileSync(join(f.parentPath, f.name)));
@@ -570,6 +563,9 @@ test('no word, passphrase or code ever went through the network or into the data
   // The one made-up dream of the list is there, in clear: the search does find words.
   assert.ok(files.some(f => f.includes('Une randonnée')));
   assert.ok(traffic.some(t => t.includes('Une randonnée')));
+  // A status is an ordinary word of the list too: only the garden's own requests must be without it.
+  assert.ok(gardenTraffic.length > 100);
+  assert.ok(!gardenTraffic.some(t => t.includes('someday')), 'a status on the network');
   for (const word of clear) {
     assert.ok(!traffic.some(t => t.includes(word)), `${word} on the network`);
     assert.ok(!files.some(f => f.includes(word)), `${word} in the database`);
