@@ -1,9 +1,9 @@
 // « Since when, about… » in the form, in a Chrome without a window: fractions, units, what is kept, and what is refused.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { cdp, page, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
+import { page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
 import { startApp } from './server.mjs';
-import { buildUi } from '../scripts/build-ui.mjs';
+import { buildUi } from './ui.mjs';
 import { aboutSince } from '../shared/dream.ts';
 
 let app;
@@ -26,18 +26,7 @@ after(async () => {
   await stopChrome();
   app?.stop();
 });
-/** Opens a page, asked for again when the local server drops a request of it. */
-async function open(hash, ready) {
-  for (let tries = 3; tries; tries--) {
-    await cdp('Page.navigate', { url: 'about:blank' });
-    await cdp('Page.navigate', { url: app.base + '/' + hash });
-    for (let i = 0; i < 80; i++) {
-      if (await page(`return location.href !== 'about:blank' && !!window.tap && !!q('${ready}')`).catch(() => false)) return;
-      await sleep(50);
-    }
-  }
-  assert.fail(`${hash} did not open`);
-}
+const open = (hash, ready) => visit(app.base + '/' + hash, ready);
 const find = async id => (await api('GET', '/list')).dreams.find(d => d.id === id);
 const type = (ago, unit) =>
   page(`q('#s-about').checked = true; q('#sAgo').value = '${ago}'; q('#sUnit').value = '${unit}';

@@ -133,7 +133,9 @@ npm run dev
 
 Then open http://localhost:8796 and sign up: the code shows on the page.
 
-`npm run lint`, `npm run typecheck`, `npm test` and `npm run build` are what the CI runs.
+`npm run lint`, `npm run typecheck`, `npm test` and `npm run build` are what the CI runs. The tests
+run side by side, each file on its own copy of databases made once (`test/setup.mjs`); `node --test test/api.test.mjs` runs
+one alone. Those of the page need Chrome.
 
 ## Put it online
 
