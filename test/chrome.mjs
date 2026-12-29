@@ -81,6 +81,14 @@ export async function drag(on, { files = [], items = [] }, drop = true) {
   for (const type of ['dragEnter', 'dragOver', ...(drop ? ['drop'] : [])]) await cdp('Input.dispatchDragEvent', { type, ...at, data });
 }
 
+/** Started once and closed before the tests: the first start on a new machine takes long, and several files would wait for it at once. */
+export async function warmChrome() {
+  if (skip) return;
+  await startChrome('http://127.0.0.1', 'nobody');
+  await page("document.body.textContent = 'ready'; await new Promise(r => document.createElement('canvas').toBlob(r))");
+  await stopChrome();
+}
+
 /** Opens it, signed in to the app as this session. */
 export async function startChrome(base, session) {
   dir = mkdtempSync(join(tmpdir(), 'pissenlit-chrome-'));

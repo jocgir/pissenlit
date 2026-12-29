@@ -3,11 +3,12 @@
 // them (server.mjs), so that the files can run side by side.
 import { rmSync } from 'node:fs';
 import { buildUi } from '../scripts/build-ui.mjs';
+import { warmChrome } from './chrome.mjs';
 import { prepare } from './server.mjs';
 
 let dir;
 export async function globalSetup() {
-  [dir] = await Promise.all([prepare(), buildUi()]);
+  [dir] = await Promise.all([prepare(), buildUi(), warmChrome()]);
   process.env.PISSENLIT_TEST_READY = dir;
 }
 export function globalTeardown() {
