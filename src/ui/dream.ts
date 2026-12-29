@@ -334,12 +334,12 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
         if (apart) {
           // Kept beside another device's: what is left to send is its own, and nothing more is asked of the first one.
           keepTyped(d, NOT_ASKED, [], null);
-          keepTyped(x, { done: true, dOn: val('#dOn'), dThanks: b.thanks ?? '', dMemory: b.memory ?? '' }, files, x);
+          keepTyped(x, { done: true, dOn: b.doneOn ?? '', dThanks: b.thanks ?? '', dMemory: b.memory ?? '' }, files, x);
         }
         const { dream, failed } = await sendPhotos(x.id, 'memory', files, f => {
           // Closed halfway, the garden gives back only those still to send.
           left = left.filter(y => y !== f);
-          if (g.isConnected) keepTyped(apart ? x : d, {}, left);
+          if (apart || g.isConnected) keepTyped(apart ? x : d, {}, left);
         });
         if (apart) keepTyped(x, NOT_ASKED, [], null);
         g.close();
@@ -354,10 +354,7 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
         await saved(await update(d.id, b, secret ? base : undefined));
       } catch (x) {
         if (!(x instanceof Changed) || !secret || !g.isConnected) throw x;
-        askConflict(base, b, x.theirs, y => {
-          form.inert = true;
-          void saved(y).finally(() => (form.inert = false));
-        });
+        askConflict(base, b, x.theirs, saved);
       } finally {
         form.inert = false;
       }

@@ -98,6 +98,27 @@ test('asleep with the page visible, during a request: veiled too', async () => {
   await work;
   assert.deepEqual([closed, veil.size], [1, 0]);
 });
+test('chosen in another tab: it counts here too', () => {
+  const kept = globalThis.localStorage;
+  let value = '0';
+  Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => value }, configurable: true, writable: true });
+  on.storage({ key: null });
+  start();
+  after(300);
+  tick();
+  assert.equal(closed, 0);
+  value = '5';
+  on.storage({ key: 'pissenlit-garden-delay' });
+  assert.equal(closed, 1);
+  Object.defineProperty(globalThis, 'localStorage', { value: kept, configurable: true, writable: true });
+  on.storage({ key: null });
+});
+test('opened once out of sight: veiled from the start', () => {
+  page.hidden = true;
+  watch(() => {});
+  assert.ok(veil.has('veil'));
+  unwatch();
+});
 test('the time chosen, among a few', () => {
   assert.deepEqual([delay(), delayKnown()], [15, false]);
   setDelay(5);

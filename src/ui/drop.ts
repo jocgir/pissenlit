@@ -83,7 +83,9 @@ function take(el: HTMLElement, z: Zone, d: DataTransfer): boolean {
 
 const zoneAt = (t: EventTarget | null): HTMLElement | null => {
   const el = t instanceof Element ? t.closest<HTMLElement>('[data-drop]') : null;
-  return el && zones.has(el) && !el.closest('[inert]') ? el : null;
+  const z = el && zones.get(el);
+  // While a form is being sent, a photo added to it would be lost.
+  return z && !el.closest('[inert]') && !$(z.input, el)?.closest('[inert]') ? el : null;
 };
 /** A field that takes text: neither a menu nor a date. */
 const writable = (t: EventTarget | null): boolean =>

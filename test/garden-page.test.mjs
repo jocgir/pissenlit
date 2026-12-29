@@ -400,6 +400,15 @@ test('the time before it closes: told once, then chosen, until the app is closed
   await page("localStorage.removeItem('pissenlit-garden-delay')");
 });
 
+test('a shorter time chosen in another tab, a sign-out there, or a session that ended: this one follows', { skip }, async () => {
+  const r = await page(`
+    const said = () => new BroadcastChannel('pissenlit-signed-out').postMessage(null);
+    said(); await until(() => q('#gPass')); ${enter} await until(() => entry('Alpha')); const real = window.fetch, clock = Date.now;
+    window.fetch = (u, o) => String(u).includes('/api/') ? Promise.resolve(new Response('{"error":"x","code":"account.loginRequired"}', { status: 401 })) : real(u, o);
+    Date.now = () => clock() + 25000; location.hash = ''; await until(() => !q('[data-shut]')); const left = ${kept};
+    window.fetch = real; Date.now = clock; return left`);
+  assert.ok(!/Alpha|blob:/.test(r), r);
+});
 test('nothing of it in the export, in the sharing page, nor in « See as… »', { skip }, async () => {
   const r = await page(`
     let text = ''; const make = URL.createObjectURL; URL.createObjectURL = b => (b.type.startsWith('text') && b.text().then(t => (text = t)), make(b));

@@ -237,18 +237,23 @@ export function closeGarden(say = false): void {
   }
   if (say) toast(tx('garden.closed'), 5000);
 }
+/** Whether another device may have changed it since it was read. */
+export const old = (): boolean => !!now && Date.now() - now.at > 20_000;
 /** Reads it again when another device may have changed it. */
 export async function fresh(): Promise<void> {
   const at = now;
-  if (!at || Date.now() - at.at < 20_000) return;
+  if (!at || !old()) return;
   at.at = Date.now();
   try {
     await during(() => at.g.load());
   } catch (e) {
     // No answer: what was read is still good. Otherwise it is no longer open to me.
-    if (!(e instanceof Unopened) && (e as { code?: string }).code !== 'garden.notFound') return;
+    const out = (e as { status?: number }).status === 401;
+    if (!out && !(e instanceof Unopened) && (e as { code?: string }).code !== 'garden.notFound') return;
     if (now !== at) return;
-    closeGarden();
+    // Signed out, in another tab or by the server.
+    closeGarden(out);
+    if (out) return;
     toast(tx('garden.gone'), 6000, true);
   }
 }

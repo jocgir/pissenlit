@@ -70,10 +70,14 @@ export function signedOut(): void {
   dropDrafts();
   go('');
 }
+/** Tells the other tabs of this browser, whose garden could stay open for long. */
+const tabs = new BroadcastChannel('pissenlit-signed-out');
+tabs.onmessage = () => closeGarden(true);
 /** Signs out of every app of descaps.ca (the server removes the cookie for the whole domain and this host), then home. */
 export async function signOutNow(): Promise<void> {
   // Before the server answers: nothing of it waits on screen.
   closeGarden();
+  tabs.postMessage(null);
   await signOut('/api/auth');
   signedOut();
 }

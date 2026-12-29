@@ -29,6 +29,13 @@ export function setDelay(m: number): void {
   } catch {}
 }
 
+// Chosen in another tab of this browser.
+addEventListener('storage', e => {
+  if (e.key !== KEY && e.key !== null) return;
+  minutes = undefined;
+  check();
+});
+
 let close: (() => void) | null = null,
   last = 0,
   working = 0,
@@ -60,6 +67,8 @@ export function watch(onClose: () => void): void {
   last = Date.now();
   clearInterval(timer);
   timer = setInterval(check, 5000);
+  // Opened once the page was left for another app: out of sight from the start.
+  document.documentElement.classList.toggle('veil', document.hidden);
 }
 export function unwatch(): void {
   close = null;

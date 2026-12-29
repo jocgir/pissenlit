@@ -48,7 +48,7 @@ export function gardenNotes(host: HTMLElement): void {
   host.innerHTML = `${
     delayKnown()
       ? ''
-      : `<div class="notice mt" id="gTold">${h('garden.delayTold', { n: delay() })}<div class="row"><button type="button" class="btn sm" data-told>${h('garden.delayFine')}</button><a class="btn ghost sm" href="#garden${g.owner ? '' : '=' + g.id}">${h('garden.delayOther')}</a></div></div>`
+      : `<div class="notice mt" id="gTold">${h('garden.delayTold', { n: delay() })}<div class="row"><button type="button" class="btn sm" data-told>${h('garden.delayFine')}</button><a class="btn ghost sm" data-told href="#garden${g.owner ? '' : '=' + g.id}">${h('garden.delayOther')}</a></div></div>`
   }${bad.map(t => `<div class="notice mt" role="alert">${t}</div>`).join('')}${drafts
     .map(
       k =>
@@ -56,9 +56,8 @@ export function gardenNotes(host: HTMLElement): void {
     )
     .join('')}`;
   // Told once on each device: the time was shorter before it could be chosen.
-  const told = $('[data-told]', host);
-  if (told)
-    told.onclick = () => {
+  for (const b of $$('[data-told]', host))
+    b.onclick = () => {
       setDelay(delay());
       $('#gTold', host).remove();
     };

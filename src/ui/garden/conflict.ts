@@ -1,7 +1,7 @@
 // The same thing of a dream of the garden changed on two devices: both are there to read, and nothing goes away unasked.
 import type { Dream, DreamInput } from '../../../shared/api.ts';
 import { GARDEN_ID } from '../../../shared/dream.ts';
-import { $, busy, esc, toast, warn } from '../dom.ts';
+import { $, $$, busy, esc, toast, warn } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { update } from '../store.ts';
 import { sinceOf } from '../words.ts';
@@ -9,7 +9,12 @@ import { newId } from './crypto.ts';
 import { saveCopy } from './source.ts';
 
 /** `base`: the dream as it was when the form was begun; `b`: what the form changes; `theirs`: as it is now, null once deleted. */
-export function askConflict(base: Dream, b: DreamInput, theirs: Dream | null, saved: (d: Dream, said?: string) => void): void {
+export function askConflict(
+  base: Dream,
+  b: DreamInput,
+  theirs: Dream | null,
+  saved: (d: Dream, said?: string) => void | Promise<void>,
+): void {
   const d = document.createElement('dialog'),
     { category, ...fields } = b,
     copy = newId(),
@@ -34,8 +39,8 @@ export function askConflict(base: Dream, b: DreamInput, theirs: Dream | null, sa
       button.onclick = () =>
         busy(button, async () => {
           // What it sends is the form, which waits, even once the dialog is closed (Escape).
-          const form = $<HTMLFormElement>('#dreamForm');
-          if (form) form.inert = true;
+          const forms = $$<HTMLFormElement>('#dreamForm, dialog form').filter(f => !d.contains(f));
+          for (const f of forms) f.inert = true;
           try {
             await fn();
             d.close();
@@ -43,16 +48,22 @@ export function askConflict(base: Dream, b: DreamInput, theirs: Dream | null, sa
             if (!d.isConnected) throw e;
             warn(d.firstElementChild!, (e as Error).message);
           } finally {
-            if (form) form.inert = false;
+            for (const f of forms) f.inert = false;
           }
         });
   };
   $('[data-no]', d).onclick = leave;
   send('[data-both]', async () => {
     const { dream, missing } = await saveCopy(base, fields, copy);
-    saved(dream);
+    const done = saved(dream);
+    d.close();
     toast(missing ? tx('garden.photosGone', { n: missing }) : tx('garden.saved'), missing ? 6000 : 2600);
+    await done;
   });
-  send('[data-over]', async () => saved(await update(base.id, b), tx(leaves ? 'garden.movedOut' : 'garden.saved')));
+  send('[data-over]', async () => {
+    const done = saved(await update(base.id, b), tx(leaves ? 'garden.movedOut' : 'garden.saved'));
+    d.close();
+    await done;
+  });
   d.showModal();
 }

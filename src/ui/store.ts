@@ -4,7 +4,7 @@
 import type { Dream, DreamInput, ListView, ShareGroup, Step } from '../../shared/api.ts';
 import { GARDEN_ID, isCategory, sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
-import { closedError, fresh, theirs } from './garden/open.ts';
+import { closedError, fresh, old, theirs } from './garden/open.ts';
 import * as garden from './garden/source.ts';
 
 export type Place = { kind: 'mine' } | { kind: 'as' | 'list' | 'link'; id: string } | { kind: 'garden'; id: string };
@@ -35,13 +35,15 @@ let groups: Promise<ShareGroup[]> | null = null;
 export const forgetList = (): void => {
   kept = groups = null;
 };
-export const stale = (): boolean => !!kept && Date.now() - kept.at > FRESH;
+const past = (): boolean => !!kept && Date.now() - kept.at > FRESH;
+/** Whether what is shown was read a while ago; a garden opened to me is read without any list. */
+export const stale = (): boolean => past() || old();
 
 /** A list as the server has it: without anything of a garden, open or not. */
 export async function load(p: Exclude<Place, { kind: 'garden' }>): Promise<ListView> {
   const id = p.kind === 'mine' ? '' : encodeURIComponent(p.id),
     path = { mine: '/list', as: '/list/as/' + id, list: '/shared/' + id, link: '/link/' + id }[p.kind];
-  if (kept?.path === path && !stale()) return kept.list;
+  if (kept?.path === path && !past()) return kept.list;
   const list = await api<ListView>('GET', path);
   kept = { path, at: Date.now(), list };
   return list;
