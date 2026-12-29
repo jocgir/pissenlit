@@ -113,20 +113,23 @@ before(async () => {
       '--remote-debugging-port=0',
       `--user-data-dir=${dir}`,
       '--no-first-run',
-      ...(process.env.CI ? ['--no-sandbox'] : []),
+      ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : []),
       'about:blank',
     ],
-    { stdio: 'ignore' },
+    { stdio: ['ignore', 'ignore', 'pipe'] },
   );
-  let target;
-  for (let i = 0; i < 100 && !target; i++) {
+  let target,
+    told = '';
+  chrome.stderr.on('data', x => (told += x));
+  // The first start on a new machine takes long.
+  for (let i = 0; i < 600 && !target && chrome.exitCode === null; i++) {
     await sleep(100);
     try {
       const port = readFileSync(join(dir, 'DevToolsActivePort'), 'utf8').split('\n')[0];
       target = (await (await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x => x.type === 'page');
     } catch {}
   }
-  assert.ok(target, 'Chrome starts');
+  assert.ok(target, `Chrome did not start: ${told}`);
   socket = new WebSocket(target.webSocketDebuggerUrl);
   await new Promise(r => (socket.onopen = r));
   socket.onmessage = m => {
