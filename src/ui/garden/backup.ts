@@ -149,16 +149,18 @@ export async function restoreBackup(
     // A version's number is not enough: an older garden went on from there with other words.
     if ((own?.version === e.version && same(own.content, e.content)) || origins.has(whole)) kept++;
     else {
-      const photos: Bytes[] = [];
+      const photos: Bytes[] = [],
+        missing: string[] = [];
       for (const p of e.content.photos)
         try {
           photos.push(await b.photo(p));
         } catch (x) {
           if (!(x instanceof Unopened)) throw x;
           damaged++;
+          missing.push(p);
         }
-      // Without one of its photos, it does not stand for the whole one, which another copy may still bring.
-      const origin = photos.length === e.content.photos.length ? whole : whole + '/partial';
+      // Without some of its photos, it stands for that only: another copy may still bring them.
+      const origin = missing.length ? `${whole}/without/${missing.join()}` : whole;
       if (origins.has(origin)) kept++;
       else {
         await g.save(null, 0, { ...e.content, origin }, photos);

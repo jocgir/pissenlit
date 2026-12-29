@@ -29,7 +29,13 @@ let asked = 0;
 const waiting = new Map();
 const cdp = (method, params = {}) =>
   new Promise((ok, no) => {
-    waiting.set(++asked, d => (d.error ? no(new Error(d.error.message)) : ok(d.result)));
+    // A page left in the middle of a script never answers.
+    const late = setTimeout(() => no(new Error(`No answer: ${method}`)), 20_000);
+    waiting.set(++asked, d => {
+      clearTimeout(late);
+      if (d.error) no(new Error(d.error.message));
+      else ok(d.result);
+    });
     socket.send(JSON.stringify({ id: asked, method, params }));
   });
 /** Runs a script in the page, and gives what it returns. */
@@ -126,7 +132,7 @@ before(async () => {
   socket.onmessage = m => {
     const d = JSON.parse(m.data);
     if (d.id) {
-      waiting.get(d.id)(d);
+      waiting.get(d.id)?.(d);
       waiting.delete(d.id);
     } else if (d.method === 'Page.javascriptDialogOpening') void cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
   };

@@ -783,6 +783,13 @@ test('a backup brings back what another state of the same version hides, and a p
     from = async x => restoreBackup(m, await openBackup(new Blob([x]), { passphrase: PASS }));
   assert.deepEqual(await from(broken), { added: count, kept: 0, damaged: 1 });
   assert.deepEqual(await from(broken), { added: 0, kept: count, damaged: 1 });
+  // Another file, damaged elsewhere, has the photo the first one lost.
+  const first = b.entries.flatMap(x => x.content.photos).length - 2,
+    elsewhere = Buffer.from(bytes),
+    sizes = JSON.parse(bytes.subarray(12, 12 + bytes.readUInt32BE(8))).photos.map(p => p.size);
+  assert.deepEqual(mine.content.photos, b.entries.flatMap(x => x.content.photos).slice(first), 'its photos are the last ones');
+  elsewhere[bytes.length - sizes.at(-1) - 1] ^= 1;
+  assert.deepEqual(await from(elsewhere), { added: 1, kept: count - 1, damaged: 1 });
   assert.deepEqual(await from(bytes), { added: 1, kept: count - 1, damaged: 0 });
   assert.deepEqual(await from(bytes), { added: 0, kept: count, damaged: 0 });
   // A file that cannot be read is not a damaged photo.
