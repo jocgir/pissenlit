@@ -10,7 +10,7 @@ import { getSession, navLinks, forget, loginUrl, signedOut } from './session.ts'
 import { go } from './nav.ts';
 import { lang, tx } from './lang.ts';
 
-/** Pissenlit's classes for the parts of descaps-common's pages (« My account », the sign-in form; public/style.css). */
+/** Pissenlit's classes for the parts of descaps-common's pages (« My account », the sign-in form; style.css). */
 export const CLASSES: Partial<AccountPageClasses> = {
   section: 'card mt',
   button: 'btn',

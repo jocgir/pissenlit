@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LANGS } from 'descaps-common/pwa/build';
 import { loadServiceWorker } from 'descaps-common/pwa/testing';
+import { buildUi } from '../scripts/build-ui.mjs';
 import { buildInstallable } from '../scripts/pwa.mjs';
 import { sharedHash } from '../shared/address.ts';
 
@@ -49,8 +50,22 @@ test('the build writes a manifest per language, the offline page and the worker'
     assert.ok(m.description.length > 20, `${l}: ${m.description}`);
   }
   assert.match(JSON.parse(readFileSync(join(dir, 'manifest.fr.webmanifest'), 'utf8')).description, /rêves/);
-  assert.ok(shell.includes('/') && shell.includes('/app.js') && shell.includes('/style.css') && shell.includes('/offline'));
+  assert.ok(shell.includes('/') && shell.includes('/app.js') && shell.includes('/offline'));
   assert.ok(!shell.some(u => u.startsWith('/api')));
+  rmSync(dir, { recursive: true });
+});
+
+// While a deploy spreads, each file may come from the old or the new one, and Cloudflare Pages ignores « ?v=… »: two files
+// could be mixed, and the service worker would keep them so. One file cannot.
+test('the page has its code and its styles in one file, so that a deploy never mixes them', async () => {
+  await buildUi();
+  const { dir, shell } = built();
+  assert.deepEqual(
+    shell.filter(u => /\.(js|css)$/.test(u) && !u.startsWith('/chunks/')),
+    ['/app.js'],
+  );
+  assert.ok(!existsSync(join(dir, 'style.css')), 'no stylesheet of its own');
+  assert.match(readFileSync(join(dir, 'app.js'), 'utf8'), /--deep: #12483a;/, 'app.js has the styles');
   rmSync(dir, { recursive: true });
 });
 

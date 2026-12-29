@@ -28,6 +28,12 @@ import { isEntry } from './garden/source.ts';
 import { viewSignIn } from './signin.ts';
 import { viewAccount } from './account.ts';
 import { viewManage } from './group.ts';
+import css from './style.css';
+
+// The styles come in app.js, not in a file of their own: while a deploy spreads, two files could come from two versions.
+const style = document.createElement('style');
+style.textContent = css;
+document.head.append(style);
 
 let searched = '',
   shown = '';

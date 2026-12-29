@@ -15,7 +15,7 @@ export const icon = {
 
 export const app = {
   id: 'pissenlit',
-  // The accent (style.css: --deep, also index.html's theme-color) and the page's background (--bg).
+  // The accent (src/ui/style.css: --deep, also index.html's theme-color) and the page's background (--bg).
   themeColor: '#12483a',
   backgroundColor: '#ffffff',
   texts: textsFromCatalogs(new URL('../locales/ui/', import.meta.url), { name: 'layout.appName', description: 'layout.description' }),
