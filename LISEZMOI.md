@@ -95,8 +95,8 @@ WebCrypto, avant d'être envoyé.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce
   qui manque.
-- **Il se ferme** après dix minutes sans un geste (5, 30 ou 60 au choix, sur chaque appareil), un cinquième de ce temps hors
-  de vue, ou quand on quitte la page. Les clés et les textes ne sont que dans la mémoire de la page.
+- **Il se ferme** après quinze minutes sans un geste, à l'écran ou non (5, 30, 60, ou seulement à la fermeture de
+  l'application, au choix sur chaque appareil), ou quand on quitte la page. Les clés et les textes ne sont que dans la mémoire de la page.
 - **Une page d'une ancienne version** restée ouverte peut le lire, mais n'y change rien : elle perdrait ce qu'elle ne
   connaît pas.
 

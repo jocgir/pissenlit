@@ -84,8 +84,8 @@ is sent.
   once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.
-- **It closes** after ten minutes without a gesture (5, 30 or 60 by choice, on each device), a fifth of that out of sight, or
-  when the page is left. Keys and texts are only ever in the page's memory.
+- **It closes** after fifteen minutes without a gesture, on screen or not (5, 30, 60, or only when the app is closed, by
+  choice on each device), or when the page is left. Keys and texts are only ever in the page's memory.
 - **A page of an older version** left open can read it and change nothing: it would drop what it does not know.
 
 What it does not protect against: losing both the passphrase and the recovery code; a device with a spy on it, or left with

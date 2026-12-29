@@ -389,6 +389,17 @@ test('its name, its place and its tile, in the settings', { skip }, async () => 
   assert.ok(!JSON.stringify(await wire.call('GET', '/list')).includes('nuages'));
 });
 
+test('the time before it closes: told once, then chosen, until the app is closed too', { skip }, async () => {
+  const r = await page(`
+    const told = q('#gTold').textContent; q('[data-told]').click(); const after = !!q('#gTold'), kept = localStorage.getItem('pissenlit-garden-delay');
+    await go('garden', '#gDelay'); const names = [...q('#gDelay').options].map(o => o.textContent), usual = q('#gDelay').value, hint = q('#gHidden').textContent;
+    q('#gDelay').value = '0'; q('#gDelay').dispatchEvent(new Event('change', { bubbles: true }));
+    return { told, after, kept, names, usual, changed: q('#gHidden').textContent !== hint, open: !!q('[data-shut]'), last: localStorage.getItem('pissenlit-garden-delay') }`);
+  assert.match(r.told, /15/);
+  assert.deepEqual([r.after, r.kept, r.usual, r.names.length, r.changed, r.open, r.last], [false, '15', '15', 5, true, true, '0']);
+  await page("localStorage.removeItem('pissenlit-garden-delay')");
+});
+
 test('nothing of it in the export, in the sharing page, nor in « See as… »', { skip }, async () => {
   const r = await page(`
     let text = ''; const make = URL.createObjectURL; URL.createObjectURL = b => (b.type.startsWith('text') && b.text().then(t => (text = t)), make(b));

@@ -7,6 +7,7 @@ import type { Draft } from '../drafts.ts';
 import { h, tx } from '../lang.ts';
 import { redraw } from '../nav.ts';
 import { href } from '../store.ts';
+import { delay, delayKnown, setDelay } from './lock.ts';
 import { attempt, draftOf, dropSecret, garden, keepSecret, mine, pending, resume } from './open.ts';
 import { inGarden } from './source.ts';
 import { readGardens } from './vault.ts';
@@ -44,12 +45,23 @@ export function gardenNotes(host: HTMLElement): void {
     older && h('garden.older') + button('gOlder', h('garden.olderAccept')),
   ].filter(Boolean);
   const drafts = mine() ? pending() : [];
-  host.innerHTML = `${bad.map(t => `<div class="notice mt" role="alert">${t}</div>`).join('')}${drafts
+  host.innerHTML = `${
+    delayKnown()
+      ? ''
+      : `<div class="notice mt" id="gTold">${h('garden.delayTold', { n: delay() })}<div class="row"><button type="button" class="btn sm" data-told>${h('garden.delayFine')}</button><a class="btn ghost sm" href="#garden${g.owner ? '' : '=' + g.id}">${h('garden.delayOther')}</a></div></div>`
+  }${bad.map(t => `<div class="notice mt" role="alert">${t}</div>`).join('')}${drafts
     .map(
       k =>
         `<div class="notice mt">${h('garden.draft')} <b>${esc(draftOf(k)!.fields.title)}</b><div class="row"><button type="button" class="btn sm" data-resume="${esc(k)}">${h('garden.draftResume')}</button><button type="button" class="btn ghost sm" data-throw="${esc(k)}">${h('garden.draftDrop')}</button></div></div>`,
     )
     .join('')}`;
+  // Told once on each device: the time was shorter before it could be chosen.
+  const told = $('[data-told]', host);
+  if (told)
+    told.onclick = () => {
+      setDelay(delay());
+      $('#gTold', host).remove();
+    };
   for (const b of $$('[data-resume]', host))
     b.onclick = () => {
       const [key] = b.dataset.resume!.split('~');

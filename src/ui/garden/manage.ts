@@ -12,7 +12,7 @@ import { newCode } from './crypto.ts';
 import { drawDevices } from './device.ts';
 import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
 import { askCode, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode, wireNewPass } from './door.ts';
-import { DELAYS, delay, hiddenFor, setDelay } from './lock.ts';
+import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
 import { attempt, mine, setGuest } from './open.ts';
 import { seen, wire } from './wire.ts';
 
@@ -26,6 +26,9 @@ const submit = (id: string, fn: () => void): void => {
 const card = (title: string, inner: string, id = ''): string =>
   `<section class="card mt" ${id && `id="${id}"`}><h2>${title}</h2>${inner}</section>`;
 
+const delayName = (m: number): string =>
+  m === UNTIL_LEFT ? tx('garden.delayLeft') : m === 60 ? tx('garden.hour') : tx('garden.minutes', { n: m });
+const delayHint = (): 'garden.delayLeftHint' | 'garden.delaySame' => (delay() === UNTIL_LEFT ? 'garden.delayLeftHint' : 'garden.delaySame');
 /** Draws the page again after something that took time, if it is still there. */
 const refresh = (): void => {
   if ($('#gDelay')) void redraw();
@@ -37,12 +40,12 @@ export function drawManage(g: Garden, who: string): void {
     app.innerHTML = frame(title, `<p><a href="${g.owner ? '#c=' + GARDEN_ID : '#g=' + g.id}">‹ ${h('garden.back')}</a></p>${inner}`, true);
     $<HTMLSelectElement>('#gDelay').onchange = e => {
       setDelay(Number((e.target as HTMLSelectElement).value));
-      $('#gHidden').textContent = tx('garden.delayHidden', { n: hiddenFor() });
+      $('#gHidden').textContent = tx(delayHint());
     };
   };
   const closing = card(
     h('garden.delay'),
-    `<p class="soft mt">${h('garden.delayHint')}</p><label class="f" for="gDelay">${h('garden.delayAfter')}</label><select id="gDelay">${DELAYS.map(m => `<option value="${m}" ${m === delay() ? 'selected' : ''}>${h('garden.minutes', { n: m })}</option>`).join('')}</select><p class="hint" id="gHidden">${h('garden.delayHidden', { n: hiddenFor() })}</p>`,
+    `<p class="soft mt">${h('garden.delayHint')}</p><label class="f" for="gDelay">${h('garden.delayAfter')}</label><select id="gDelay">${DELAYS.map(m => `<option value="${m}" ${m === delay() ? 'selected' : ''}>${esc(delayName(m))}</option>`).join('')}</select><p class="hint" id="gHidden">${h(delayHint())}</p>`,
   );
   const pass = card(h('garden.pass'), passForm('gPassForm', passField('gNow', 'garden.passNow') + newPassFields(), h('garden.passChange')));
   const devices = '<section class="card mt" id="gDevices"></section>';
