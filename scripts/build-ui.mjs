@@ -1,4 +1,5 @@
-// Bundles the UI (src/ui/main.ts and what it imports) into public/app.js, an ES module. French, the UI's source
+// Bundles the UI (src/ui/main.ts and what it imports) into public/app.js, an ES module, with the styles
+// (src/ui/style.css, as text that main.ts puts in the page). French, the UI's source
 // language and fallback, is in app.js; each other language's catalog (locales/ui/<lang>.json) becomes its own chunk in
 // public/chunks/, named by its content's hash, which the page loads only when it uses that language.
 // public/app.js and public/chunks/ are generated: they are git-ignored. npm run dev and npm run deploy build them first.
@@ -15,6 +16,7 @@ const options = {
   format: 'esm',
   target: 'es2022',
   charset: 'utf8',
+  loader: { '.css': 'text' },
   logLevel: 'warning',
 };
 

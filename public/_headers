@@ -1,7 +1,5 @@
-# Always revalidate the app code and styles, so a deploy is seen right away (a 304 when unchanged).
+# Always revalidate the app (its code and its styles, in one file), so a deploy is seen right away (a 304 when unchanged).
 /app.js
-  Cache-Control: no-cache
-/style.css
   Cache-Control: no-cache
 # The chunks (catalogs) too, although their content hash names them: asked for while a deploy spreads, one may answer
 # with index.html, and « immutable » would keep that wrong answer in Cloudflare's cache for a year.
