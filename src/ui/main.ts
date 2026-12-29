@@ -26,6 +26,7 @@ import { viewDoor, viewGarden } from './garden/door.ts';
 import { closedHere, mine, theirs } from './garden/open.ts';
 import { isEntry } from './garden/source.ts';
 import { viewSignIn } from './signin.ts';
+import { watchVersions } from './version.ts';
 import { viewAccount } from './account.ts';
 import { viewManage } from './group.ts';
 import css from './style.css';
@@ -101,5 +102,6 @@ await useLang(lang());
 describe();
 // Installable: the service worker (dist/sw.js), the « new version » bar, the manifest in the page's language.
 const pwa = startPwa({ lang: lang(), name: tx('layout.appName'), classes: { button: 'btn sm', secondary: 'btn ghost sm' } });
+watchVersions(pwa);
 onLang(l => pwa.setLang(l, tx('layout.appName')));
 void show();
