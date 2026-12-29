@@ -22,5 +22,13 @@
   "photo.noRoom": "現在、Pissenlit に新しい写真を保存する空きがありません。",
   "photo.none": "この夢には写真がありません。",
   "link.badUrl": "このウェブアドレスは正しくありません。",
+  "garden.notFound": "この庭は存在しないか、もうあなたには公開されていません。",
+  "garden.bad": "この変更は無効です。ページを再読み込みしてもう一度お試しください。",
+  "garden.exists": "庭はすでにあります。ページを再読み込みしてください。",
+  "garden.changed": "別の端末で庭が変更されました。もう一度お試しください。",
+  "garden.locked": "先にパスフレーズで庭を開いてください。",
+  "garden.tooMany": "庭の項目数の上限（{max, number}件）に達しました。",
+  "garden.noAccount": "この人は、グループに登録されているアドレスの descaps.ca アカウントをまだ持っていません。一度ログインするよう頼んでください。",
+  "garden.guestTaken": "庭はすでにほかの人に公開されています。先にそのアクセスを終了してください。",
   "mail.appName": "Pissenlit"
 }

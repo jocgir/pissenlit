@@ -22,5 +22,13 @@
   "photo.noRoom": "In Pissenlit ist gerade kein Platz für neue Fotos.",
   "photo.none": "Dieser Traum hat kein Foto.",
   "link.badUrl": "Diese Webadresse ist ungültig.",
+  "garden.notFound": "Diesen Garten gibt es nicht, oder er steht dir nicht mehr offen.",
+  "garden.bad": "Diese Änderung ist ungültig. Lade die Seite neu und versuch es noch einmal.",
+  "garden.exists": "Du hast schon einen Garten. Lade die Seite neu.",
+  "garden.changed": "Der Garten wurde auf einem anderen Gerät geändert. Versuch es noch einmal.",
+  "garden.locked": "Öffne zuerst den Garten mit deiner Passphrase.",
+  "garden.tooMany": "Dein Garten hat die Grenze von {max, number} Einträgen erreicht.",
+  "garden.noAccount": "Diese Person hat unter der Adresse, die die Gruppe kennt, noch kein Konto bei descaps.ca. Bitte sie, sich ein erstes Mal anzumelden.",
+  "garden.guestTaken": "Der Garten ist schon für jemanden geöffnet. Beende zuerst diesen Zugriff.",
   "mail.appName": "Pissenlit"
 }

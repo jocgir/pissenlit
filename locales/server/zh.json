@@ -22,5 +22,13 @@
   "photo.noRoom": "Pissenlit 目前没有空间存放新照片。",
   "photo.none": "这个梦想没有照片。",
   "link.badUrl": "这个网址无效。",
+  "garden.notFound": "这个花园不存在，或者不再对你开放。",
+  "garden.bad": "此更改无效。请重新加载页面后再试。",
+  "garden.exists": "你已经有一个花园了。请重新加载页面。",
+  "garden.changed": "花园已在另一台设备上发生变化。请重试。",
+  "garden.locked": "请先用密码短语打开花园。",
+  "garden.tooMany": "你的花园已达到 {max, number} 条记录的上限。",
+  "garden.noAccount": "此人还没有用群组所知的地址注册 descaps.ca 账户。请让对方先登录一次。",
+  "garden.guestTaken": "花园已经向某人开放了。请先终止该访问。",
   "mail.appName": "Pissenlit"
 }

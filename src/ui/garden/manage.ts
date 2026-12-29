@@ -1,0 +1,200 @@
+// What is done with an open garden: its passphrase, its recovery code, its backups, the one person it is open to, its bin,
+// and turning it off. A guest finds only their own passphrase here.
+import { $, $$, esc, toast, val } from '../dom.ts';
+import { h, tx } from '../lang.ts';
+import { shareGroups } from '../store.ts';
+import { longDate, today } from '../words.ts';
+import { GARDEN, type GardenGuest, type GardenView } from '../../../shared/garden.ts';
+import { makeBackup, NotBackup, openBackupWith, restoreBackup } from './backup.ts';
+import { newCode } from './crypto.ts';
+import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
+import {
+  askCode,
+  attempt,
+  backLink,
+  codeBox,
+  refresh,
+  newPass,
+  newPassFields,
+  passField,
+  passForm,
+  turnOff,
+  wireCode,
+  wireNewPass,
+} from './view.ts';
+import { seen, wire } from './wire.ts';
+
+const button = (f: string): HTMLButtonElement => $<HTMLButtonElement>(`#${f} .btn`);
+const submit = (id: string, fn: () => void): void => {
+  $<HTMLFormElement>('#' + id).onsubmit = e => {
+    e.preventDefault();
+    fn();
+  };
+};
+const card = (title: string, inner: string, id = ''): string =>
+  `<section class="card mt" ${id && `id="${id}"`}><h2>${title}</h2>${inner}</section>`;
+
+export function drawManage(g: Garden, page: (inner: string) => void): void {
+  const pass = card(h('garden.pass'), passForm('gPassForm', passField('gNow', 'garden.passNow') + newPassFields(), h('garden.passChange')));
+  if (!g.owner) {
+    page(backLink() + pass);
+    wirePass(g);
+    return;
+  }
+  const bin = [...g.bin.values()];
+  page(`${backLink()}<section class="card mt" id="gGuest"></section>
+  ${card(h('garden.backup'), `<p class="soft mt">${h('garden.backupHint')}</p><button type="button" class="btn mt" id="gBackup">${h('settings.download')}</button><details class="mt"><summary>${h('garden.restore')}</summary><p class="soft mt">${h('garden.restoreHint')}</p>${passForm('gRestore', `<label class="f" for="gCopyFile">${h('garden.restoreFile')}</label><input type="file" id="gCopyFile" required>${passField('gSecret', 'garden.restoreSecret')}`, h('garden.restoreGo'))}<p class="hint" id="gProgress" aria-live="polite"></p></details>`)}
+  ${pass}
+  ${card(h('garden.code'), `<p class="soft mt">${h('garden.codeNewHint')}</p>${passForm('gCodeForm', passField('gCodePass', 'garden.pass'), h('garden.codeNew'))}`, 'gCodeCard')}
+  ${card(h('garden.bin'), `<p class="soft mt">${h('settings.binHint', { days: GARDEN.binDays })}</p>${bin.length ? bin.map(e => `<div class="row between bin"><span><b>${esc(e.content.title)}</b><small class="soft">${h('settings.deletedOn', { when: longDate(e.deleted!) })}</small></span><button type="button" class="btn ghost sm" data-restore="${esc(e.id)}">${h('settings.restore')}</button></div>`).join('') : `<p>${h('settings.binEmpty')}</p>`}`)}
+  ${card(h('garden.off'), `<p class="soft mt">${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="btn ghost mt" id="gOff">${h('garden.off')}</button>`)}`);
+  wirePass(g);
+  void guest(g);
+
+  for (const b of $$<HTMLButtonElement>('[data-restore]'))
+    b.onclick = () =>
+      attempt(b, async () => {
+        try {
+          await g.restore(b.dataset.restore!);
+        } finally {
+          refresh();
+        }
+        toast(tx('garden.back2'));
+      });
+  $('#gBackup').onclick = e =>
+    attempt(e.currentTarget as HTMLButtonElement, async () => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await makeBackup(g));
+      a.download = `pissenlit-${today()}.bin`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    });
+  submit('gRestore', () =>
+    attempt(
+      button('gRestore'),
+      async () => {
+        const file = $<HTMLInputElement>('#gCopyFile').files![0],
+          typed = val('#gSecret'),
+          say = (n: number, total: number): void => {
+            if ($('#gProgress')) $('#gProgress').textContent = `${n} / ${total}`;
+          };
+        const b = await openBackupWith(file, typed).catch(e => {
+          throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
+        });
+        const r = await restoreBackup(g, b, say);
+        refresh();
+        toast(
+          tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : ''),
+          8000,
+          !!r.damaged,
+        );
+      },
+      'garden.wrongCopy',
+    ),
+  );
+  submit('gCodeForm', () => {
+    const passphrase = val('#gCodePass'),
+      code = newCode();
+    void attempt(
+      button('gCodeForm'),
+      async () => {
+        // The passphrase is tried before the code is shown.
+        await tryPass(g, passphrase);
+        if (!$('#gCodeCard')) return;
+        askCode($('#gCodeCard'), code, 'garden.codeUse', async () => {
+          await changeKeys(wire, g.id, { passphrase }, { code });
+          refresh();
+          toast(tx('garden.codeChanged'));
+        });
+      },
+      'garden.wrong',
+    );
+  });
+  $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, g.id);
+}
+/** Says no here and now when the passphrase is not the garden's. */
+async function tryPass(g: Garden, passphrase: string): Promise<void> {
+  const { mine } = await readGardens(wire);
+  if (mine?.id === g.id) (await masterOf(mine, { passphrase })).fill(0);
+}
+function wirePass(g: Garden): void {
+  wireNewPass();
+  submit('gPassForm', () =>
+    attempt(
+      button('gPassForm'),
+      async () => {
+        const now = val('#gNow'),
+          next = newPass();
+        if (g.owner) await changeKeys(wire, g.id, { passphrase: now }, { passphrase: next });
+        else {
+          const v = (await readGardens(wire)).others.find(o => o.id === g.id);
+          if (!v) throw new Error(tx('garden.gone'));
+          (await changeGuestPassphrase(wire, seen, v, now, next)).close();
+        }
+        $<HTMLFormElement>('#gPassForm').reset();
+        toast(tx('garden.passChanged'));
+      },
+      'garden.wrong',
+    ),
+  );
+}
+
+/** The one person the garden is open to. */
+async function guest(g: Garden): Promise<void> {
+  const host = $('#gGuest');
+  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">…</p>`;
+  let v: GardenView | null, groups: Awaited<ReturnType<typeof shareGroups>>;
+  try {
+    [v, groups] = await Promise.all([readGardens(wire).then(x => x.mine), shareGroups()]);
+  } catch (e) {
+    if (host.isConnected) $('p', host).textContent = (e as Error).message;
+    return;
+  }
+  if (!host.isConnected || !v) return;
+  const u = v.guest;
+  if (u) return drawGuest(g, host, u, v.gen);
+  const people = groups.filter(x => x.members.length);
+  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">${h('garden.guestHint')}</p>${
+    people.length
+      ? `<form class="add mt" id="gInvite"><select id="gWho" aria-label="${h('share.person')}">${people.map(x => `<optgroup label="${esc(x.name)}">${x.members.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('')}</optgroup>`).join('')}</select><button class="btn">${h('garden.invite')}</button></form>`
+      : `<p class="mt">${h('garden.guestNobody')}</p>`
+  }`;
+  if (people.length)
+    submit('gInvite', () => {
+      const who = $<HTMLSelectElement>('#gWho');
+      void inviteNow(g, host, button('gInvite'), who.value, who.selectedOptions[0].text);
+    });
+}
+const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, member: string, name: string): Promise<void> =>
+  attempt(b, async () => {
+    const code = await g.invite(member);
+    if (!host.isConnected) return;
+    host.innerHTML = `<h2>${h('garden.inviteFor', { name })}</h2><p class="mt">${h('garden.inviteGive', { name, days: GARDEN.inviteDays })}</p>${codeBox(code)}<div class="row mt"><button type="button" class="btn" id="gGiven">${h('garden.inviteDone')}</button></div>`;
+    wireCode(code);
+    $('#gGiven').onclick = () => guest(g);
+  });
+function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number): void {
+  const name = u.name || '?',
+    state = u.name ? h(`garden.guest_${u.state}`, { name }) : h('garden.guestLeft');
+  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="mt">${state}</p><div class="row mt">${
+    u.name && u.state !== 'ended' ? `<button type="button" class="btn ghost" id="gAgain">${h('garden.inviteAgain')}</button>` : ''
+  }<button type="button" class="btn ${u.state === 'ended' ? '' : 'ghost'}" id="gEnd">${h(u.state === 'ended' ? 'garden.endFinish' : 'garden.end')}</button></div><p class="hint">${h('garden.endHint')}</p><p class="hint" id="gEnding" aria-live="polite"></p>`;
+  if ($('#gAgain'))
+    $('#gAgain').onclick = e => {
+      if (u.state !== 'open' || confirm(tx('garden.inviteAgainAsk', { name })))
+        void inviteNow(g, host, e.currentTarget as HTMLButtonElement, u.member, name);
+    };
+  $('#gEnd').onclick = e => {
+    if (u.state !== 'ended' && !confirm(tx('garden.endAsk', { name }))) return;
+    void attempt(e.currentTarget as HTMLButtonElement, async () => {
+      try {
+        await g.endAccess((n, total) => {
+          if ($('#gEnding')) $('#gEnding').textContent = tx('garden.ending', { n, total });
+        }, gen);
+        toast(tx('garden.endDone'));
+      } finally {
+        if (host.isConnected) await guest(g);
+      }
+    });
+  };
+}

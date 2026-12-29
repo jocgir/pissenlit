@@ -20,6 +20,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
   descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
   privés, et rend visibles ceux qu'on choisit. « Voir comme… » montre ce qu'une personne voit vraiment.
+- **Un jardin** (facultatif, dans les réglages) : une page à part dont les entrées sont chiffrées sur l'appareil; voir plus
+  bas.
 - Un rêve supprimé peut être repris pendant 30 jours; tout ce qui est écrit se télécharge en texte.
 - Douze langues, clair et sombre, installable.
 
@@ -35,7 +37,40 @@ Un nouveau rêve est privé tant que son propriétaire n'en décide pas autremen
 chaque requête : qui le quitte perd l'accès. Les règles sont dans [server/access.ts](server/access.ts), testées dans
 [test/api.test.mjs](test/api.test.mjs).
 
-Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire.
+Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire. Ceux du jardin le sont.
+
+## Le jardin
+
+Absent tant qu'on ne l'a pas créé dans les réglages. Il n'apparaît jamais dans la liste, les nombres, le partage, « Voir
+comme… », le lien secret, les rêves supprimés ni la copie en texte. Tout ce que contient une entrée (titre, texte, depuis
+quand, état, photos) est chiffré par le navigateur, avec WebCrypto, avant d'être envoyé.
+
+- **Les clés.** Une clé de données au hasard chiffre les entrées, les photos et leur index (AES-256-GCM). Une clé maîtresse
+  au hasard chiffre la clé de données; la phrase secrète (PBKDF2-SHA-256, un million d'itérations) et le code de
+  récupération (140 bits au hasard) chiffrent chacun la clé maîtresse. Le format, numéroté, est décrit dans
+  [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
+- **Ce que le serveur a** : des octets opaques, des identifiants, des tailles (celles des entrées, au kilo-octet près), des
+  heures, le nombre de photos d'une entrée, et qui est la personne invitée. Il refuse ce qui n'a pas l'air chiffré
+  ([server/garden.ts](server/garden.ts)). Une entrée modifiée, échangée, ramenée à une version plus ancienne ou cachée se
+  remarque; un jardin entier ramené en arrière aussi, sur un appareil qui en a vu une version plus récente :
+  rien n'est écrit par-dessus avant que son propriétaire l'accepte.
+- **Une autre personne** des groupes du propriétaire peut le lire, avec sa propre phrase secrète. Le propriétaire lui donne
+  un code autrement que par Pissenlit : il ouvre la clé de données une fois, et le serveur ne le voit jamais. Terminer
+  l'accès le coupe tout de suite, puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a
+  été lu ou copié.
+- **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
+  jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce
+  qui manque.
+- **Il se ferme** après cinq minutes sans un geste, une minute hors de vue, ou quand on quitte la page. Les clés et les
+  textes ne sont que dans la mémoire de la page.
+
+Ce dont il ne protège pas : perdre à la fois la phrase secrète et le code de récupération; un appareil espionné, ou laissé
+avec le jardin ouvert; et la personne qui publie le code de Pissenlit, puisque la page qui chiffre vient du serveur : une
+page modifiée pourrait envoyer la phrase secrète ailleurs. Le serveur peut aussi effacer un jardin : gardez une copie.
+
+Un jardin appartient à un compte, pas à une liste : quand une liste change de propriétaire (`dreams.owner`), il reste où il
+est. Pour en confier un, son propriétaire donne la copie chiffrée et ce qui l'ouvre; l'autre personne crée un jardin et y
+remet la copie.
 
 ## Comment elle est faite
 
@@ -43,6 +78,7 @@ Cloudflare Pages et Functions, D1, TypeScript; aucun cadriciel dans la page. Les
 installable viennent de [descaps-common](https://github.com/jocgir/descaps-common).
 
 - `DB` est la base de Pigeon, où Pissenlit a ses propres tables (`dream…`), suivies dans `pissenlit_migrations`.
+- Les photos du jardin ont leur propre place : 20 Mo par personne, 60 Mo pour tout le monde.
 - `PL` est la base partagée de descaps.ca (celle de Potluck). Pissenlit y lit les groupes et y connecte les gens; elle n'en
   change jamais le schéma.
 - Les photos sont dans la base, réduites d'abord par la page (environ 300 Ko chacune); un compte peut en garder 60 Mo, et

@@ -3,6 +3,7 @@ import type { Deleted, Dream, ListView } from '../../shared/api.ts';
 import { CATEGORIES, LIMITS } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast } from './dom.ts';
 import { api } from './api.ts';
+import { gardenCard } from './garden/card.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
@@ -36,7 +37,8 @@ export async function viewSettings(): Promise<void> {
           )
           .join('')
       : `<p>${h('settings.binEmpty')}</p>`
-  }</section></div></div></main>${footer()}`;
+  }</section><section class="card mt" id="gardenCard" hidden></section></div></div></main>${footer()}`;
+  void gardenCard($('#gardenCard'));
   let saving = Promise.resolve();
   for (const c of $$<HTMLInputElement>('[data-c]'))
     c.onchange = () => {

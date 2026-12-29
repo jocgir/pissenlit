@@ -7,6 +7,7 @@ import type { ErrorResponse } from '../../shared/api.ts';
 import { saveLang, sessionView } from '../../server/account.ts';
 import { accountRoute, authRoute, manageRoute } from '../../server/auth.ts';
 import * as dreams from '../../server/dreams.ts';
+import * as garden from '../../server/garden.ts';
 import { t } from '../../server/i18n.ts';
 import type { Body, Env } from '../../server/types.ts';
 import { fail, HttpError, json } from '../../server/util.ts';
@@ -54,6 +55,22 @@ on('GET', '/shared/:id', (env, req, b, { id }) => dreams.sharedList(env, req, id
 on('GET', '/link/:token', (env, req, b, { token }) => dreams.linkedList(env, token));
 on('GET', '/link/:token/dreams/:id/photos/:photo', (env, req, b, { token, id, photo }) => dreams.linkedPhoto(env, token, id, photo));
 
+// The garden (server/garden.ts): opaque bytes only, for its owner and the one person they chose.
+on('GET', '/garden', (env, req) => garden.gardensView(env, req));
+on('POST', '/garden', (env, req, b) => garden.create(env, req, b));
+on('DELETE', '/garden/:id', (env, req, b, { id }) => garden.turnOff(env, req, id));
+on('POST', '/garden/:id/restore', (env, req, b, { id }) => garden.turnOn(env, req, id));
+on('PUT', '/garden/:id/keys', (env, req, b, { id }) => garden.saveKeys(env, req, id, b));
+on('GET', '/garden/:id/entries', (env, req, b, { id }) => garden.entriesView(env, req, id));
+on('POST', '/garden/:id/changes', (env, req, b, { id }) => garden.change(env, req, id, b));
+on('GET', '/garden/:id/photos/:photo', (env, req, b, { id, photo }) => garden.getPhoto(env, req, id, photo));
+on('PUT', '/garden/:id/photos/:photo', (env, req, b, { id, photo }) => garden.putPhoto(env, req, id, photo), true);
+on('POST', '/garden/:id/guest', (env, req, b, { id }) => garden.invite(env, req, id, b));
+on('PUT', '/garden/:id/guest', (env, req, b, { id }) => garden.accept(env, req, id, b));
+on('POST', '/garden/:id/rotation', (env, req, b, { id }) => garden.startRotation(env, req, id, b));
+on('PUT', '/garden/:id/rotation', (env, req, b, { id }) => garden.rotateEntries(env, req, id, b));
+on('POST', '/garden/:id/rotation/finish', (env, req, b, { id }) => garden.finishRotation(env, req, id, b));
+
 const decoded = (v: string): string => {
   try {
     return decodeURIComponent(v);
@@ -64,6 +81,8 @@ const decoded = (v: string): string => {
 
 /** A JSON body: an account image is about 70 KB, a dream far less. */
 const MAX_JSON = 200_000;
+/** A garden's: its index and an entry, encrypted, in base64. */
+const MAX_GARDEN = 500_000;
 
 export async function onRequest(context: EventContext<Env, 'path', unknown>): Promise<Response> {
   const { request, env, params } = context;
@@ -77,7 +96,7 @@ export async function onRequest(context: EventContext<Env, 'path', unknown>): Pr
       let body: Body = {};
       if (!r.raw && request.method !== 'GET' && request.method !== 'DELETE') {
         const text = await request.text();
-        if (text.length > MAX_JSON) fail(413, 'request.tooBig');
+        if (text.length > (path.startsWith('/garden') ? MAX_GARDEN : MAX_JSON)) fail(413, 'request.tooBig');
         try {
           body = text ? JSON.parse(text) : {};
         } catch {

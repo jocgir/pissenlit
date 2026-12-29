@@ -22,5 +22,13 @@
   "photo.noRoom": "There is no room for new photos in Pissenlit right now.",
   "photo.none": "This dream has no photo.",
   "link.badUrl": "This web address is not valid.",
+  "garden.notFound": "This garden does not exist, or it is no longer open to you.",
+  "garden.bad": "This change is not valid. Reload the page and try again.",
+  "garden.exists": "You already have a garden. Reload the page.",
+  "garden.changed": "The garden changed on another device. Try again.",
+  "garden.locked": "First open the garden with your passphrase.",
+  "garden.tooMany": "Your garden has reached its limit of {max, number} entries.",
+  "garden.noAccount": "This person has no descaps.ca account yet at the address the group knows. Ask them to sign in once first.",
+  "garden.guestTaken": "The garden is already open to someone. End that access first.",
   "mail.appName": "Pissenlit"
 }

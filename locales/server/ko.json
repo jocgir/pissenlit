@@ -22,5 +22,13 @@
   "photo.noRoom": "지금은 Pissenlit에 새 사진을 저장할 공간이 없습니다.",
   "photo.none": "이 꿈에는 사진이 없어요.",
   "link.badUrl": "올바른 웹 주소가 아니에요.",
+  "garden.notFound": "정원이 없거나 이제 나에게 열려 있지 않아요.",
+  "garden.bad": "올바르지 않은 변경이에요. 페이지를 새로 고친 뒤 다시 시도해 주세요.",
+  "garden.exists": "이미 정원이 있어요. 페이지를 새로 고쳐 주세요.",
+  "garden.changed": "다른 기기에서 정원이 바뀌었어요. 다시 시도해 주세요.",
+  "garden.locked": "먼저 암호 문구로 정원을 열어 주세요.",
+  "garden.tooMany": "정원의 항목 한도({max, number}개)에 도달했어요.",
+  "garden.noAccount": "이 사람은 그룹에 등록된 주소로 된 descaps.ca 계정이 아직 없어요. 먼저 한 번 로그인해 달라고 하세요.",
+  "garden.guestTaken": "정원이 이미 누군가에게 열려 있어요. 먼저 그 접근을 종료하세요.",
   "mail.appName": "Pissenlit"
 }

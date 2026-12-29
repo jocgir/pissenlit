@@ -22,5 +22,13 @@
   "photo.noRoom": "No momento não há espaço para novas fotos no Pissenlit.",
   "photo.none": "Este sonho não tem foto.",
   "link.badUrl": "Este endereço web não é válido.",
+  "garden.notFound": "Este jardim não existe ou não está mais aberto para você.",
+  "garden.bad": "Esta alteração não é válida. Recarregue a página e tente de novo.",
+  "garden.exists": "Você já tem um jardim. Recarregue a página.",
+  "garden.changed": "O jardim mudou em outro dispositivo. Tente de novo.",
+  "garden.locked": "Primeiro abra o jardim com a sua frase secreta.",
+  "garden.tooMany": "O seu jardim atingiu o limite de {max, number} entradas.",
+  "garden.noAccount": "Esta pessoa ainda não tem uma conta do descaps.ca no endereço que o grupo conhece. Peça que ela entre uma primeira vez.",
+  "garden.guestTaken": "O jardim já está aberto a alguém. Encerre primeiro esse acesso.",
   "mail.appName": "Pissenlit"
 }
