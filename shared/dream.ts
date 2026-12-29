@@ -100,6 +100,11 @@ const HINTS: [Category, RegExp][] = [
   ['challenge', /\b(marathons?|sommets?|summit|trek\w*|ironman|triathlon|compostelle|camino)\b/],
   ['food', /\b(restaurants?|vins?|wines?|vendanges?|recettes?|recipes?|chocolat|chocolate)\b/],
   ['culture', /\b(concerts?|musees?|museums?|festivals?|opera|theatre|spectacles?)\b/],
+  // « Marie » alone is a first name, and a honeymoon is a trip.
+  [
+    'family',
+    /\b(amours?|amoureu(x|ses?)|mariages?|se marier|mariees?|epouser|(?<!voyages? de )noces|fiancailles|love|weddings?|marriage|marry|married|brides?)\b/,
+  ],
   ['learn', /\b(cours|courses?|apprendre|learn\w*|piano|langues?|language)\b/],
 ];
 /** The category a page seems to belong to; travel when nothing says. */

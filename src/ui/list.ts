@@ -4,6 +4,7 @@ import type { Dream, ListView, SharedList } from '../../shared/api.ts';
 import { CATEGORIES, isCategory, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
+import { hideEmpty, hidesEmpty, shownCategories } from './categories.ts';
 import { dandelion, welcomeDandelion } from './dandelion.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
@@ -70,19 +71,26 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
     flow(host, `<h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${cards(ds, p)}`, ds);
     return;
   }
-  const shown = CATEGORIES.map(id => ({ id, of: ds.filter(d => d.category === id) })).filter(
-    c => c.of.length || (list.own && !list.own.hidden.includes(c.id)),
-  );
+  const hiding = hidesEmpty(),
+    { shown, empty } = shownCategories(list, hiding);
   const photos = shown.map(c => [...new Set([...c.of.map(cover), ...c.of.flatMap(pictures), ...scenesOf(c.id)])]),
     first = firstPhotos(photos);
   const oldest = ds.filter(d => d.status !== 'done').slice(0, 4);
-  const html = `<h2>${h('home.categories')}</h2><div class="tiles">${shown
+  const html = `<div class="row between"><h2>${h('home.categories')}</h2>${
+    empty ? `<button type="button" class="link" id="empties">${h(hiding ? 'home.showEmpty' : 'home.hideEmpty', { n: empty })}</button>` : ''
+  }</div><div class="tiles">${shown
     .map(
       (c, i) =>
         `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(categoryName(c.id))}</b><small>${c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
   flow(host, html, oldest, photos, first);
+  if (empty)
+    $('#empties').onclick = () => {
+      hideEmpty(!hiding);
+      drawResults(host, list, p);
+      $('#empties').focus();
+    };
 }
 
 export async function viewList(p: Place): Promise<void> {
