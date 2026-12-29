@@ -449,6 +449,9 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     return toDream(made, to);
   });
 
+/** It did not go, and what was made in clear may still be there: the one thing to say first (convert.ts). */
+export class Half extends Error {}
+const half = (x: unknown): Half => new Half(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
 /**
  * An entry leaves the garden: a private dream is made with all of it, read again, and only then does the entry go, to the
  * garden's bin. Stopped before, what was made in clear is erased.
@@ -514,21 +517,25 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       cut = clear.filter(d => g.about.leaving && d.custom?.id === g.about.leaving && d.created === c.created && isIt(d)),
       before = new Set(clear.map(d => d.id)),
       // The title alone could be that of one written meanwhile on another device.
-      made = async (): Promise<Dream | undefined> =>
-        (await inClear()).find(
+      made = async (): Promise<Dream[]> =>
+        (await inClear()).filter(
           d =>
             !before.has(d.id) &&
-            d.created === c.created &&
             (!b.category || (d.custom?.id ?? d.category) === b.category) &&
             !d.photos.length &&
             !d.memoryPhotos.length &&
             isIt(d),
         );
     let d = await api<Dream>('POST', '/dreams', body).catch(async x => {
+      if (!unsure(x)) throw x;
       // No answer: is it there?
-      const is = unsure(x) ? await made() : undefined;
-      if (!is) throw x;
-      return is;
+      const all = await made().catch(() => {
+          throw half(x);
+        }),
+        is = all.find(d => d.created === c.created);
+      if (is) return is;
+      // The server changes a date ahead of its clock: likely this one, but not surely. It is left, and said.
+      throw all.length ? half(x) : x;
     });
     let removing = false;
     const done = async (): Promise<Dream> => {
@@ -556,7 +563,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       // Without an answer, the entry may be in the bin already. As long as it is not known, nothing is erased.
       if (removing && unsure(x) && !(x instanceof Conflict) && !(x instanceof Unopened))
         await g.load().catch(() => {
-          throw new Error(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
+          throw half(x);
         });
       // Not left in clear, unless the entry did go.
       // Gone by another device's doing before this one was whole: the other one stays too.
@@ -566,7 +573,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
         .catch(() => d);
       // What was added to it meanwhile, from the list say, is nowhere else: it stays, and that is said.
       const gone = !is || (isIt(is) && (await within(is).catch(() => false)) && (await erase(is).catch(() => false)));
-      if (!gone) throw new Error(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
+      if (!gone) throw half(x);
       if (x instanceof Conflict) throw new Changed(x.theirs && toDream(x.theirs, g));
       throw x;
     }

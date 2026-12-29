@@ -288,6 +288,37 @@ test('a move that fails erases nothing of what was written in clear meanwhile', 
   await all.drop(left);
 });
 
+test('a readable copy that may be left behind is always said', { skip }, async () => {
+  const g = await (await now()).add({ name: 'Mes lynx' }),
+    what = (title, created) => ({ title, text: 'tout doux', since: UNKNOWN, status: 'someday', created });
+  // Written on a device ahead of time: the server changes its date, and no answer comes to tell.
+  await g.save(null, 0, what('Bondir', new Date(Date.now() + 3600e3).toISOString()), []);
+  await visit('');
+  const open = `await tap('.tile[href="#c=garden"]'); ${enter} await until(() => [...document.querySelectorAll('.tile[href^="#c=garden"]')].some(t => t.textContent.includes('lynx')));
+    [...document.querySelectorAll('.tile[href^="#c=garden"]')].find(t => t.textContent.includes('lynx')).click(); const real = window.fetch; let cut = 0; `;
+  const end = `await until(() => cut && !q('[data-stop]')); return q('#toast').textContent`;
+  const lost = `if (String(u).endsWith('/api/dreams') && o?.method === 'POST') { await real(u, o); cut = 1; throw new TypeError('Failed to fetch'); }`;
+  const mine = async () => (await list()).dreams.filter(d => d.title === 'Bondir');
+  const one = await page(
+    `${open} await tap('a[href^="#garden="]'); window.fetch = async (u, o) => { ${lost} return real(u, o); }; await tap('#gUnlock'); ${yes} ${end}`,
+  );
+  assert.match(one, /a readable copy may remain/);
+  assert.equal((await mine()).length, 1);
+  for (const d of await mine()) await wire.call('DELETE', '/dreams/' + d.id);
+  // The list, asked for after that, does not come either.
+  await visit('');
+  const two =
+    await page(`${open} await until(() => q('#gNotes [data-go]')); window.fetch = async (u, o) => { ${lost} if (cut === 1 && String(u).endsWith('/api/list')) { cut = 2; throw new TypeError('Failed to fetch'); } return real(u, o); };
+    q('#gNotes [data-go]').click(); ${end}`);
+  assert.match(two, /a readable copy may remain/);
+  for (const d of await mine()) await wire.call('DELETE', '/dreams/' + d.id);
+  const all = await now(),
+    left = all.others.find(x => x.id === g.id);
+  assert.deepEqual(titles(left), ['Bondir']);
+  await wire.call('POST', `/categories/${left.about.leaving}/remove`, { to: 'travel' });
+  await all.drop(left);
+});
+
 test('one added on another device while the category goes away: it stays, and is said to be left', { skip }, async () => {
   const all = await now(),
     g = await all.add({ name: 'Mes taupes' });

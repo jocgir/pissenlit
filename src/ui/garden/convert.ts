@@ -13,7 +13,7 @@ import { forgetList, load, MINE } from '../store.ts';
 import { askDoor, startWith } from './door.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
-import { moveIn, moveOut, saveOrder, withGarden } from './source.ts';
+import { Half, moveIn, moveOut, saveOrder, withGarden } from './source.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
 
@@ -40,6 +40,7 @@ async function beside(made: string, id: string): Promise<void> {
 /** Goes over `ids` once; what does not go stays where it is. `on`: false once it is to stop. */
 async function each(ids: string[], move: (id: string) => Promise<unknown>, say: Say, on: () => boolean): Promise<Left> {
   const left: Left = { n: 0, why: '' };
+  let half = false;
   for (const [i, id] of ids.entries()) {
     if (!on()) return { n: left.n + ids.length - i, why: left.why };
     say(i, ids.length);
@@ -48,7 +49,9 @@ async function each(ids: string[], move: (id: string) => Promise<unknown>, say: 
     } catch (e) {
       if (!ring()) throw e;
       left.n++;
-      left.why ||= (e as Error).message;
+      // A readable copy left behind is said before any other reason.
+      if (!left.why || (e instanceof Half && !half)) left.why = (e as Error).message;
+      half ||= e instanceof Half;
     }
   }
   return left;
