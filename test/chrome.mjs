@@ -91,7 +91,9 @@ export async function startChrome(base, session) {
       '--remote-debugging-port=0',
       `--user-data-dir=${dir}`,
       '--no-first-run',
-      ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : []),
+      // Without the graphics card: a Mac whose screen turns off takes it away, and pictures are then never drawn.
+      '--disable-gpu',
+      ...(process.env.CI ? ['--no-sandbox', '--disable-dev-shm-usage'] : []),
       'about:blank',
     ],
     { stdio: ['ignore', 'ignore', 'pipe'] },
