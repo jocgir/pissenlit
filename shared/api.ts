@@ -31,10 +31,20 @@ export interface ShareTarget {
   kind: ShareKind;
   id: string;
 }
-/** A share with its name, for its owner. */
+/** A share with its name, for its owner. `journal`: whether it lets my journal be read too. */
 export interface ShareView extends ShareTarget {
   name: string;
   group: string;
+  journal: boolean;
+}
+/**
+ * What becomes of the journal for a share. `keep`: stays as it is on the server, so a page that is late never turns it on.
+ * `{ notes }`: turned on now, for the notes to come and those already written that were chosen (their ids).
+ */
+export type JournalInput = 'keep' | { notes: string[] };
+/** A share as it is sent. Without `journal`, the journal is private: a page from before says nothing of it. */
+export interface ShareInput extends ShareTarget {
+  journal?: JournalInput;
 }
 /** One of my groups, to share with. */
 export interface ShareGroup {
@@ -55,10 +65,48 @@ export interface Step {
   text: string;
   done: boolean;
 }
-export interface Note {
-  id: string;
+/** A note of someone else's journal, that they let me read. */
+export interface JournalNote {
   text: string;
   created: string;
+}
+/** A message of a dream's discussion. `name`: whoever wrote it, the only thing said of them. */
+export interface Message {
+  id: string;
+  name: string;
+  text: string;
+  created: string;
+  /** Written by whoever asks. */
+  mine: boolean;
+}
+/** GET /api/dreams/:id/talk, the oldest first, and what every change to it answers. */
+export interface TalkView {
+  messages: Message[];
+  /** False for its owner alone, once nobody else sees the dream: nobody writes then. */
+  shared: boolean;
+  closed: boolean;
+  /** Which account this is (opaque, and another on each dream), and the name it signs with: sent back with a message. */
+  me: string;
+  name: string;
+}
+/** How many messages a dream of mine has, and the id of the last one. */
+export interface TalkState {
+  count: number;
+  last: string;
+}
+/** A note of my own journal. */
+export interface Note extends JournalNote {
+  id: string;
+  /** Not in a garden: kept for me alone, whatever is shared; and the shares (their targets) that read it now. */
+  alone?: boolean;
+  readers?: string[];
+}
+/** POST /api/dreams/:id/notes (with its text) and PUT /api/dreams/:id/notes/:note. */
+export interface NoteReaders {
+  /** For me alone, whatever is shared. */
+  alone?: boolean;
+  /** The shares (their targets) I was told would read it: nobody else does, and nobody when it is not said. */
+  readers?: string[];
 }
 /** A photo's address, and its credit if it has one. */
 export interface Photo {
@@ -87,8 +135,12 @@ export interface Dream {
   photos: Photo[];
   memoryPhotos: Photo[];
   created: string;
-  /** What only its owner gets. */
-  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string };
+  /** For someone else: the notes of the journal its owner lets them read, if any. */
+  journal?: JournalNote[];
+  /** Someone else's message there that I have not seen. */
+  unread?: boolean;
+  /** What only its owner gets. `talk`: when it has messages. */
+  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string; talk?: TalkState };
 }
 /** A category of a list. `name`: null for the app's own name; `drawing`: null for the app's categories. */
 export interface CategoryView {
@@ -121,12 +173,16 @@ export interface EraseInput {
   updated: string;
   notes: string[];
   photos: string[];
+  /** The last message its owner accepted to lose with it, null or absent for none: with one after it, it is not erased. */
+  talk?: string | null;
 }
 /** A list shared with me. */
 export interface SharedList {
   id: string;
   name: string;
   count: number;
+  /** A message I have not seen, on one of its dreams. */
+  unread?: boolean;
 }
 export interface Deleted {
   id: string;
@@ -160,7 +216,7 @@ export interface DreamInput {
   steps?: Step[];
   /** Private when a new dream does not say. */
   audience?: Audience;
-  shares?: ShareTarget[];
+  shares?: ShareInput[];
   inbox?: boolean;
   /** For a new dream that comes out of the garden: when it was planted, and its journal. */
   created?: string;

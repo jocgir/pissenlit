@@ -1,10 +1,10 @@
 // A category in clear becomes a locked one, and the other way. Its dreams go one by one, each encrypted (or made in clear),
 // saved, read again and compared before the other is erased (source.ts). What is under way is written in the locked category
 // itself: stopped anywhere, each dream is whole on one side or the other, and it goes on from there.
-import type { CategoryView, ListView, Ok } from '../../../shared/api.ts';
+import type { CategoryView, Dream, ListView, Ok } from '../../../shared/api.ts';
 import { baseOf, DRAWN, isCategory, LIMITS, placeIn } from '../../../shared/dream.ts';
 import { GARDEN } from '../../../shared/garden.ts';
-import { $, busy, esc, toast, warn } from '../dom.ts';
+import { $, busy, esc, oops, toast, warn } from '../dom.ts';
 import { api } from '../api.ts';
 import { h, tx, type MessageKey } from '../lang.ts';
 import { go, redraw } from '../nav.ts';
@@ -14,6 +14,7 @@ import { askDoor, startWith } from './door.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
 import { Half, moveIn, moveOut, saveOrder, withGarden } from './source.ts';
+import { acceptLoss, lossAccepted, messagesOf } from './talk-loss.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
 
@@ -57,16 +58,21 @@ async function each(ids: string[], move: (id: string) => Promise<unknown>, say: 
   return left;
 }
 
+/** The dreams of a category in clear; those to sort are among them. */
+const held = (l: ListView, id: string): Dream[] => l.dreams.filter(d => placeIn(l.categories, d) === id);
 /** The dreams of the category it comes from go in, then that category goes away: the app's own is hidden, under its own name. */
 async function fill(g: Garden, say: Say, on: () => boolean): Promise<Left> {
-  const from = g.about.from!,
-    // Those to sort are among them.
-    held = (l: ListView): string[] => l.dreams.filter(d => placeIn(l.categories, d) === from).map(d => d.id);
+  const from = g.about.from!;
   let list = await now(),
     left: Left = { n: 0, why: '' };
   // Again as long as one is planted there meanwhile, on another device.
-  for (let ids = held(list); ids.length; ids = held(list)) {
-    left = await each(ids, id => moveIn(id, {}, g), say, on);
+  for (let ds = held(list, from); ds.length; ds = held(list, from)) {
+    left = await each(
+      ds.map(d => d.id),
+      id => moveIn(id, {}, g),
+      say,
+      on,
+    );
     if (!on() || left.n) return left;
     list = await now();
   }
@@ -183,8 +189,15 @@ async function watched(g: Garden, title: string, work: (say: Say, on: () => bool
 /** Goes on with what was begun: the dreams that are not in yet, or those not out yet. */
 export async function goOn(g: Garden): Promise<void> {
   const name = nameOf(g);
-  if (g.about.from) await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on), tx('cat.lockDone'));
-  else await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));
+  if (g.about.from) {
+    // Begun on another day, or something was said since.
+    const more = held(await now(), g.about.from).filter(d => !lossAccepted(d));
+    if (more.length) {
+      if (!(await sure(tx('cat.lockOf', { name }), lossNotice(more), 'cat.goOn'))) return void (await redraw());
+      acceptLoss(more);
+    }
+    await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on), tx('cat.lockDone'));
+  } else await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));
 }
 
 /** A question in a dialog; true for yes. `inner`: HTML. `grave`: it names what is in the garden, and « Cancel » is what Enter does. */
@@ -214,17 +227,20 @@ export function sure(title: string, inner: string, yes: MessageKey, grave = fals
   });
 }
 
+/** How many messages go with these dreams; empty without any. */
+const lossNotice = (ds: Dream[]): string => (messagesOf(ds) ? `<p class="notice mt">${h('talk.lossAsk', { n: messagesOf(ds) })}</p>` : '');
 /** Locks a category in clear, once its owner has read what it means. The first one: the garden is made with it. */
 export async function lockCategory(c: CategoryView, list: ListView): Promise<void> {
   const name = nameIn(list, c.id),
     drawing = isCategory(c.id) ? DRAWN[c.id][0] : c.drawing!,
-    n = list.dreams.filter(d => placeIn(list.categories, d) === c.id).length;
+    ds = held(await now(), c.id);
   const yes = await sure(
     tx('cat.lockOf', { name }),
-    `<p class="mt">${h('cat.lockAsk', { n })}</p><p class="notice mt">${h('cat.lockWarn')}</p>`,
+    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${lossNotice(ds)}<p class="notice mt">${h('cat.lockWarn')}</p>`,
     'cat.lock',
   );
   if (!yes) return;
+  acceptLoss(ds);
   const about = { name, drawing, from: c.id };
   const begin = async (g: Garden): Promise<void> => {
     await beside(catOf(g), c.id);
@@ -265,7 +281,7 @@ export const halfway = (what: 'from' | 'leaving'): string =>
 export function wireHalfway(host: HTMLElement, g: Garden): void {
   const on = $('[data-go]', host),
     leave = $<HTMLButtonElement>('[data-leave]', host);
-  if (on) on.onclick = () => void goOn(g);
+  if (on) on.onclick = () => void goOn(g).catch(oops);
   if (leave)
     leave.onclick = () =>
       busy(leave, async () => {

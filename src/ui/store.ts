@@ -1,7 +1,7 @@
 // The lists: mine, mine as someone sees it, one shared with me, one behind a secret link, a garden opened to me. All are
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
-import type { Dream, DreamInput, ListView, ShareGroup, Step } from '../../shared/api.ts';
+import type { Dream, DreamInput, ListView, NoteReaders, ShareGroup, Step } from '../../shared/api.ts';
 import { isCategory, isLocked, sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
 import { closedError, fresh, old, theirs } from './garden/open.ts';
@@ -79,6 +79,10 @@ function put(d: Dream): Dream {
   else kept.list.dreams[at] = d;
   return d;
 }
+/** The discussion of a dream was read: its tile no longer says otherwise. */
+export function seenTalk(id: string): void {
+  delete kept?.list.dreams.find(d => d.id === id)?.unread;
+}
 const at = (id: string): string => '/dreams/' + encodeURIComponent(id);
 /** Something moved between the list and the garden: the list is read again, even when it stopped on the way. */
 const moving = async (d: Promise<Dream>): Promise<Dream> => {
@@ -107,8 +111,11 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
 /** Changes the steps of a dream; in the garden, those it has now, whatever another device did to them since. */
 export const changeSteps = async (d: Dream, make: (steps: Step[]) => Step[]): Promise<Dream> =>
   garden.isEntry(d.id) ? garden.changeSteps(d.id, make) : update(d.id, { steps: make(d.steps) });
-export const addNote = async (id: string, text: string): Promise<Dream> =>
-  garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text }));
+export const addNote = async (id: string, text: string, who: NoteReaders): Promise<Dream> =>
+  garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text, ...who }));
+/** Keeps a note for oneself alone, or lets those shares read it. */
+export const keepNote = async (id: string, note: string, who: NoteReaders): Promise<Dream> =>
+  put(await api<Dream>('PUT', `${at(id)}/notes/${encodeURIComponent(note)}`, who));
 export const removeNote = async (id: string, note: string): Promise<Dream> =>
   garden.isEntry(id) ? garden.removeNote(id, note) : put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));
 export const setPhoto = async (id: string, kind: PhotoKind, b: Blob): Promise<Dream> =>

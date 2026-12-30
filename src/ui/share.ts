@@ -1,11 +1,12 @@
 // Whom something is shared with: the picker (my groups, each with its sub-groups and its people, in any mix), and the
 // page that shares the whole list (#share): the dreams still private, with whom, the secret link, « See as… », and the
 // dreams kept for certain people.
-import type { Dream, ListView, ShareGroup, ShareKind, ShareTarget } from '../../shared/api.ts';
+import type { Dream, ListView, ShareGroup, ShareKind, ShareTarget, ShareView } from '../../shared/api.ts';
 import { $, $$, app, busy, copy, esc, toast } from './dom.ts';
 import { api } from './api.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { footer, top } from './layout.ts';
+import { bindJournals, journalPicker, journalsNow, listReaders, savedJournals, syncJournals, withJournals } from './journal.ts';
 import { cards, open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { personMenu, wirePerson } from './person.ts';
@@ -13,7 +14,7 @@ import { known, navLinks } from './session.ts';
 import { forgetList, href, load, MINE, shareGroups } from './store.ts';
 import { listNames, listSeers, whoSees } from './words.ts';
 
-const key = (t: ShareTarget): string => t.kind + ':' + t.id;
+const key = (t: Pick<ShareTarget, 'kind' | 'id'>): string => t.kind + ':' + t.id;
 const box = (kind: ShareKind, id: string, on: boolean): string =>
   `<input type="checkbox" data-share="${kind}" data-id="${esc(id)}" ${on ? 'checked' : ''}>`;
 
@@ -21,7 +22,7 @@ const box = (kind: ShareKind, id: string, on: boolean): string =>
  * Per group: « the whole group », then its families and its people as small boxes. Ticking the whole group sets the
  * others aside (it already reaches them). A group with something ticked starts open.
  */
-export function sharePicker(groups: ShareGroup[], chosen: ShareTarget[]): string {
+export function sharePicker(groups: ShareGroup[], chosen: ShareView[]): string {
   const on = new Set(chosen.map(key));
   return groups
     .map(g => {
@@ -55,7 +56,9 @@ export const pickerValue = (root: ParentNode): ShareTarget[] =>
 const openTo = (list: ListView): string => {
   const { shares, link } = list.own!;
   if (!shares.length && !link) return tx('share.openLater');
-  return [shares.length && tx('share.openTo', { names: listNames(list) }), link && tx('who.listLink')].filter(Boolean).join('. ');
+  return [shares.length && tx('share.openTo', { names: listNames(list) }), link && tx('who.listLink'), listReaders(list)]
+    .filter(Boolean)
+    .join('. ');
 };
 /** Who will see the dreams to come. */
 const followTo = (list: ListView): string => {
@@ -142,7 +145,7 @@ export async function viewShare(): Promise<void> {
     some = dreams.filter(d => d.own!.audience === 'some');
   pageTitle(tx('share.title'));
   app.innerHTML = `${top(navLinks(known(), 'share'))}<main class="wrap"><h1>${h('share.title')}</h1><p class="intro">${h('share.intro')}</p>${privateOnes(o.list, privates, dreams.length)}<div class="two">
-  <section class="card"><h2>${h('share.with')}</h2>${groups.length ? `<div id="with">${sharePicker(groups, shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}${follow(o.list)}</section>
+  <section class="card"><h2>${h('share.with')}</h2>${groups.length ? `<div id="with">${sharePicker(groups, shares)}${journalPicker(shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}${follow(o.list)}</section>
   <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${
     link
       ? `<p class="url"><b>${esc(address)}</b></p><div class="row"><button type="button" class="btn" id="copyLink">${h('share.copyLink')}</button><button type="button" class="btn ghost" id="endLink">${h('share.endLink')}</button></div><p class="hint">${h('share.endLinkHint')}</p>`
@@ -160,13 +163,26 @@ export async function viewShare(): Promise<void> {
   if ($('#with')) {
     // One save at a time, in order: the last one sent is what is on screen.
     let saving = Promise.resolve();
-    $('#with').onchange = () => {
+    let listed = o.list.dreams;
+    const root = $('#with'),
+      sync = (): void => syncJournals(root, groups, pickerValue(root));
+    sync();
+    const save = (): void => {
       wirePickers();
-      const shares = pickerValue($('#with'));
+      sync();
+      const shares = withJournals(root, pickerValue(root)),
+        sent = journalsNow(root);
       saving = saving.then(() =>
         busy(null, async () => {
           forgetList();
-          await api('PUT', '/list', { shares });
+          try {
+            await api('PUT', '/list', { shares });
+          } catch (e) {
+            // What is on screen is not so: someone may still read what looks closed.
+            forgetList();
+            if (root.isConnected) void redraw();
+            throw e;
+          }
           forgetList();
           // Said at the moment it matters: a list shared may still look empty.
           toast(
@@ -176,11 +192,21 @@ export async function viewShare(): Promise<void> {
             5000,
           );
           const now = await load(MINE);
+          listed = now.dreams;
+          savedJournals(root, sent, now.own!.shares);
+          sync();
           if ($('#openTo')) $('#openTo').textContent = openTo(now);
           if ($('#follow')) $('#follow [data-to]').textContent = followTo(now);
         }),
       );
     };
+    root.onchange = save;
+    bindJournals(
+      root,
+      () =>
+        listed.filter(d => d.own!.audience === 'list' && !d.own!.inbox).flatMap(d => d.own!.notes.map(note => ({ title: d.title, note }))),
+      save,
+    );
   }
   const setLink = (b: HTMLElement, on: boolean): Promise<void> =>
     busy(b as HTMLButtonElement, async () => {

@@ -7,7 +7,7 @@ import { $, app, busy, esc, oops, val } from './dom.ts';
 import { api } from './api.ts';
 import { device } from './device.ts';
 import { dropHint, pastePhoto, takePhotos } from './drop.ts';
-import { audienceField, audienceValue, plant, sinceFields, sinceValue, syncSince } from './form.ts';
+import { audienceField, audienceValue, bindSince, plant, sinceFields, sinceValue, syncSince } from './form.ts';
 import { bindNew, categoryOptions } from './category.ts';
 import { h, tx } from './lang.ts';
 import { footer, top } from './layout.ts';
@@ -77,6 +77,7 @@ function found(page: PageRead, list: ListView): void {
   show();
   takePhotos($('.dream', $('#found')), '#other');
   syncSince();
+  bindSince();
   const f = $<HTMLFormElement>('#foundForm');
   f.oninput = syncSince;
   bindNew($('#category'), list);
