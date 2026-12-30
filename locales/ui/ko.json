@@ -345,6 +345,7 @@
   "whom.removed": "제거됨: {name}",
   "whom.remove": "제거: {name}",
   "whom.gone": "더 이상 내 그룹에 없음: 다음에 변경할 때 제거됩니다",
+  "whom.left": "제안에서 이름을 고르거나 입력한 내용을 지우세요.",
   "share.saved": "공유 설정을 저장했어요.",
   "share.follow": "내 목록을 공유하는 사람들에게 새로운 꿈을 자동으로 보여주기",
   "share.followTo": "볼 수 있는 사람: {names}",

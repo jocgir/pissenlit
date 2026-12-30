@@ -345,6 +345,7 @@
   "whom.removed": "外しました：{name}",
   "whom.remove": "外す：{name}",
   "whom.gone": "もうあなたのグループにいません。次の変更で外れます",
+  "whom.left": "候補から名前を選ぶか、入力した文字を消してください。",
   "share.saved": "共有を保存しました。",
   "share.follow": "新しい夢を、リストを共有している相手に自動で見せる",
   "share.followTo": "見られる人：{names}",

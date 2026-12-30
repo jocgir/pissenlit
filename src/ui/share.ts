@@ -4,11 +4,11 @@ import type { Dream, ListView } from '../../shared/api.ts';
 import { $, $$, app, busy, copy, esc, toast } from './dom.ts';
 import { api } from './api.ts';
 import { h, tx } from './lang.ts';
-import { footer, top } from './layout.ts';
+import { fatal, footer, top } from './layout.ts';
 import { bindJournals, journalPicker, journalsNow, listReaders, savedJournals, syncJournals, withJournals } from './journal.ts';
 import { cards, open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
-import { peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
+import { peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { personMenu, wirePerson } from './person.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, href, load, MINE, shareGroups } from './store.ts';
@@ -98,8 +98,10 @@ export async function viewShare(): Promise<void> {
   // Without the garden: nothing here is about it.
   const o = await open(MINE, () => load(MINE));
   if (!o) return;
-  const groups = await shareGroups().catch(() => []);
+  const groups = await shareGroups().catch(() => null);
   if (location.hash !== '#share') return;
+  // Without them, those it is shared with would look gone from my groups.
+  if (!groups) return fatal(tx('common.serverDown'), navLinks(known(), 'share'));
   const { shares, link } = o.list.own!,
     address = link ? location.origin + '/' + href({ kind: 'link', id: link }) : '',
     dreams = o.list.dreams.filter(d => !d.own!.inbox),
@@ -107,7 +109,7 @@ export async function viewShare(): Promise<void> {
     some = dreams.filter(d => d.own!.audience === 'some');
   pageTitle(tx('share.title'));
   app.innerHTML = `${top(navLinks(known(), 'share'))}<main class="wrap"><h1>${h('share.title')}</h1><p class="intro">${h('share.intro')}</p>${privateOnes(o.list, privates, dreams.length)}<div class="two">
-  <section class="card"><h2>${h('share.with')}</h2>${groups.length ? `<div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}${follow(o.list)}</section>
+  <section class="card"><h2>${h('share.with')}</h2>${groups.length || shares.length ? `<div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}${follow(o.list)}</section>
   <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${
     link
       ? `<p class="url"><b>${esc(address)}</b></p><div class="row"><button type="button" class="btn" id="copyLink">${h('share.copyLink')}</button><button type="button" class="btn ghost" id="endLink">${h('share.endLink')}</button></div><p class="hint">${h('share.endLinkHint')}</p>`
@@ -123,7 +125,8 @@ export async function viewShare(): Promise<void> {
   bindFollow(privates.length);
   if ($('#with')) {
     // One save at a time, in order: the last one sent is what is on screen.
-    let saving = Promise.resolve();
+    let saving = Promise.resolve(),
+      refused = false;
     let listed = o.list.dreams;
     const root = $('#with'),
       sync = (): void => syncJournals(root, groups, peopleValue(root));
@@ -134,10 +137,13 @@ export async function viewShare(): Promise<void> {
         sent = journalsNow(root);
       saving = saving.then(() =>
         busy(null, async () => {
+          // Chosen on a page that is no longer what is on screen.
+          if (refused) return;
           forgetList();
           try {
             await api('PUT', '/list', { shares });
           } catch (e) {
+            refused = true;
             // What is on screen is not so: someone may still read what looks closed.
             forgetList();
             if (root.isConnected) void redraw();
@@ -154,13 +160,19 @@ export async function viewShare(): Promise<void> {
           const now = await load(MINE);
           listed = now.dreams;
           savedJournals(root, sent, now.own!.shares);
+          // Those of no group of mine are gone with it.
+          if (
+            strangers(root) &&
+            JSON.stringify(withJournals(root, peopleValue(root)).map(s => s.id)) === JSON.stringify(shares.map(s => s.id))
+          )
+            drawPeople(now.own!.shares);
           sync();
           if ($('#openTo')) $('#openTo').textContent = openTo(now);
           if ($('#follow')) $('#follow [data-to]').textContent = followTo(now);
         }),
       );
     };
-    wirePeople(root, groups, sharedWith(o.list), save);
+    const drawPeople = wirePeople(root, groups, sharedWith(o.list), save);
     bindJournals(
       root,
       () =>

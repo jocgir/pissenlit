@@ -223,6 +223,67 @@ test('the form: what is typed never sends it, and a draft keeps those chosen, on
   await page("q('#cancel').click()");
 });
 
+test('in no group any more: those it is shared with still show, and go one and all', { skip }, async () => {
+  await call('PUT', '/list', { shares: [person('p-1')] });
+  app.sql('PL', "UPDATE members SET active=0 WHERE id IN ('m-jules','c-jules')");
+  try {
+    await at('share');
+    assert.deepEqual(await page("return [chosen('#with'), q('#with .ask').hidden]"), [['p-1'], true]);
+    await page("q('#with [data-id=p-1]').click()");
+    await saved();
+    assert.deepEqual(await shares(), []);
+    await at('edit=' + dream.id);
+    assert.deepEqual(await page("return [chosen('#some'), q('[name=audience]:checked').value]"), [['p-1'], 'some']);
+  } finally {
+    app.sql('PL', "UPDATE members SET active=1 WHERE id='m-jules'");
+  }
+});
+
+test('one save refused: what was chosen after it is not sent either, and the page shows what is so', { skip }, async () => {
+  await at('share');
+  await page(`const real = window.fetch; let first = true, go; const wait2 = new Promise(r => { go = r; });
+    window.fetch = async (u, o) => { if (o?.method === 'PUT' && first) { first = false; await wait2; return new Response('{"error":"Non","code":"x"}', { status: 500 }); } return real(u, o); };
+    pick('#with', 'clara'); await wait(20); pick('#with', 'noah'); go(); await until(() => q('#toast').classList.contains('bad') && !chosen('#with').length); await wait(200); window.fetch = real`);
+  assert.deepEqual([await shares(), await page("return chosen('#with')")], [[], []]);
+});
+
+test('Enter while composing in Safari takes nobody; a name left typed is not sent as if chosen; the same names told apart', {
+  skip,
+}, async () => {
+  await at('share');
+  await page(
+    `${FIELD}.focus(); type('.whom [data-typed]', 'cla'); const e = new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }); ${FIELD}.dispatchEvent(e)`,
+  );
+  await saved();
+  assert.deepEqual(await shares(), []);
+  // Whole group taken by mistake, then taken away: its people are back.
+  await page("pick('#with', 'clara'); pick('#with', 'lou')");
+  await page("pick('#with', 'chorale'); q('#with [data-id=CH]').click()");
+  await saved();
+  assert.deepEqual(await shares(), ['c-lou', 'p-6']);
+  assert.ok(
+    (await page("return [...document.querySelectorAll('#with .pick button')].map(b => b.getAttribute('aria-label'))")).includes(
+      'Retirer : Lou (Chorale)',
+    ),
+  );
+  await at('edit=' + dream.id);
+  await typed('clara');
+  await page("q('#dreamForm').requestSubmit()");
+  assert.match(await page("return location.hash + q('[data-left]').textContent"), /^#edit.*Choisissez un nom/);
+});
+
+test('a phone on its side: the suggestions are in sight', { skip }, async () => {
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 740, height: 360, deviceScaleFactor: 1, mobile: true });
+  try {
+    await at('edit=' + dream.id);
+    await page(`${FIELD}.scrollIntoView({ block: 'end' }); ${FIELD}.focus(); type('.whom [data-typed]', 'a'); await wait(100)`);
+    const [top, bottom] = await page("const r = q('.offers').getBoundingClientRect(); return [r.top, r.bottom]");
+    assert.ok(top >= 0 && bottom <= 360, `${top} ${bottom}`);
+  } finally {
+    await cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
+  }
+});
+
 test('a screen reader: a named combobox and its list; and every language on a phone', { skip }, async () => {
   const labels = new Set();
   await call('PUT', '/list', { shares: [person('p-0'), { kind: 'family', id: 'f-gagnon' }] });

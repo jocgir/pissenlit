@@ -345,6 +345,7 @@
   "whom.removed": "Retiré : {name}",
   "whom.remove": "Retirer : {name}",
   "whom.gone": "N'est plus dans vos groupes : sera retiré au prochain changement",
+  "whom.left": "Choisissez un nom dans les suggestions, ou effacez ce que vous avez tapé.",
   "share.saved": "Partage enregistré.",
   "share.follow": "Montrer automatiquement mes nouveaux rêves aux personnes avec qui je partage ma liste",
   "share.followTo": "Ils seront vus par : {names}",
