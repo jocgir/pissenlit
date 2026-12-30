@@ -1,8 +1,11 @@
-// Photos dropped on a page or pasted into it, wherever a button adds some. They go through that button's own input, so what
+// Photos dropped on a page or pasted into it, by the keyboard or by a button of their own (a phone has no other way), wherever a
+// button adds some. They go through that button's own input, so what
 // follows is the same: made lighter in the page, sent one by one. The button stays, for the keyboard and screen readers.
-import { $, toast, warn } from './dom.ts';
+import { $, $$, toast, warn } from './dom.ts';
 import { download } from './api.ts';
-import { h, tx } from './lang.ts';
+import { device, isIpad } from './device.ts';
+import { addressIn } from '../../shared/address.ts';
+import { h, tx, type MessageKey } from './lang.ts';
 import { isHeic, readable } from './photo.ts';
 
 interface Zone {
@@ -14,13 +17,20 @@ interface Zone {
   web: () => boolean;
 }
 const zones = new WeakMap<Element, Zone>();
-/** Says, on a computer only, that photos may be dropped or pasted. */
-export const dropHint = (): string => `<p class="hint computer">${h('drop.hint')}</p>`;
+/** Says, on a computer or an iPad only, that photos may be dropped or pasted. */
+export const dropHint = (): string => `<p class="hint ${isIpad() ? '' : 'computer'}">${h('drop.hint')}</p>`;
+/** « Paste a photo », beside a button that adds some: only where the browser can read a picture that was copied. */
+export const pastePhoto = (): string =>
+  // Not everywhere, whatever the types say.
+  (navigator.clipboard as Partial<Clipboard> | undefined)?.read
+    ? `<button type="button" class="btn ghost" data-paste>${h('paste.photo')}</button>`
+    : '';
 /** Makes an element take the photos dropped on it, or pasted while it is on screen. */
 export function takePhotos(el: HTMLElement, input: string, { waits = false, web = (): boolean => true } = {}): void {
   zones.set(el, { input, waits, web });
   el.dataset.drop = tx('drop.here');
   if (waits) $(input, el).addEventListener('change', e => void check(el, e.target as HTMLInputElement));
+  for (const b of $$('[data-paste]', el)) b.onclick = () => void pasteInto(el, zones.get(el)!);
 }
 
 /** Puts files in an input, in the place of those it has. */
@@ -64,7 +74,7 @@ async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
     const b = await download('/photo', { url });
     if (el.isConnected) give(el, z, [new File([b], 'photo', { type: b.type })]);
   } catch {
-    if (el.isConnected) warn(el, tx('drop.webRefused'));
+    if (el.isConnected) warn(el, tx(device() === 'computer' ? 'drop.webRefused' : 'paste.photoAddress'));
   }
 }
 /** Takes the photos of a drop or a paste; false when there is none in it. What it holds is read before anything is awaited. */
@@ -76,9 +86,39 @@ function take(el: HTMLElement, z: Zone, d: DataTransfer): boolean {
   if (photos.length) give(el, z, photos);
   else if (url) void fromWeb(el, z, url);
   // Some apps, Photos among them, only promise a file, and not every browser waits for it.
-  else if (d.types.includes('Files')) warn(el, tx(files.some(f => f.size) ? 'drop.notPhoto' : 'drop.notReceived'));
+  else if (d.types.includes('Files'))
+    warn(el, tx(files.some(f => f.size) ? 'drop.notPhoto' : device() === 'computer' ? 'drop.notReceived' : 'paste.photoRefused'));
   else return false;
   return true;
+}
+
+/** What was copied, one thing of it: its picture; or why there is none. Nothing is asked of any site. */
+async function pictureOf(item: ClipboardItem): Promise<Blob | MessageKey> {
+  const read = async (type: string): Promise<string> => (item.types.includes(type) ? (await item.getType(type)).text() : ''),
+    images = item.types.filter(t => t.startsWith('image/')),
+    // A photo rather than a drawing, when there are both.
+    type = ['image/jpeg', 'image/png'].find(t => images.includes(t)) ?? images[0];
+  try {
+    if (type) return await item.getType(type);
+    // A page's words, with the picture itself in them or only where it is.
+    const src = new DOMParser().parseFromString(await read('text/html'), 'text/html').querySelector('img')?.src ?? '';
+    if (/^(data:image\/|blob:)/.test(src)) return await (await fetch(src)).blob();
+    return src || addressIn((await read('text/uri-list')) || (await read('text/plain'))) ? 'paste.photoAddress' : 'paste.photoNone';
+  } catch {
+    return 'paste.photoRefused';
+  }
+}
+/** Reads what was copied, on the tap: iOS then asks by itself, and only when nothing was awaited before. */
+async function pasteInto(el: HTMLElement, z: Zone): Promise<void> {
+  const found = await navigator.clipboard.read().then(
+    items => Promise.all(items.map(pictureOf)),
+    (): MessageKey[] => ['paste.photoRefused'],
+  );
+  // Left, closed or sent meanwhile.
+  if (!el.isConnected || zoneAt(el) !== el) return;
+  const files = found.flatMap(x => (x instanceof Blob && x.size ? [new File([x], 'photo', { type: x.type })] : []));
+  if (files.length) give(el, z, files);
+  else warn(el, tx((found.find(x => typeof x === 'string' && x !== 'paste.photoNone') as MessageKey | undefined) ?? 'paste.photoNone'));
 }
 
 const zoneAt = (t: EventTarget | null): HTMLElement | null => {

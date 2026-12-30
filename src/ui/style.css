@@ -619,6 +619,9 @@ dialog[data-over] {
   outline: 3px solid var(--sun);
   outline-offset: 2px;
 }
+.paste > * {
+  margin-top: 10px;
+}
 .chip {
   border: 0;
   background: none;

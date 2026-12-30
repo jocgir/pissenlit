@@ -31,7 +31,7 @@ const find = async id => (await api('GET', '/list')).dreams.find(d => d.id === i
 const type = (ago, unit) =>
   page(`q('#s-about').checked = true; q('#sAgo').value = '${ago}'; q('#sUnit').value = '${unit}';
     q('#sUnit').dispatchEvent(new Event('input', { bubbles: true })); return [q('#sSay').textContent, q('#sAgo').validationMessage]`);
-const save = () => page("q('#dreamForm .btn').click(); await until(() => location.hash.startsWith('#d='))");
+const save = () => page("q('#dreamForm .btn:not([type=button])').click(); await until(() => location.hash.startsWith('#d='))");
 const today = () => page("return new Date().toLocaleDateString('sv')");
 const shown = () => page("return [q('#sAgo').value, q('#sUnit').value]");
 
@@ -70,7 +70,7 @@ test('nothing, zero, or too long: said, and not saved', { skip }, async () => {
     assert.ok(bad, ago);
     assert.equal(say, bad, 'read under the field too');
   }
-  await page("q('#dreamForm .btn').click(); await wait(400)");
+  await page("q('#dreamForm .btn:not([type=button])').click(); await wait(400)");
   assert.equal(await page('return location.hash'), '#edit=' + id);
   assert.deepEqual((await find(id)).since, since);
   // Another choice: the field out of sight stops nothing.

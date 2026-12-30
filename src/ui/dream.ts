@@ -2,7 +2,7 @@
 import type { Dream, DreamInput, ListView, Photo } from '../../shared/api.ts';
 import { placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
-import { dropHint, put, takePhotos } from './drop.ts';
+import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import type { Draft } from './drafts.ts';
 import { fly } from './dandelion.ts';
 import { askConflict } from './garden/conflict.ts';
@@ -151,7 +151,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   <div id="big"></div>
   <div class="row mt">${both ? `<button type="button" class="btn ghost" id="flip">${h('dream.seeDream')}</button>` : ''}${
     own
-      ? `<label class="btn ghost file">${h(done ? 'dream.memoryPhoto' : 'dream.addPhoto')}<input type="file" id="photo" accept="image/*" multiple></label>`
+      ? `<label class="btn ghost file">${h(done ? 'dream.memoryPhoto' : 'dream.addPhoto')}<input type="file" id="photo" accept="image/*" multiple></label>${pastePhoto()}`
       : ''
   }</div>${own ? dropHint() : ''}${own ? '<details class="arrange" id="arrange"></details>' : ''}
   ${done ? `<section><h2>${h('dream.memory')}</h2>${d.memory ? lines(d.memory) : `<p class="soft">${h('dream.noMemory')}</p>`}</section>` : ''}
@@ -324,7 +324,7 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
   <label class="f" for="dOn">${h('done.on')}</label><input type="date" id="dOn" max="${today()}" value="${esc(typed.dOn || (d.doneOn ?? today()))}" required>
   <label class="f" for="dThanks">${h('done.thanks')}</label><input type="text" id="dThanks" maxlength="120" placeholder="${h('done.thanksHint')}" value="${esc(typed.dThanks || d.thanks)}">
   <label class="f" for="dMemory">${h('done.memory')}</label><textarea id="dMemory" rows="3" maxlength="4000">${esc(typed.dMemory || d.memory)}</textarea>
-  <label class="f" for="dPhoto">${h('done.photo')}</label><input type="file" id="dPhoto" accept="image/*" multiple>${dropHint()}
+  <label class="f" for="dPhoto">${h('done.photo')}</label><input type="file" id="dPhoto" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}
   <div class="row mt"><button class="btn">${h('done.blow')}</button><button type="button" class="btn ghost" data-no>${h('done.later')}</button></div></form>`;
   document.body.append(g);
   const photos = $<HTMLInputElement>('#dPhoto', g);
@@ -339,7 +339,7 @@ function askDone(d: Dream, then: (d: Dream) => void): void {
   addEventListener('hashchange', () => g.close(), { once: true });
   $<HTMLFormElement>('form', g).onsubmit = e => {
     e.preventDefault();
-    void busy($<HTMLButtonElement>('.btn', g), async () => {
+    void busy($<HTMLButtonElement>('.btn:not([type=button])', g), async () => {
       const b: DreamInput = { status: 'done', doneOn: val('#dOn'), thanks: val('#dThanks').trim(), memory: val('#dMemory').trim() },
         files = filesOf(photos),
         form = $<HTMLFormElement>('form', g);

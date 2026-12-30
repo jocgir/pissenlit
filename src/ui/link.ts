@@ -6,7 +6,7 @@ import { isLocked, LIMITS, UNKNOWN } from '../../shared/dream.ts';
 import { $, app, busy, esc, oops, val } from './dom.ts';
 import { api } from './api.ts';
 import { device } from './device.ts';
-import { dropHint, takePhotos } from './drop.ts';
+import { dropHint, pastePhoto, takePhotos } from './drop.ts';
 import { audienceField, audienceValue, plant, sinceFields, sinceValue, syncSince } from './form.ts';
 import { bindNew, categoryOptions } from './category.ts';
 import { h, tx } from './lang.ts';
@@ -56,7 +56,7 @@ function found(page: PageRead, list: ListView): void {
   let photo: Blob | null = null,
     image = page.image;
   $('#found').innerHTML =
-    `<div class="dream"><div><div class="ph" id="shot"></div><label class="btn ghost file mt">${h('link.otherPhoto')}<input type="file" id="other" accept="image/*"></label>${dropHint()}</div>
+    `<div class="dream"><div><div class="ph" id="shot"></div><div class="row mt"><label class="btn ghost file">${h('link.otherPhoto')}<input type="file" id="other" accept="image/*"></label>${pastePhoto()}</div>${dropHint()}</div>
   <form id="foundForm">${page.blocked ? `<p class="notice">${h('link.blocked')}</p>` : ''}<label class="f" for="title">${h('form.title')}</label><input type="text" id="title" required maxlength="${LIMITS.title}" value="${esc(page.title)}">
   <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(list, page.category)}</select>${sinceFields(UNKNOWN)}${audienceField(list, firstAudience(list))}<p class="hint url">${esc(page.site)}</p>
   <div class="row mt"><button class="btn">${h('form.plant')}</button><button class="btn ghost" value="keep">${h('link.keep')}</button></div></form></div>`;
