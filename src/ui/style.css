@@ -2003,8 +2003,9 @@ body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, di
   color: var(--link);
 }
 @media (hover: hover) and (pointer: fine) {
+  /* Pale, not hidden: it is what says that a text can be changed. */
   .field .pen {
-    opacity: 0;
+    opacity: 0.7;
   }
   .field:is(:hover, :focus-within, [data-open]) .pen {
     opacity: 1;

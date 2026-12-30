@@ -317,6 +317,30 @@ test('a step opens wherever its line is touched, beside its words too; its box o
   assert.equal(await opened(), null);
 });
 
+test('with a mouse, the pencils are there without being looked for: pale, then full on the line it is on', { skip }, async () => {
+  await size(1200, 850);
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  try {
+    await open();
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    // What is for a mouse, as if there was one: the machine of the tests may have none.
+    const rules = await page(
+      "const l = [...document.styleSheets].flatMap(s => { try { return [...s.cssRules]; } catch { return []; } }).filter(r => r.media?.mediaText.includes('hover: hover')); for (const r of l) r.media.mediaText = 'all'; return l.length",
+    );
+    assert.ok(rules > 0);
+    const seen = () => page("return [...document.querySelectorAll('.pen')].map(b => Number(getComputedStyle(b).opacity))");
+    const all = await seen();
+    // Enough to be made out: 3 to 1 on a light page.
+    assert.ok(all.length > 5 && all.every(o => o >= 0.7 && o < 1), String(all));
+    await center(says('step:0'));
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...(await middle(says('step:0'))) });
+    await page(`await until(() => getComputedStyle(${at('step:0')}.querySelector('.pen')).opacity === '1')`);
+    assert.equal((await seen()).filter(o => o === 1).length, 1);
+  } finally {
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  }
+});
+
 test('the steps of a dream come true: their words are changed, and nothing else', { skip }, async () => {
   const steps = [
     { text: 'Choisir', done: true },
