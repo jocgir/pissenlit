@@ -92,7 +92,8 @@ beforeEach(async () => {
 test('the server keeps it whole but for what it says, says so in its address, and refuses what is too much', { skip }, async () => {
   const [a, b] = trip.photos;
   assert.match(a.url, /\?gif$/);
-  assert.doesNotMatch(b.url, /gif/);
+  // Nothing after the ids, which are random and could spell « gif ».
+  assert.match(b.url, /\/photos\/[\w-]+$/);
   const r = await fetch(app.base + a.url, { headers: { cookie: 'pl_session=t-jules' } });
   assert.equal(r.headers.get('content-type'), 'image/gif');
   assert.deepEqual(new Uint8Array(await r.arrayBuffer()), gif());

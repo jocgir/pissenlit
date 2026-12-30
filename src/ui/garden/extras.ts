@@ -51,7 +51,7 @@ export function gardenNotes(host: HTMLElement, g: Garden): void {
   host.innerHTML = `${
     delayKnown()
       ? ''
-      : `<div class="notice mt" id="gTold">${h('garden.delayTold', { n: delay() })}<div class="row"><button type="button" class="btn sm" data-told>${h('garden.delayFine')}</button><a class="btn ghost sm" data-told href="#garden${g.owner ? '' : '=' + g.id}">${h('garden.delayOther')}</a></div></div>`
+      : `<div class="notice mt" id="gTold">${h('garden.delayTold', { n: delay() })}<div class="row"><button type="button" class="btn sm" data-told>${h('garden.delayFine')}</button><a class="btn ghost sm" data-told href="#garden${g.owner ? '' : '=' + g.id}&amp;step=delay">${h('garden.delayOther')}</a></div></div>`
   }${bad.map(t => `<div class="notice mt" role="alert">${t}</div>`).join('')}${drafts
     .map(
       k =>

@@ -121,6 +121,12 @@ is sent.
 - **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key
   encrypts the data key; the passphrase (PBKDF2-SHA-256, a million iterations) and the recovery code (140 random bits) each
   encrypt the master key. That of the first locked category encrypts those of the others. The format is described, and numbered, in [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
+- **« Manage »** is a menu without any field; each of its links leads to a step with one purpose and an address of its own
+  (`#garden&step=…`). The passphrase in use is asked alone, right before what needs it, then the new one on the next screen,
+  so that a password manager never sees two purposes at once. What was typed stays in memory only until the change is made,
+  the page changes or the garden closes; a second step opened by its address alone goes back to the first. Should the garden
+  close on a step, its door says that nothing was changed, or what was
+  ([src/ui/garden/steps.ts](src/ui/garden/steps.ts), [src/ui/garden/manage.ts](src/ui/garden/manage.ts)).
 - **Face ID, Touch ID or a fingerprint** (optional, turned on for each device with the passphrase): a passkey gives a secret
   (WebAuthn's PRF) that decrypts one more envelope around the same key. No key and no secret stays in the browser, and the
   server gets neither. The passphrase and the recovery code always work, and only they open an encrypted copy.

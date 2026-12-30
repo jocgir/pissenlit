@@ -127,13 +127,17 @@ test('an address: read again, invited, sent by the person’s own mail; and reco
   await as('jules');
   const back = await first('delete Navigator.prototype.share;');
   try {
-    await visit(`${site}/#garden`, '#gOpen');
+    await visit(`${site}/#garden&step=guest`, '#gOpen');
     const r = await page(`${enter(PASS)} await until(() => q('#gInvite')); q('#gGuest summary').click();
       type('#gMail', 'Lea@exemple.test'); type('#gCall', 'Ma grande amie'); q('#gInvite .btn').click(); (await until(() => q('dialog [data-yes]'))).click(); await until(() => q('.qr'));
-      return { text: q('#gGuest').innerText, mail: q('#gShare').getAttribute('href'), typed: !!q('.gcode'), kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }]) }`);
+      return { text: q('#gGuest').innerText, mail: q('#gShare').getAttribute('href'), typed: !!q('.gcode'), kept: [{ ...localStorage }, { ...sessionStorage }] }`);
     assert.match(r.text, /Ma grande amie[\s\S]*lea@exemple\.test[\s\S]*jusqu'à ce que vous y mettiez fin/);
     assert.equal(r.typed, false, 'there is nowhere to type a code');
-    assert.ok(!/lea|amie/.test(r.kept));
+    // The garden's id and what is encrypted are random: a short word would be spelled there now and then.
+    const { [`pissenlit-seen-more:${g.id}`]: sealed, ...clear } = r.kept[0];
+    assert.match(sealed, /^[\w-]+$/);
+    assert.ok(!/lea|amie/i.test(JSON.stringify([clear, r.kept[1]]).replaceAll(g.id, '')));
+    assert.ok(!/lea@|exemple\.test|grande amie/i.test(JSON.stringify(r.kept)));
     const m = new URL(r.mail);
     assert.deepEqual([m.protocol, m.pathname], ['mailto:', 'lea@exemple.test']);
     const body = m.searchParams.get('body');
@@ -145,14 +149,14 @@ test('an address: read again, invited, sent by the person’s own mail; and reco
     assert.ok(!/lea@|amie/.test(own));
     await page(`q('#gGiven').click(); await until(() => q('#gInviteAgain'))`);
     await isSound('it waits');
-    await visit(`${site}/#garden`, '#gOpen');
+    await visit(`${site}/#garden&step=guest`, '#gOpen');
     assert.match(
       await page(`${enter(PASS)} await until(() => q('#gInviteAgain')); return q('#gGuest').innerText`),
       /Ma grande amie a une invitation/,
     );
     // Expired: only taken back, then another address may be typed.
     app.sql('DB', "UPDATE dream_garden_guests SET expires='2020-01-01T00:00:00.000Z'");
-    await visit(`${site}/#garden`, '#gOpen');
+    await visit(`${site}/#garden&step=guest`, '#gOpen');
     const gone = await page(
       `${enter(PASS)} await until(() => q('#gEnd')); const x = [q('#gGuest').innerText, !!q('#gInviteAgain')]; q('#gEnd').click(); await until(() => q('#gInvite')); return x`,
     );
@@ -165,7 +169,7 @@ test('an address: read again, invited, sent by the person’s own mail; and reco
 
 test('an address of mine is refused on the page, and nobody is invited', { skip }, async () => {
   await as('jules');
-  await visit(`${site}/#garden`, '#gOpen');
+  await visit(`${site}/#garden&step=guest`, '#gOpen');
   const said =
     await page(`${enter(PASS)} await until(() => q('#gInvite')); q('#gGuest summary').click(); type('#gMail', 'jules@exemple.test'); q('#gInvite .btn').click();
     (await until(() => q('dialog [data-yes]'))).click(); await until(() => /vôtres/.test(q('#toast').textContent)); return !!q('#gInvite')`);

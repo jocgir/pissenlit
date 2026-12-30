@@ -404,7 +404,8 @@ export async function fresh(): Promise<void> {
   }
 }
 addEventListener('hashchange', () => {
-  left = null;
+  // Closed right after going there, the event comes late.
+  if (left !== location.hash) left = null;
   if (named?.plain !== location.hash) named = null;
   // A device being turned on is given up when the page changes.
   for (const g of every()) g.dropKey();

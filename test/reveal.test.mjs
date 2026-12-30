@@ -138,23 +138,30 @@ test('the door, on its page and over a form; a passphrase forgotten', { skip }, 
   await box('gOpen', 'gPass');
 });
 
-test('the garden’s own page, open to someone: each form apart, hidden once closed, and the passphrase is changed', { skip }, async () => {
+/** Goes to a step of « Manage », by its address. */
+const step = (name, form) => page(`await go('garden&step=${name}', '#${form}')`);
+test('the steps of « Manage »: each alone, hidden once closed, and the passphrase is changed', { skip }, async () => {
   await visit(site + '/#garden', '#gOpen');
   await fill('gOpen', { gPass: PASS });
-  // The card of the person it is open to has its own buttons.
-  await page(`await until(() => q('#gPassForm') && q('#gInviteAgain') && q('#gDevice'))`);
-  await box('gPassForm', 'gNow', 'gNew', 'gAgain');
-  await box('gCodeForm', 'gCodePass');
+  await page(`await until(() => q('.choices'))`);
+  for (const name of ['code', 'device-add', 'pass']) {
+    await step(name, 'gPresent');
+    await box('gPresent', 'gNow');
+    await page(`await go('garden', '.choices')`);
+  }
+  await step('restore', 'gRestore');
   await box('gRestore', 'gSecret');
-  await box('gDevice', 'gDevicePass');
-  await click('#gPassForm .chk');
-  await fill('gPassForm', { gNow: PASS, gNew: NEXT, gAgain: NEXT });
-  const r = await page(`await until(() => q('#toast').classList.contains('on')); await until(() => !q('#gPassForm .btn').disabled);
-    return [q('#toast').textContent, q('#gNow').value, q('#gNow').type]`);
-  assert.deepEqual(r.slice(1), ['', 'password'], r[0]);
+  await step('pass', 'gPresent');
+  await fill('gPresent', { gNow: PASS });
+  await page(`await until(() => q('#gChange'))`);
+  await box('gChange', 'gNew', 'gAgain');
+  await click('#gChange .chk');
+  await fill('gChange', { gNew: NEXT, gAgain: NEXT });
+  await page(`await until(() => q('#toast').classList.contains('on') && q('.choices') && !q('[data-secret]'))`);
   const w = wireOf('jules');
   (await openMine(w, none, (await readGardens(w)).mine, { passphrase: NEXT })).close();
-  await click('#gPassForm .chk');
+  await step('pass', 'gPresent');
+  await click('#gPresent .chk');
   assert.equal(await page(`const e = q('#gNow'); q('[data-shut]').click(); return e.type`), 'password');
 });
 
@@ -167,7 +174,9 @@ test('the person it is open to: the invitation, the door, and their own passphra
   await visit(`${site}/#garden=${garden.id}`, '#gOpen');
   await box('gOpen', 'gPass');
   await fill('gOpen', { gPass: FANNY });
-  // The card above it comes a moment later, and moves it down.
-  await page(`await until(() => q('#gDevice'))`);
-  await box('gPassForm', 'gNow', 'gNew', 'gAgain');
+  await page(`await until(() => q('.choices')); await tap('a[href$="step=pass"]'); await until(() => q('#gPresent'))`);
+  await box('gPresent', 'gNow');
+  await fill('gPresent', { gNow: FANNY });
+  await page(`await until(() => q('#gChange'))`);
+  await box('gChange', 'gNew', 'gAgain');
 });

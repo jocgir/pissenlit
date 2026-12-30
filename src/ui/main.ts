@@ -4,7 +4,7 @@
 //   link: each alone, or with &c=… or &d=… · #g=<garden> the garden of someone who opened it to me, or with &d=…
 //   #new[&c=<category>] · #edit=<dream> · #import[&url=<page>] « Paste a link »
 //   #i=<garden>.<code> an invitation to someone's garden, at once #invite (invite.ts)
-//   #garden[=<someone's garden>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
+//   #garden[=<someone's garden>][&step=<what is done with it>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
 // First: it takes the code of an invitation out of the address.
 import './invite.ts';
 import { sharedHash } from '../../shared/address.ts';
