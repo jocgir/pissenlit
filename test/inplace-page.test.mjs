@@ -293,6 +293,13 @@ test('a step opens wherever its line is touched, beside its words too; its box o
     { text: 'Choisir', done: true },
     { text: 'Partir tôt', done: false },
   ]);
+  // The box, wider than it looks, stops before the words: their first letter does not tick.
+  assert.equal(
+    await page(
+      `const w = ${says('step:0')}.getBoundingClientRect(); return document.elementFromPoint(w.left + 0.5, w.y + w.height / 2).closest('.tick') === null && q('.steps .tick').getBoundingClientRect().right <= w.left`,
+    ),
+    true,
+  );
   // Nor do its buttons, nor a finger that slides from beside its words.
   await page("q('.steps [data-do=down]').click(); await settled()");
   assert.equal(await opened(), null);
