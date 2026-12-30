@@ -1,8 +1,9 @@
 // Reading a web page for a new dream: its title, its photo and the category it seems to belong to. Nothing is saved.
-// A site that refuses the app is no failure: the link is kept, with a title made from its address.
+// A site that refuses the app, or that it may not read (web.ts), is no failure: the link is kept, with a title made from its address.
 import type { PageRead } from '../shared/api.ts';
 import { guessCategory, LIMITS } from '../shared/dream.ts';
 import { fail, safeUrl } from './util.ts';
+import { readWeb } from './web.ts';
 
 const MAX_PAGE = 3_000_000;
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', eacute: 'é', egrave: 'è', agrave: 'à', ecirc: 'ê', ccedil: 'ç', rsquo: '’', laquo: '«', raquo: '»', ndash: '–', mdash: '—', hellip: '…' }; // biome-ignore format: one table
@@ -64,7 +65,7 @@ export function titleFromUrl(url: string): string {
 }
 
 /** A page's text in its own encoding: its header's, else the one it declares, else UTF-8. */
-function decode(bytes: ArrayBuffer, type: string | null): string {
+function decode(bytes: Uint8Array, type: string | null): string {
   const head = new TextDecoder('latin1').decode(bytes.slice(0, 2048)),
     name = (type?.match(/charset=["']?([\w-]+)/i) ?? head.match(/<meta[^>]+charset=["']?([\w-]+)/i))?.[1];
   try {
@@ -74,26 +75,19 @@ function decode(bytes: ArrayBuffer, type: string | null): string {
   }
 }
 
-export async function readPage(req: Request, raw: unknown): Promise<PageRead> {
-  const asked = safeUrl(raw) || fail(400, 'link.badUrl');
-  let html = '',
-    url = asked;
-  try {
-    const r = await fetch(asked, {
-      headers: {
-        accept: 'text/html,application/xhtml+xml',
-        'accept-language': req.headers.get('accept-language') || 'fr,en;q=0.8',
-        'user-agent': 'Mozilla/5.0 (compatible; Pissenlit; +https://pissenlit.descaps.ca)',
-      },
-      signal: AbortSignal.timeout(12000),
-    });
-    if (r.ok && /html/i.test(r.headers.get('content-type') || 'html')) {
-      html = decode((await r.arrayBuffer()).slice(0, MAX_PAGE), r.headers.get('content-type'));
-      if (r.url && r.url.length <= LIMITS.url) url = r.url;
-    }
-  } catch (e) {
-    console.log('page:', (e as Error).message);
-  }
+/** `lang`: the app's language, asked of the site; the browser's own header is not sent. */
+export async function readPage(raw: unknown, lang: string): Promise<PageRead> {
+  const asked = safeUrl(raw) || fail(400, 'link.badUrl'),
+    got = await readWeb(asked, {
+      accept: 'text/html,application/xhtml+xml',
+      language: `${lang},en;q=0.8`,
+      max: MAX_PAGE,
+      ms: 12_000,
+      cut: true,
+      wanted: /html/i,
+    }),
+    html = got ? decode(got.bytes, got.type) : '',
+    url = got && got.url.length <= LIMITS.url ? got.url : asked;
   const { title, image } = readHtml(html, url),
     guess = titleFromUrl(url);
   return {

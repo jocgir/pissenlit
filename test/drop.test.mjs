@@ -1,7 +1,6 @@
 // Photos dropped on a page or pasted into it (src/ui/drop.ts), in a Chrome without a window: real drags of real files.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,7 +10,8 @@ import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 
 const HEIC = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(40)]);
-let app, dir, web, webUrl, dream;
+const webUrl = 'https://photos.exemple.com/x.png';
+let app, dir, dream;
 const file = name => join(dir, name);
 async function api(method, path, body) {
   const r = await fetch(app.base + '/api' + path, {
@@ -24,20 +24,16 @@ async function api(method, path, body) {
 before(async () => {
   if (skip) return;
   await buildUi();
-  app = await startApp(['jules'], '');
+  app = await startApp(['jules'], '', () => new Response(PNG));
   dir = mkdtempSync(join(tmpdir(), 'pissenlit-drop-'));
   for (const n of ['a.png', 'b.png']) writeFileSync(file(n), PNG);
   writeFileSync(file('c.heic'), HEIC);
   writeFileSync(file('d.txt'), 'not a photo');
-  web = createServer((q, r) => r.writeHead(200, { 'content-type': 'image/png' }).end(PNG)).listen(0, '127.0.0.1');
-  await new Promise(r => web.once('listening', r));
-  webUrl = `http://127.0.0.1:${web.address().port}/x.png`;
   await api('GET', '/list');
   await startChrome(app.base, 't-jules');
 });
 after(async () => {
   await stopChrome();
-  web?.close();
   if (dir) rmSync(dir, { recursive: true, force: true });
   app?.stop();
 });
@@ -132,4 +128,5 @@ test('from another site, by its address: read by the server', { skip }, async ()
   await page('window.sent = []; const f = fetch; window.fetch = (u, o) => (sent.push(u), f(u, o))');
   await drag('.dream', { items });
   await page("await until(() => sent.includes('/api/photo'))");
+  await until(async () => (await photos()) === 1);
 });

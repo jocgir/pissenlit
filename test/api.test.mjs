@@ -5,10 +5,11 @@
 // Run: npm test
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { hash, startApp } from './server.mjs';
 
 let app;
+/** A made-up site, for what the server reads of the web; without one, nothing answers. */
+let site = null;
 
 before(async () => {
   // Made-up people: Jules and Fanny are in the Tremblay group; Jules is also in another group; Sam is in none.
@@ -31,6 +32,7 @@ before(async () => {
       ('m-camille','PG','Camille','camille@exemple.test',NULL,0,1,0,$NOW);
     INSERT INTO families (id,group_id,name,pos) VALUES ('f-gagnon','PG','Les Gagnon',1), ('f-roy','PG','Les Roy',2), ('f-bureau','AUTRE','Équipe',1);
     INSERT INTO member_families (member_id,family_id) VALUES ('m-lea','f-gagnon'), ('m-jules','f-roy'), ('m-bob','f-bureau');`,
+    () => site?.() ?? new Response(null, { status: 502 }),
   );
 });
 after(() => app?.stop());
@@ -572,24 +574,18 @@ test('reading a page: refused addresses, a site that does not answer', async () 
   await no(400, 'link.badUrl', 'POST', '/read', { url: 'rien' }, JULES);
   await no(400, 'link.badUrl', 'POST', '/read', { url: 'file:///etc/passwd' }, JULES);
   await no(400, 'link.badUrl', 'POST', '/read', { url: 'http://localhost/x' }, JULES);
-  const s = createServer((q, r) => {
-    if (q.url === '/no') {
-      r.writeHead(403).end();
-      return;
-    }
-    r.setHeader('content-type', 'text/html; charset=utf-8');
-    r.end(
+  site = () =>
+    new Response(
       '<title>x</title><meta content="Un v&eacute;lo de voyage | La boutique" property="og:title"><meta property="og:site_name" content="La boutique"><meta property="og:image" content="/velo.jpg">',
+      { headers: { 'content-type': 'text/html; charset=utf-8' } },
     );
-  });
-  await new Promise(r => s.listen(0, '127.0.0.1', r));
-  const at = `http://127.0.0.1:${s.address().port}`;
+  const at = 'https://boutique.exemple.com';
   const page = await ok('POST', '/read', { url: at + '/velo' }, JULES);
   assert.equal(page.title, 'Un vélo de voyage');
   assert.equal(page.image, at + '/velo.jpg');
   assert.equal(page.category, 'object');
   assert.equal(page.blocked, false);
-  s.close();
+  site = null;
   const none = await ok('POST', '/read', { url: 'http://127.0.0.1:1/voyages/kayak-parmi-les-icebergs.html' }, JULES);
   assert.equal(none.blocked, true);
   assert.equal(none.title, 'Kayak parmi les icebergs');
