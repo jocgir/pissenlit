@@ -44,7 +44,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
 - **Sharing**, read only but for the discussion: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
-  secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
+  secret link that can be ended. One types a name to choose them, among one's own groups only. The page that shares says how many dreams are private, and makes visible those chosen.
   A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
   « See as… » shows what someone really sees.
 - **Locked categories** (optional): any category can be locked. Its dreams and its name are encrypted on the device, behind

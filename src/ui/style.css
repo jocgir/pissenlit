@@ -687,8 +687,7 @@ dialog[data-over] {
   padding: 4px 0;
   cursor: pointer;
 }
-.chk input,
-.pick input {
+.chk input {
   width: 22px;
   height: 22px;
   accent-color: var(--tick);
@@ -1401,14 +1400,6 @@ dialog[data-over] {
   font-weight: 800;
   padding: 10px 0;
 }
-.sparts {
-  border: 0;
-  margin: 0;
-  padding: 0 0 10px;
-}
-.sparts:disabled {
-  opacity: 0.45;
-}
 .opens {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
@@ -1419,31 +1410,73 @@ dialog[data-over] {
 #privates .sgroup {
   margin-top: 12px;
 }
-.slab {
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--soft);
-  margin: 8px 0 6px;
-}
 .picks {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
 }
 .pick {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   min-height: 44px;
+  max-width: 100%;
   border-radius: 22px;
-  padding: 0 15px 0 11px;
+  padding: 2px 0 2px 15px;
   font-weight: 700;
-  cursor: pointer;
-  box-shadow: inset 0 0 0 1.5px var(--line);
-}
-.pick:has(input:checked) {
+  overflow-wrap: anywhere;
   background: var(--tint);
-  box-shadow: inset 0 0 0 1.5px var(--tick);
+}
+.pick small,
+.offers small {
+  display: block;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 400;
+}
+.ask {
+  position: relative;
+}
+.ask input {
+  scroll-margin-top: 12px;
+}
+.offers {
+  position: absolute;
+  z-index: 6;
+  inset: calc(100% + 4px) 0 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--bg);
+  box-shadow: 0 8px 24px #0003;
+}
+.offers li {
+  padding: 8px 10px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.offers [role="option"] {
+  cursor: pointer;
+}
+.offers [aria-disabled] {
+  opacity: 0.65;
+  cursor: default;
+}
+.offers [role="option"]:is(:hover, [aria-selected="true"]):not([aria-disabled]) {
+  background: var(--tint);
+}
+.offers [aria-selected="true"] {
+  outline: 2px solid var(--tick);
+  outline-offset: -2px;
+}
+.whom > .link {
+  min-height: 44px;
 }
 dialog:not([class]) {
   border: 0;
