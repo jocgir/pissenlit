@@ -201,6 +201,33 @@ test('accepted, and taken away before the change under way is saved: what is on 
   assert.deepEqual([await page("return chosen('#with')"), (await shares()).map(s => s.name)], [['m-fanny'], ['Fanny']]);
 });
 
+test('two invitations become one while a name is being typed: the journal it opens still shows as open', { skip }, async () => {
+  const first = await invited();
+  await call('lea', 'POST', '/invitations/' + encodeURIComponent(first.id));
+  const second = await call('jules', 'POST', '/guests', { email: LEA });
+  await call('jules', 'PUT', '/list', { shares: [{ kind: 'guest', id: second.id }] });
+  await at('share', '#guests');
+  await call('lea', 'POST', '/invitations/' + encodeURIComponent(second.id));
+  // Typed in before the save ends: the page is not drawn again under it.
+  await page(`const real = window.fetch; let go; const held = new Promise(r => { go = r; });
+    window.fetch = async (u, o) => { if (o?.method === 'PUT') await held; return real(u, o); };
+    q('#with input[type=checkbox]').click(); await wait(50);
+    if (q('dialog[open]')) { q('dialog[open] .btn').click(); await wait(50); }
+    type('.whom [data-typed]', 'f'); go(); await until(() => /enregistr/.test(q('#toast').innerText)); await wait(600); window.fetch = real`);
+  assert.deepEqual(
+    (await shares()).map(s => [s.id, !!s.journal]),
+    [[first.id, true]],
+  );
+  assert.equal(await page("return q('#with input[type=checkbox]').checked"), true);
+  // The next change draws it again, by the one that is left.
+  await page(
+    "type('.whom [data-typed]', ''); pick('#with', 'fanny'); await until(() => chosen('#with').some(x => x === '" +
+      first.id +
+      "')); await settled()",
+  );
+  assert.equal(await page("return q('#with input[type=checkbox]').checked"), true);
+});
+
 test('with nothing to see any more, the one invited can still leave', { skip }, async () => {
   const g = await invited();
   await call('lea', 'POST', '/invitations/' + encodeURIComponent(g.id));
