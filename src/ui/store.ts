@@ -80,6 +80,10 @@ function put(d: Dream): Dream {
   else kept.list.dreams[at] = d;
   return d;
 }
+/** The discussion of a dream was read: its tile no longer says otherwise. */
+export function seenTalk(id: string): void {
+  delete kept?.list.dreams.find(d => d.id === id)?.unread;
+}
 const at = (id: string): string => '/dreams/' + encodeURIComponent(id);
 /** Something moved between the list and the garden: the list is read again, even when it stopped on the way. */
 const moving = async (d: Promise<Dream>): Promise<Dream> => {

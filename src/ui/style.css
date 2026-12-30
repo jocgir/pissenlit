@@ -1230,6 +1230,65 @@ dialog[data-over] {
   color: var(--soft);
   font-size: 14px;
 }
+/* The discussion: bubbles, unlike the journal's plain notes. */
+.talk {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.said {
+  background: var(--card);
+  border-radius: 14px;
+  padding: 8px 14px 10px;
+}
+.said.mine {
+  background: var(--tint);
+}
+.said .row {
+  flex-wrap: nowrap;
+}
+.said b {
+  overflow-wrap: anywhere;
+}
+.said small {
+  color: var(--soft);
+  font-size: 14px;
+}
+.said .x {
+  margin: -6px -10px -6px 0;
+}
+#say {
+  margin-top: 10px;
+}
+#say textarea {
+  margin: 6px 0 8px;
+}
+/* A message not read yet, on a tile's corner. */
+.tile,
+.list a,
+.people a {
+  position: relative;
+}
+.dot {
+  position: absolute;
+  z-index: 1;
+  inset: 8px auto auto 8px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--sun);
+  border: 2px solid var(--night);
+}
+.list .dot {
+  inset-block-start: 16px;
+}
+.people .dot {
+  position: static;
+  display: inline-block;
+  margin-inline-end: 8px;
+}
 /* The sharing picker */
 #some {
   padding-left: 34px;

@@ -18,6 +18,7 @@ import { firstPhotos, rotateTiles } from './rotate.ts';
 import { drawing, LOCK, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, see, shareGroups, type Place } from './store.ts';
+import { unreadDot } from './talk.ts';
 import { appName, categoryOf, cover, drawingsOf, dueOf, flat, nameIn, picture, pictures, sinceOf, today } from './words.ts';
 
 export const pageTitle = (t: string): void => {
@@ -67,7 +68,7 @@ export async function open(
 
 const sinceAndStatus = (d: Dream): string => [sinceOf(d), d.status !== 'someday' && tx(`status.${d.status}`)].filter(Boolean).join(' · ');
 const card = (d: Dream, p: Place, small = sinceAndStatus(d)): string =>
-  `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div><div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
+  `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
 /** The dreams in the order chosen; within a same time, from the oldest. */
 const inOrder = (ds: Dream[]): Dream[] => {
   if (!soonest) return ds;
@@ -158,7 +159,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   }</div><div class="tiles">${shown
     .map(
       (c, i) =>
-        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div><b>${esc(nameIn(list, c.id))}</b><small>${isLocked(c.id) && list.categories.some(x => x.id === c.id && !x.locked) ? LOCK : ''}${list.categories.some(x => x.id === c.id && x.locked) ? LOCK + h('garden.open') : c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
+        `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div>${unreadDot(c.of.some(d => d.unread))}<b>${esc(nameIn(list, c.id))}</b><small>${isLocked(c.id) && list.categories.some(x => x.id === c.id && !x.locked) ? LOCK : ''}${list.categories.some(x => x.id === c.id && x.locked) ? LOCK + h('garden.open') : c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
     .join(
       '',
@@ -308,7 +309,7 @@ export async function viewShared(): Promise<void> {
       ? `<ul class="people">${lists
           .map(
             l =>
-              `<li><a href="${href({ kind: 'list', id: l.id })}"><b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: l.count })}</small></a></li>`,
+              `<li><a href="${href({ kind: 'list', id: l.id })}">${unreadDot(l.unread)}<b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: l.count })}</small></a></li>`,
           )
           .join('')}${gardens.join('')}</ul>`
       : `<p class="soft none">${h('shared.none')}</p>`
