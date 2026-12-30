@@ -1,5 +1,5 @@
 // What the API sends and takes (functions/api/, src/ui/).
-import type { Audience, Category, Drawing, Since, Status } from './dream.ts';
+import type { Audience, Category, Drawing, Due, Since, Status } from './dream.ts';
 
 export interface Ok {
   ok: true;
@@ -126,7 +126,9 @@ export interface Dream {
   why: string | null;
   url: string | null;
   status: Status;
+  /** For when: a few words of one's own, and what the app can read and sort by. */
   due: string | null;
+  dueOn: Due | null;
   doneOn: string | null;
   thanks: string | null;
   memory: string | null;
@@ -210,6 +212,7 @@ export interface DreamInput {
   url?: string | null;
   status?: Status;
   due?: string | null;
+  dueOn?: Due | null;
   doneOn?: string | null;
   thanks?: string | null;
   memory?: string | null;

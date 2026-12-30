@@ -15,7 +15,7 @@ import { pace, PACES, setPace, type Pace } from './pace.ts';
 import { calm, reducedMotion } from './rotate.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, load, MINE, restore } from './store.ts';
-import { categoryOf, longDate, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+import { categoryOf, dueOf, longDate, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
 /** How fast the photos change; and, where the device asks for less motion, that it goes first. */
 const paceCard = (): string =>
@@ -95,7 +95,7 @@ export function asText(list: ListView): string {
     const part = (title: string, body: string | null | undefined): string => (body ? `\n${title}\n${body}` : '');
     return [
       d.title.toUpperCase(),
-      [categoryOf(list, d), tx(`status.${d.status}`), d.due].filter(Boolean).join(' · '),
+      [categoryOf(list, d), tx(`status.${d.status}`), ...dueOf(d)].filter(Boolean).join(' · '),
       [sinceOf(d), sinceDetail(d)].filter(Boolean).join(' · '),
       d.url,
       whoSees(d, list),
