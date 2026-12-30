@@ -346,6 +346,7 @@
   "photos.failed": "{n, plural, one {No se añadió # foto} other {No se añadieron # fotos}}: {why}",
   "photos.lightening": "Aligerando la animación…",
   "photos.gifHeavy": "{n, plural, one {Este GIF pesa demasiado para seguir animado (1 MB como máximo). ¿Guardar una imagen fija en su lugar?} other {# GIF pesan demasiado para seguir animados (1 MB como máximo). ¿Guardar imágenes fijas en su lugar?}}",
+  "photos.cannotMove": "{n, plural, one {Esta animación no se puede conservar aquí. ¿Guardar una imagen fija en su lugar?} other {# animaciones no se pueden conservar aquí. ¿Guardar imágenes fijas en su lugar?}}",
   "drop.hint": "También puedes soltar o pegar fotos aquí.",
   "drop.here": "Suelta tus fotos aquí",
   "drop.ready": "{n, plural, one {# foto lista para enviar} other {# fotos listas para enviar}}",

@@ -7,6 +7,7 @@ import { device, isIpad } from './device.ts';
 import { addressIn } from '../../shared/address.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { imageType, readGif } from '../../shared/image.ts';
+import { moves } from './moving.ts';
 import { isHeic, mayLighten, readable } from './photo.ts';
 
 interface Zone {
@@ -83,8 +84,9 @@ async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
     const at = location.hash === page ? placeNow(el, z) : null;
     if (at) give(at, zones.get(at) ?? z, [new File([b], 'photo', { type: b.type })]);
     else notAdded(el, page);
-  } catch {
+  } catch (e) {
     if (!el.isConnected) notAdded(el, page);
+    else if ((e as Error).message === '413') warn(el, tx('photo.tooBig'));
     else warn(el, tx(device() === 'computer' ? 'drop.webRefused' : 'paste.photoAddress'));
   }
 }
@@ -132,19 +134,23 @@ const tell = (el: HTMLElement, say: MessageKey): void => {
   else toast(tx(say), 9000);
 };
 const kindOf = async (f: Blob): Promise<string | null> => imageType(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
-/** An image found where its address says: in what was copied, or through the server; null when there is none, or too late. */
-async function original(src: string): Promise<Blob | null> {
+/** An image found where its address says: in what was copied, or through the server; null when there is none, or too late. `tell`: one too big is thrown. */
+async function original(src: string, tell = false): Promise<Blob | null> {
   try {
     if (HERE.test(src)) return await (await fetch(src)).blob();
     return await Promise.race([download('/photo', { url: src }), new Promise<null>(r => setTimeout(() => r(null), WAIT))]);
-  } catch {
+  } catch (e) {
+    if (tell && (e as Error).message === '413') throw e;
     return null;
   }
 }
 /** The original in the place of the still picture that was pasted, if it moves; and what to say otherwise. */
 async function moving(src: string): Promise<{ gif: File } | { say: MessageKey | null }> {
-  const b = await original(src);
-  if (b && (await kindOf(b)) === 'image/gif') {
+  const b = await original(src),
+    kind = b && (await kindOf(b));
+  if (b && (kind === 'image/webp' || kind === 'image/png') && mayLighten(b.size) && moves(new Uint8Array(await b.arrayBuffer())))
+    return { gif: new File([b], 'photo', { type: kind }) };
+  if (b && kind === 'image/gif') {
     const g = readGif(new Uint8Array(await b.arrayBuffer()));
     if (g && g.frames > 1)
       return g.fits || mayLighten(b.size) ? { gif: new File([b], 'photo.gif', { type: 'image/gif' }) } : { say: 'paste.gifHeavy' };
@@ -202,11 +208,12 @@ async function pastedOne(el: HTMLElement, z: Zone, still: File, src: string): Pr
 /** Only the address of an image came: the image there, when there is one. */
 async function onlyAddress(el: HTMLElement, z: Zone, src: string): Promise<void> {
   const page = location.hash,
-    b = HERE.test(src) || z.web() || confirm(tx('paste.askSite')) ? await original(src) : null,
+    b = HERE.test(src) || z.web() || confirm(tx('paste.askSite')) ? await original(src, true).catch(() => 'big' as const) : null,
     at = location.hash === page ? placeNow(el, z) : null;
   if (!at) notAdded(el, page);
   if (!at || at.closest('[inert]')) return;
-  if (b && (await kindOf(b))) give(at, zones.get(at) ?? z, [new File([b], 'photo', { type: b.type })]);
+  if (b === 'big') warn(at, tx('photo.tooBig'));
+  else if (b && (await kindOf(b))) give(at, zones.get(at) ?? z, [new File([b], 'photo', { type: b.type })]);
   else warn(at, tx('paste.photoAddress'));
 }
 

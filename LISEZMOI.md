@@ -55,7 +55,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Les GIF animés**, jusqu'à 1 Mo, 1600 pixels de côté, 500 images et 40 millions de pixels en tout, envoyés tels quels, sans leurs commentaires ni leur XMP. Un plus lourd, jusqu'à 30 Mo, 3000 images et
   deux minutes, **devient une courte vidéo sans son sur l'appareil** (H.264, environ 0,6 Mo, 720 pixels de côté au plus); la page le dit et permet d'annuler. Là où le
   navigateur ne peut pas, l'app propose de garder la première image. Cette vidéo est rangée derrière sa première image, dans le même JPEG : ce qui ne connaît que les photos montre celle-ci. Tous restent fixes
-  là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé est ajouté par sa première image.
+  là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé devient toujours une telle vidéo.
+- **Toute photo est ajustée**, sur l'appareil : 1600 pixels de côté au plus, puis un JPEG plus léger, blanc derrière ce qui est transparent. La photo d'un
+  lien collé aussi, que le serveur ne fait que transmettre. Le HEIC est lu là où le navigateur le lit (Safari); ailleurs, la page dit de l'exporter, car un décodeur pèserait plusieurs mégaoctets.
 - **Un journal** par rêve, pour son propriétaire seulement, sauf s'il le partage : par personne ou groupe, les notes à venir ou toutes; une note peut rester pour soi seul.
 - **Une discussion** par rêve partagé, sous ses étapes : son propriétaire et les personnes connectées qui voient le rêve la
   lisent et y écrivent, en texte seulement. Un point marque la tuile d'un rêve qui a un message non lu; ni courriel ni
