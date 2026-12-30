@@ -5,12 +5,12 @@
 import type { Dream } from '../../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../../shared/dream.ts';
 import { imageType, readGif } from '../../shared/image.ts';
-import { readMovie } from '../../shared/movie.ts';
+import { jpegEnd, readMovie } from '../../shared/movie.ts';
 import { $, toast } from './dom.ts';
 import { during } from './garden/lock.ts';
 import { onClose } from './garden/open.ts';
 import { h, tx } from './lang.ts';
-import { readMoving } from './moving.ts';
+import { readMoving, saysMoving } from './moving.ts';
 import { setPhoto } from './store.ts';
 
 /** From the finest to the lightest: the longest side, and the JPEG quality. */
@@ -29,8 +29,14 @@ export const isHeic = async (f: Blob): Promise<boolean> =>
       .text()
       .catch(() => ''),
   );
-/** An image, opened: not drawn whole first, which for a very large one takes more memory than a phone has. */
-async function opened(f: Blob): Promise<HTMLImageElement> {
+interface Opened {
+  image: ImageBitmap | HTMLImageElement;
+  width: number;
+  height: number;
+  close: () => void;
+}
+/** An image, opened. A very large one is not drawn whole first, which takes more memory than a phone has. */
+async function opened(f: Blob): Promise<Opened> {
   const img = new Image(),
     url = URL.createObjectURL(f);
   try {
@@ -39,8 +45,15 @@ async function opened(f: Blob): Promise<HTMLImageElement> {
       img.onerror = no;
       img.src = url;
     });
-    if (!img.naturalWidth || !img.naturalHeight) throw new Error('no size');
-    return img;
+    const { naturalWidth: width, naturalHeight: height } = img;
+    if (width * height <= LIMITS.photoWhole) {
+      const image = await createImageBitmap(f, { imageOrientation: 'from-image' });
+      return { image, width: image.width, height: image.height, close: () => image.close() };
+    }
+    // Opened this way, one that is cut would pass, with a part missing.
+    const b = new Uint8Array(await f.arrayBuffer());
+    if (width * height > LIMITS.photoPixels || (imageType(b) === 'image/jpeg' && !jpegEnd(b))) throw new Error('cut or endless');
+    return { image: img, width, height, close: () => img.removeAttribute('src') };
   } catch {
     throw new Error(tx((await isHeic(f)) ? 'photo.heic' : 'photo.unreadable'));
   } finally {
@@ -50,39 +63,41 @@ async function opened(f: Blob): Promise<HTMLImageElement> {
 /** Whether this browser opens an image. */
 export const readable = (f: Blob): Promise<boolean> =>
   opened(f).then(
-    () => true,
+    i => {
+      i.close();
+      return true;
+    },
     () => false,
   );
 /** Something was drawn: a device short of memory may leave a canvas empty, and that is no photo. */
-function drawnOn(c: HTMLCanvasElement): boolean {
-  const s = document.createElement('canvas');
-  s.width = s.height = 32;
-  const x = s.getContext('2d', { willReadFrequently: true })!;
-  x.drawImage(c, 0, 0, 32, 32);
-  return x.getImageData(0, 0, 32, 32).data.some((v, i) => i % 4 === 3 && v);
-}
+const drawnOn = (x: CanvasRenderingContext2D): boolean =>
+  x.getImageData(0, 0, x.canvas.width, x.canvas.height).data.some((v, i) => i % 4 === 3 && v);
 /** A photo made lighter: the finest that fits in LIMITS.photoTarget, or the lightest when none does. */
 export async function shrink(file: Blob): Promise<Blob> {
-  const img = await opened(file),
+  const { image, width, height, close } = await opened(file),
     c = document.createElement('canvas');
   let best: Blob | null = null;
-  for (const [side, quality] of TRIES) {
-    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
-    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
-    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
-    const x = c.getContext('2d')!;
-    x.drawImage(img, 0, 0, c.width, c.height);
-    if (!best && !drawnOn(c)) throw new Error(tx('photo.unreadable'));
-    // White behind what is transparent, which a JPEG would make black.
-    x.globalCompositeOperation = 'destination-over';
-    x.fillStyle = '#fff';
-    x.fillRect(0, 0, c.width, c.height);
-    const b = await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', quality));
-    if (b && (!best || b.size < best.size)) best = b;
-    if (best && best.size <= LIMITS.photoTarget) break;
+  try {
+    for (const [side, quality] of TRIES) {
+      const scale = Math.min(1, side / Math.max(width, height));
+      c.width = Math.max(1, Math.round(width * scale));
+      c.height = Math.max(1, Math.round(height * scale));
+      const x = c.getContext('2d')!;
+      x.drawImage(image, 0, 0, c.width, c.height);
+      if (!drawnOn(x)) throw new Error(tx('photo.unreadable'));
+      // White behind what is transparent, which a JPEG would make black.
+      x.globalCompositeOperation = 'destination-over';
+      x.fillStyle = '#fff';
+      x.fillRect(0, 0, c.width, c.height);
+      const b = await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', quality));
+      if (b && (!best || b.size < best.size)) best = b;
+      if (best && best.size <= LIMITS.photoTarget) break;
+    }
+  } finally {
+    close();
+    // Safari keeps a canvas's memory until it is small.
+    c.width = c.height = 0;
   }
-  // Safari keeps a canvas's memory until it is small.
-  c.width = c.height = 0;
   if (!best || best.size > LIMITS.photoBytes) throw new Error(tx('photo.tooBig'));
   return best;
 }
@@ -154,9 +169,13 @@ async function ready(f: Blob): Promise<Blob> {
   const type = imageType(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
   // One already made so: it goes as it is.
   if (type === 'image/jpeg' && f.size <= LIMITS.photoBytes && readMovie(new Uint8Array(await f.arrayBuffer()))) return f;
-  if ((type === 'image/webp' || type === 'image/png') && f.size <= LIMITS.heavyBytes) {
-    const b = new Uint8Array(await f.arrayBuffer());
-    if (readMoving(b)) return lightened(b, 'other');
+  // One of the others that says it moves, near its start.
+  if (saysMoving(new Uint8Array(await f.slice(0, 1_000_000).arrayBuffer()))) {
+    if (f.size > LIMITS.heavyBytes) throw new Heavy('other');
+    const b = new Uint8Array(await f.arrayBuffer()),
+      m = readMoving(b);
+    if (m === 'unread') throw new Heavy('other');
+    if (m) return lightened(b, 'other');
   }
   // Only what may move is read whole.
   if (type !== 'image/gif') return shrink(f);

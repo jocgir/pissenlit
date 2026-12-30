@@ -40,13 +40,15 @@ function piece(type: string, data: Bytes): Bytes[] {
   const t = Uint8Array.from(type, c => c.charCodeAt(0));
   return [u32(data.length), t, data, u32(crc([t, data]))];
 }
+const COLOURS = ['PLTE', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'cICP'];
 function readPng(b: Bytes): Moving | null {
   const d = new DataView(b.buffer, b.byteOffset, b.length),
     parts: Part[] = [],
-    /** The colours, the same for all. */
-    shared: Bytes[] = [];
+    /** The colours, the same for all: one of each kind, before the first picture. */
+    shared = new Map<string, Bytes>();
   let head: Bytes | undefined,
     moves = false,
+    drawn = false,
     data: Bytes[] | undefined;
   for (let i = 8; i + 12 <= b.length; ) {
     const size = d.getUint32(i),
@@ -55,9 +57,8 @@ function readPng(b: Bytes): Moving | null {
     if (at + size + 4 > b.length) return null;
     const body = b.subarray(at, at + size);
     if (type === 'IHDR' && size === 13) head = body;
-    else if (type === 'acTL') moves = true;
-    else if (type === 'PLTE' || type === 'tRNS' || type === 'gAMA' || type === 'cHRM' || type === 'sRGB' || type === 'iCCP')
-      shared.push(b.subarray(i, at + size + 4));
+    else if (type === 'acTL') moves ||= !drawn;
+    else if (!drawn && COLOURS.includes(type)) shared.set(type, b.subarray(i, at + size + 4));
     else if (type === 'fcTL' && size === 26 && head) {
       const [w, h, x, y] = [4, 8, 12, 16].map(k => d.getUint32(at + k)),
         mine: Bytes[] = [],
@@ -78,7 +79,7 @@ function readPng(b: Bytes): Moving | null {
             [
               b.subarray(0, 8),
               ...piece('IHDR', first),
-              ...shared,
+              ...shared.values(),
               ...mine.flatMap(x => piece('IDAT', x)),
               ...piece('IEND', new Uint8Array()),
             ],
@@ -88,46 +89,75 @@ function readPng(b: Bytes): Moving | null {
           ),
       });
       // Those before the first of them are the picture shown where nothing moves: not one of these.
-    } else if (type === 'IDAT') data?.push(body);
-    else if (type === 'fdAT' && size > 4) data?.push(body.subarray(4));
+    } else if (type === 'IDAT') {
+      drawn = true;
+      data?.push(body);
+    } else if (type === 'fdAT' && size > 4) data?.push(body.subarray(4));
     else if (type === 'IEND') return head && moves ? { width: d.getUint32(16), height: d.getUint32(20), parts } : null;
     if (parts.length > LIMITS.heavyFrames) return null;
     i = at + size + 4;
   }
   return null;
 }
+/** The picture in a frame is of the size the frame says: read before it is opened, as a small one may hold a huge one. */
+function sized(b: Uint8Array, w: number, h: number): boolean {
+  for (let i = 0; i + 18 <= b.length; ) {
+    const size = b[i + 4] | (b[i + 5] << 8) | (b[i + 6] << 16) | (b[i + 7] << 24),
+      type = word(b, i),
+      p = i + 8;
+    if (type === 'VP8L')
+      return (
+        b[p] === 0x2f &&
+        ((b[p + 1] | (b[p + 2] << 8)) & 0x3fff) === w - 1 &&
+        (((b[p + 2] >> 6) | (b[p + 3] << 2) | (b[p + 4] << 10)) & 0x3fff) === h - 1
+      );
+    if (type === 'VP8 ')
+      return b[p + 3] === 0x9d && ((b[p + 6] | (b[p + 7] << 8)) & 0x3fff) === w && ((b[p + 8] | (b[p + 9] << 8)) & 0x3fff) === h;
+    if (type !== 'ALPH' || size < 0) return false;
+    i = p + size + (size & 1);
+  }
+  return false;
+}
 function readWebp(b: Bytes): Moving | null {
   const d = new DataView(b.buffer, b.byteOffset, b.length),
     u24 = (i: number): number => b[i] | (b[i + 1] << 8) | (b[i + 2] << 16),
-    parts: Part[] = [];
+    parts: Part[] = [],
+    end = Math.min(b.length, 8 + d.getUint32(4, true));
+  let colours: Bytes = new Uint8Array();
   if (word(b, 12) !== 'VP8X' || !(b[20] & 2)) return null;
-  for (let i = 12; i + 8 <= b.length; ) {
+  for (let i = 12; i + 8 <= end; ) {
     const size = d.getUint32(i + 4, true),
       at = i + 8;
-    if (at + size > b.length) return null;
+    if (at + size > end) return null;
+    if (word(b, i) === 'ICCP' && !parts.length) colours = b.subarray(i, at + size + (size & 1));
     if (word(b, i) === 'ANMF' && size > 24) {
       const flags = b[at + 15],
         inside = b.subarray(at + 16, at + size),
-        // With its transparency apart, it needs a head that says so.
-        head = new Uint8Array(word(inside, 0) === 'ALPH' ? 30 : 12);
+        w = 1 + u24(at + 6),
+        h = 1 + u24(at + 9),
+        alpha = word(inside, 0) === 'ALPH',
+        // With its transparency apart, or colours of its own, it needs a head that says so.
+        head = new Uint8Array(alpha || colours.length ? 30 : 12);
+      if (!sized(inside, w, h)) return null;
       head.set(b.subarray(0, 4));
-      new DataView(head.buffer).setUint32(4, head.length - 8 + inside.length, true);
+      new DataView(head.buffer).setUint32(4, head.length - 8 + colours.length + inside.length, true);
       head.set(b.subarray(8, 12), 8);
       if (head.length > 12) {
         head.set(b.subarray(12, 16), 12);
         head[16] = 10;
-        head[20] = 0x10;
+        // Always said to have some: one that has none is then opaque all the same.
+        head[20] = 0x10 | (colours.length ? 0x20 : 0);
         head.set(b.subarray(at + 6, at + 12), 24);
       }
       parts.push({
         x: 2 * u24(at),
         y: 2 * u24(at + 3),
-        w: 1 + u24(at + 6),
-        h: 1 + u24(at + 9),
+        w,
+        h,
         time: u24(at + 12),
         over: !(flags & 2),
         after: flags & 1 ? 'empty' : 'stays',
-        image: () => new Blob([head, inside], { type: 'image/webp' }),
+        image: () => new Blob([head, colours, inside], { type: 'image/webp' }),
       });
       if (parts.length > LIMITS.heavyFrames) return null;
     }
@@ -135,9 +165,25 @@ function readWebp(b: Bytes): Moving | null {
   }
   return { width: 1 + u24(24), height: 1 + u24(27), parts };
 }
-/** An animated WebP or PNG; null for anything else, or when it does not move, or is not whole. */
-export function readMoving(b: Uint8Array): Moving | null {
-  const type = imageType(b),
-    m = type === 'image/png' ? readPng(b as Bytes) : type === 'image/webp' && b.length > 30 ? readWebp(b as Bytes) : null;
-  return m && m.parts.length > 1 ? m : null;
+/** It says that it moves: as browsers do, before its first picture. Its beginning is enough. */
+export function saysMoving(b: Uint8Array): boolean {
+  const type = imageType(b);
+  if (type === 'image/webp') return b.length > 30 && word(b, 12) === 'VP8X' && !!(b[20] & 2);
+  if (type !== 'image/png') return false;
+  const d = new DataView(b.buffer, b.byteOffset, b.length);
+  for (let i = 8; i + 8 <= b.length; i += 12 + d.getUint32(i)) {
+    if (word(b, i + 4) === 'acTL') return true;
+    if (word(b, i + 4) === 'IDAT') return false;
+  }
+  return false;
 }
+/** An animated WebP or PNG; null for anything else or one that has a single picture; « unread »: it says it moves, and is cut or beyond what is read. */
+export function readMoving(b: Uint8Array): Moving | 'unread' | null {
+  if (!saysMoving(b)) return null;
+  const m = imageType(b) === 'image/png' ? readPng(b as Bytes) : readWebp(b as Bytes);
+  return !m?.parts.length ? 'unread' : m.parts.length > 1 ? m : null;
+}
+export const moves = (b: Uint8Array): boolean => {
+  const m = readMoving(b);
+  return !!m && m !== 'unread';
+};

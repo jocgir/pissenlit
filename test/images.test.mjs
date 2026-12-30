@@ -221,7 +221,23 @@ test('files made to harm end there, and never for long', () => {
     Buffer.from([255, 255, 255, 255]),
     Buffer.alloc(40),
   ]);
-  assert.equal(readMoving(new Uint8Array(webp)), null);
+  assert.equal(readMoving(new Uint8Array(webp)), 'unread');
+  assert.equal(readMoving(new Uint8Array(good.subarray(0, good.length - 40))), 'unread');
+  assert.equal(readMoving(new Uint8Array(apng(4, 4, turns(1)))), null);
+  // A frame of 2 by 2 that holds one of 16383 by 16383 is not opened; of its own size, it is read, whatever follows the end.
+  const bomb = side => {
+    const frame = Buffer.from([0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 100, 0, 0, 0]),
+      n = (side - 1) | ((side - 1) << 14),
+      inside = Buffer.concat([
+        Buffer.from('VP8L'),
+        Buffer.from([10, 0, 0, 0, 0x2f, n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >> 24) & 255, 0, 0, 0, 0, 0]),
+      ]),
+      one = Buffer.concat([Buffer.from('ANMF'), Buffer.from([frame.length + inside.length, 0, 0, 0]), frame, inside]),
+      all = Buffer.concat([Buffer.from('WEBPVP8X'), Buffer.from([10, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 1, 0, 0]), one, one]);
+    return new Uint8Array(Buffer.concat([Buffer.from('RIFF'), Buffer.from([all.length, 0, 0, 0]), all, Buffer.from('chez Fanny, 16 o')]));
+  };
+  assert.equal(readMoving(bomb(16383)), 'unread');
+  assert.equal(readMoving(bomb(2)).parts.length, 2);
 });
 
 test('what is transparent is white, not black; a very large one is whole', { skip }, async () => {
@@ -259,6 +275,17 @@ test('what is transparent is white, not black; a very large one is whole', { ski
   );
 });
 
+test('a photo that is cut is refused, large or not; a thin line on nothing is a drawing', { skip }, async () => {
+  const d = await plant('Coupée');
+  await visit(`${site}/#d=${d.id}`, '#photo');
+  const said =
+    await page(`const put = async b => { const t = new DataTransfer(); t.items.add(new File([b], 'x')); q('#photo').files = t.files; q('#toast').textContent = ''; q('#photo').dispatchEvent(new Event('change', { bubbles: true })); await until(() => q('#toast').textContent || q('[role=alert]')?.textContent); return q('#toast').textContent + (q('[role=alert]')?.textContent ?? ''); };
+    const out = []; for (const [w, h] of [[2000, 1000], [9000, 4000]]) { const c = new OffscreenCanvas(w, h), x = c.getContext('2d'); for (let i = 0; i < 400; i++) { x.fillStyle = 'hsl(' + i * 7 + ' 80% 50%)'; x.fillRect((i * 97) % w, (i * 61) % h, 300, 300); } const b = await c.convertToBlob({ type: 'image/jpeg' }); out.push(await put(b.slice(0, b.size / 2))); }
+    const c = new OffscreenCanvas(1600, 1600), x = c.getContext('2d'); x.fillRect(801, 0, 1, 1600); const line = await c.convertToBlob({ type: 'image/png' }); const t = new DataTransfer(); t.items.add(new File([line], 'x.png')); q('#photo').files = t.files; q('#photo').dispatchEvent(new Event('change', { bubbles: true })); await until(() => q('#big img[src*="/photos/"]')); return out`);
+  for (const s of said) assert.match(s, /ne s'ouvre pas/);
+  assert.equal((await photos('Coupée')).length, 1);
+});
+
 test('turned as the camera says', { skip }, async () => {
   const d = await plant('Tournée');
   await visit(`${site}/#d=${d.id}`, '#photo');
@@ -279,7 +306,12 @@ test('the photo of a page is made lighter too; one far too heavy is said to be',
     await page("q('#foundForm .btn').click(); await until(() => q('#done'))");
     return page("return q('#toast').textContent");
   };
-  await link('page');
+  // Both buttons, one after the other: one dream.
+  await visit(`${site}/?twice#import&url=${encodeURIComponent('https://photos.exemple.com/page')}`, '#foundForm');
+  await page(
+    "const [a, b] = q('#foundForm').querySelectorAll('.row .btn'); a.click(); await until(() => q('#foundForm').inert); await until(() => q('#done'))",
+  );
+  assert.equal((await call('GET', '/list')).dreams.filter(d => d.title === 'Un kayak').length, 1);
   const [p] = await photos('Un kayak');
   const b = await kept(p);
   assert.ok(b.length < 1_000_000 && b[0] === 0xff);

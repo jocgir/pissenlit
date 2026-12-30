@@ -293,7 +293,7 @@ export type Progress = (done: number) => void;
 /** An image that moves, lighter: the photo and its video, in one. Throws Unable, or the reason of `stop`. */
 export async function lighter(b: Uint8Array, stop?: AbortSignal, progress: Progress = () => {}): Promise<Uint8Array<ArrayBuffer>> {
   const m = imageType(b) === 'image/gif' ? null : readMoving(b);
-  if (!m && imageType(b) !== 'image/gif') throw new Unable('does not move');
+  if (m === 'unread' || (!m && imageType(b) !== 'image/gif')) throw new Unable('does not move');
   const [W, H] = m ? [m.width, m.height] : sizeOf(b);
   if (b.length > LIMITS.heavyBytes || !W || !H || W * H > LIMITS.heavyScreen) throw new Unable('too big');
   // What it holds, first: how long, and how many pictures, without drawing them.
@@ -348,7 +348,6 @@ export const drawn = (m: Moving, times: number[]): Drawn =>
       if (!p.w || !p.h || p.x + p.w > m.width || p.y + p.h > m.height) throw new Unable('broken');
       const image = await createImageBitmap(p.image()),
         before = p.after === 'back' ? on.getImageData(p.x, p.y, p.w, p.h) : null;
-      if (image.width !== p.w || image.height !== p.h) throw new Unable('broken');
       if (!p.over) on.clearRect(p.x, p.y, p.w, p.h);
       on.drawImage(image, p.x, p.y);
       image.close();

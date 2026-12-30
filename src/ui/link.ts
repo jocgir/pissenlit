@@ -107,20 +107,26 @@ function found(page: PageRead, list: ListView): void {
   f.onsubmit = e => {
     e.preventDefault();
     const b = (e.submitter ?? $('.btn', f)) as HTMLButtonElement;
-    void busy(b, () =>
-      plant(
-        {
-          title: val('#title'),
-          category: val('#category'),
-          since: sinceValue(),
-          url: page.url,
-          photoUrl: photo ? null : page.image,
-          inbox: b.value === 'keep',
-          audience: audienceValue(),
-        },
-        photo ? [photo] : [],
-        () => {},
-      ),
-    );
+    void busy(b, async () => {
+      // The other button too: it would make a second one.
+      f.inert = true;
+      try {
+        await plant(
+          {
+            title: val('#title'),
+            category: val('#category'),
+            since: sinceValue(),
+            url: page.url,
+            photoUrl: photo ? null : page.image,
+            inbox: b.value === 'keep',
+            audience: audienceValue(),
+          },
+          photo ? [photo] : [],
+          () => {},
+        );
+      } finally {
+        f.inert = false;
+      }
+    });
   };
 }

@@ -28,6 +28,7 @@ import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
 import { askInto, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
+import { during } from './garden/lock.ts';
 import { Changed, inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
@@ -355,13 +356,16 @@ export async function plant(b: DreamInput, photos: Blob[], made: () => void): Pr
   // The page's own photo comes here first, to be made lighter as any other. In a locked category, asking for it tells the server
   // which one it is: not by itself.
   let lost = '';
-  if (photoUrl && (!isLocked(what.category) || confirm(tx('paste.askSite'))))
-    try {
-      photos = [await download('/photo', { url: photoUrl }), ...photos];
-    } catch (e) {
-      lost = tx('photo.notSaved', { why: tx((e as Error).message === '413' ? 'photo.tooBig' : 'photo.unreadable') });
-    }
-  const why = lost || (await sendPhotos(d.id, 'dream', photos)).failed;
+  await during(async () => {
+    if (photoUrl && (!isLocked(what.category) || confirm(tx('paste.askSite'))))
+      try {
+        photos = [await download('/photo', { url: photoUrl }), ...photos];
+      } catch (e) {
+        lost = tx('photo.notSaved', { why: tx((e as Error).message === '413' ? 'photo.tooBig' : 'photo.unreadable') });
+      }
+    const { failed } = await sendPhotos(d.id, 'dream', photos);
+    lost ||= failed;
+  });
   if (here === location.hash) go(b.inbox ? '' : href(MINE, 'd', d.id).slice(1));
-  toast(why || tx(b.inbox ? 'link.kept' : 'dream.planted'), why ? 8000 : 2600, !!why);
+  toast(lost || tx(b.inbox ? 'link.kept' : 'dream.planted'), lost ? 8000 : 2600, !!lost);
 }

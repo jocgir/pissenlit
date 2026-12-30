@@ -120,6 +120,9 @@ export const LIMITS = {
   gifPixels: 40_000_000,
   /** A GIF too heavy to be kept, that the page makes a short video of (src/ui/lighter.ts): its bytes, its screen's pixels, its frames,
    * and all their pixels, drawn one at a time. */
+  /** A photo opened whole at once; beyond, only as it is drawn; and the most that is. In pixels. */
+  photoWhole: 25_000_000,
+  photoPixels: 400_000_000,
   heavyBytes: 30_000_000,
   heavyScreen: 4_000_000,
   heavyFrames: 3000,
