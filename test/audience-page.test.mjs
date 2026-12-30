@@ -39,6 +39,8 @@ const TOOLS = `const box = t => [...document.querySelectorAll('#ticks input')].f
   // Without the keyboard where it was: the dialog would give it back there as it closes, before the change is told of.
   const ask = a => { document.activeElement.blur(); q('#to [data-to=' + a + ']').click(); return q('dialog[open]'); };
   const confirm = async () => { q('dialog .btn').click(); await until(() => !q('dialog') && document.activeElement.id === 'done'); };
+  // Said at once, over once the list is read again: asked before that, a change would be about dreams as they were, and refused.
+  const undo = async () => { document.activeElement.blur(); q('#undo').click(); await until(() => !q('#undo') && document.activeElement.id === 'done'); };
   const text = s => q(s).innerText.replace(/\\s+/g, ' ').trim();
   const rows = () => [...document.querySelectorAll('#ticks .chk > span')].map(e => e.innerText.replace(/\\n+/g, ' | '));`;
 const run = script => page(TOOLS + script);
@@ -186,7 +188,7 @@ test('a page left open: what changed elsewhere is left alone and said, on the wa
   ]);
   await call('PUT', '/dreams/' + walk, { audience: 'private' });
   assert.equal(
-    await run("q('#undo').click(); await until(() => !q('#undo')); return text('#done')"),
+    await run("await undo(); return text('#done')"),
     "1 rêve est redevenu comme avant. 1 rêve modifié ailleurs entre-temps n'a pas été touché.",
   );
   // My list shared with someone more since: nobody the page did not name.
@@ -230,7 +232,7 @@ test('undone: the journal too; someone who has left meanwhile is not put back, a
   assert.equal(await journal(), undefined);
   app.sql('PL', "UPDATE members SET active=0 WHERE id='m-max'");
   assert.match(
-    await run("q('#undo').click(); await until(() => !q('#undo')); return text('#done')"),
+    await run("await undo(); return text('#done')"),
     /1 rêve est redevenu comme avant\. Vous ne pouvez plus partager avec certaines/,
   );
   assert.deepEqual([(await now())['Une surprise pour Fanny'], await journal()], ['some Fanny', ['Lu']]);
@@ -260,7 +262,7 @@ test('undone: a note written meanwhile for someone who reads the journal stays t
         ?.journal?.map(x => x.text)
         .sort(),
     note = text => call('POST', `/dreams/${id}/notes`, { text, readers: ['m-fanny'] }),
-    undo = () => run("q('#undo').click(); await until(() => !q('#undo'))");
+    undo = () => run('await undo()');
   await call('PUT', '/dreams/' + id, { shares: [{ ...FANNY, journal: { notes: [] } }] });
   await at();
   await note('Avant');
@@ -286,10 +288,7 @@ test('the answer lost once it is done: said as done, with « Undo », which may 
     '1 rêve suit maintenant votre liste.',
   );
   assert.equal((await now())['Marcher Compostelle'], 'list');
-  assert.equal(
-    await run(`${lose} q('#undo').click(); await until(() => !q('#undo')); return text('#done')`),
-    '1 rêve est redevenu comme avant.',
-  );
+  assert.equal(await run(`${lose} await undo(); return text('#done')`), '1 rêve est redevenu comme avant.');
   assert.equal((await now())['Marcher Compostelle'], 'private');
   // Nothing answers any more, and one gives up: what the page shows is what is.
   await run(`const real = window.fetch; tick('Marcher Compostelle'); ask('list');
@@ -412,7 +411,7 @@ test('in every language, all of it fits a phone', { skip }, async () => {
       await confirm(); out.push(w(), cut('#acts')); return out`);
     titles.add(title);
     assert.deepEqual(wide, [375, [], [], true, [], true, [], true, 375, []], lang);
-    await run("q('#undo').click(); await until(() => !q('#undo'))");
+    await run('await undo()');
     await visit(`${site}/?${++n}#share`, '#whoCard');
     assert.equal(await page('return document.documentElement.scrollWidth'), 375, lang);
   }
