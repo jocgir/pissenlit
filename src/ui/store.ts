@@ -122,8 +122,11 @@ export async function aboutGarden(p: Place): Promise<void> {
     await learn(p.id, asking?.path === path ? asking.at : kept?.path === path ? kept.asked : Date.now());
   } else if (!owns || Date.now() - owns.at > FRESH) await ask('/list', () => false).catch(() => {});
 }
-/** Whether I have a garden, closed, that may be spoken of: hidden, nothing says that there is one. */
-export const closedGarden = (): boolean => !mine() && !!owns?.garden && !owns.garden.hidden && Date.now() - owns.at <= FRESH;
+/**
+ * Whether I have a garden, closed, that may be spoken of: hidden, nothing says that there is one. What was fresh enough not to be
+ * asked again (aboutGarden) still is once the page is there: that takes LONGEST at most.
+ */
+export const closedGarden = (): boolean => !mine() && !!owns?.garden && !owns.garden.hidden && Date.now() - owns.at <= FRESH + LONGEST;
 /** A list as it was last read, however long ago, to show at once what is then read again (behind); null when there is none. */
 export function already(p: Place): ListView | null {
   if (p.kind === 'garden') {

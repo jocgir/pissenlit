@@ -123,6 +123,9 @@ export function asGuests(host: HTMLElement, p: Place & { kind: 'as' }, who: stri
           const on = $('#apart > :first-child') ?? $('h1');
           on.tabIndex = -1;
           on.focus({ preventScroll: true });
+          // The line may have been under the list: what comes instead is above it.
+          const { top, bottom } = on.getBoundingClientRect();
+          if (top < 0 || bottom > innerHeight) on.scrollIntoView({ block: 'center' });
         })
         .catch(oops);
     return;

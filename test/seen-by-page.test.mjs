@@ -555,6 +555,26 @@ test('the preview does not wait for my own list: the line comes after, and moves
   assert.equal(n, 0);
 });
 
+test('the garden opened from the line under the list: what it adds is on the screen', { skip }, async () => {
+  await goTo('shared', 'main');
+  const r = await page(`await settled(); const f = window.fetch; let go; const till = new Promise(r => (go = r));
+    window.fetch = async (u, o) => { if (String(u).endsWith('/api/list')) await till; return f(u, o); };
+    document.head.append(Object.assign(document.createElement('style'), { textContent: '#results { min-height: 3000px }' }));
+    location.hash = 'as=m-fanny'; await until(() => q('#results .tile')); await wait(400); go(); const b = await until(() => q('#results + #apart .btn'));
+    b.scrollIntoView({ block: 'end' }); const was = scrollY; b.click(); await until(() => q('dialog #gPass')); ${enter(PASS)}
+    await until(() => q('#apart .tile') && document.activeElement.matches('#apart > *')); await wait(100);
+    const { top, bottom } = document.activeElement.getBoundingClientRect(); return [was > 0, top >= 0 && bottom <= innerHeight]`);
+  assert.deepEqual(r, [true, true]);
+});
+
+test('my own list grows old while the preview is on its way: the line is there all the same', { skip }, async () => {
+  await goTo('as=m-fanny', '#apart .btn');
+  await page(`await settled(); const f = window.fetch; let go; const till = new Promise(r => (go = r));
+    window.fetch = async (u, o) => { if (String(u).endsWith('/list/as/m-max')) await till; return f(u, o); };
+    location.hash = 'as=m-max'; await wait(400); const now = Date.now.bind(Date); Date.now = () => now() + 21000; go();
+    await until(() => q('.seeing')?.innerText.includes('Max') && q('#apart .btn'))`);
+});
+
 test('hidden on another device, the garden is no longer spoken of once the list is read again', { skip }, async () => {
   await goTo('as=m-fanny', '#apart .btn');
   await J.call('PUT', '/list', { hideGarden: true });
