@@ -18,6 +18,7 @@ import { arrange, gallery } from './gallery.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, href, MINE, removeNote, update, type Place } from './store.ts';
+import { bindSteps, skip, steps as ways } from './trail.ts';
 import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
 const NOT_ASKED: Draft = { done: false, dOn: '', dThanks: '', dMemory: '' };
@@ -98,6 +99,7 @@ export async function viewDream(p: Place, id: string): Promise<void> {
   if (!o) return;
   let d = o.list.dreams.find(x => x.id === id);
   if (!d) {
+    if (skip(p, id, o.list)) return;
     // The page of a dream of the garden, loaded again: it cannot tell. Hidden, the garden is not named.
     if (o.list.categories.some(c => c.locked)) return viewDoor('');
     fatal(tx('dream.gone'), o.nav);
@@ -147,7 +149,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   // Neither the browser's history nor its tabs say what is read.
   if (secret) document.title = tx('layout.appName');
   else pageTitle(d.title);
-  app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${secret ? 'data-garden spellcheck="false"' : ''}><p><a href="${p.kind === 'garden' ? href(p) : href(p, 'c', placeIn(list.categories, d))}">‹ ${esc(categoryOf(list, d))}</a></p><div class="dream"><div>
+  app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${secret ? 'data-garden spellcheck="false"' : ''}><p><a href="${p.kind === 'garden' ? href(p) : href(p, 'c', placeIn(list.categories, d))}">‹ ${esc(categoryOf(list, d))}</a></p>${ways(p, d, list)}<div class="dream"><div>
   <div id="big"></div>
   <div class="row mt">${both ? `<button type="button" class="btn ghost" id="flip">${h('dream.seeDream')}</button>` : ''}${
     own
@@ -165,6 +167,13 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   // Which drawing of the page this is.
   const mark = String(++drawn);
   $('main').dataset.of = mark;
+  bindSteps(p, () =>
+    lots
+      ? tx('dream.waitPhotos')
+      : $$<HTMLInputElement>('.add :is(input, textarea)').some(e => e.value.trim())
+        ? tx('dream.waitTyped')
+        : '',
+  );
   /** The photos on screen: the memory's or, turned over, the dream's. */
   const shown = (x: Dream): Photo[] => ($('#flip')?.dataset.on === '1' ? x.photos : photosOf(x));
   show(d, shown(d));

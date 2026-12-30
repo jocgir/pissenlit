@@ -13,6 +13,7 @@ import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
+import { follow } from './trail.ts';
 import { firstPhotos, rotateTiles } from './rotate.ts';
 import { drawing, LOCK, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
@@ -100,6 +101,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
       const text = flat([d.title, categoryOf(list, d), d.why, d.memory].join(' '));
       return (!filter || d.status === filter) && words.every(w => text.includes(w));
     });
+  follow(p, ds);
   if (words.length || filter) {
     flow(host, `<h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${cards(ds, p)}`, ds);
     return;
@@ -236,7 +238,10 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
   }</div></div>${secret ? '<div id="gNotes"></div>' : ''}<p class="soft">${h('home.oldestFirst')}</p><div id="results"></div></main>${footer()}`;
   if (g) gardenNotes($('#gNotes'), g);
   const host = $('#results');
-  const show = (ds: Dream[]): void => flow(host, cards(ds, p), ds);
+  const show = (ds: Dream[]): void => {
+    follow(p, ds);
+    flow(host, cards(ds, p), ds);
+  };
   const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
   show(ds);
   if (secret) void asTheyOpen(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id) ?? []))), g ?? undefined);

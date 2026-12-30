@@ -20,6 +20,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement
   quand il n'y en a aucune. Sur la page d'un rêve, elles se suivent jusqu'à ce qu'on les arrête ou qu'on en
   choisisse une. Les réglages rendent les deux plus rapides, plus lentes ou immobiles, sur cet appareil.
+- **D'un rêve à l'autre** : deux boutons, ou un doigt qui glisse ailleurs que sur les photos, dans l'ordre de la liste d'où l'on
+  vient (une catégorie, une recherche, toute la liste). La suite s'arrête aux deux bouts, et « Retour » ramène à cette liste, là où on l'a
+  quittée. Les rêves d'une catégorie verrouillée ne se suivent qu'entre eux.
 - **Les GIF animés**, jusqu'à 1 Mo, 1600 pixels de côté, 500 images et 40 millions de pixels en tout; d'un plus lourd, l'app
   propose de garder la première image. Ils sont envoyés tels quels, sans leurs commentaires ni leur XMP, et restent fixes
   là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé est ajouté par sa première image.

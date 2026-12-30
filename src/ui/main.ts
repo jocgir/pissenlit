@@ -21,6 +21,7 @@ import { forgetSearch, viewCategory, viewList, viewShared } from './list.ts';
 import { viewDream } from './dream.ts';
 import { viewForm } from './form.ts';
 import { startDrops } from './drop.ts';
+import { backTo } from './trail.ts';
 import { startGifs } from './gif.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
@@ -43,16 +44,22 @@ document.head.append(style);
 
 let searched = '',
   shown = '';
-function show(): Promise<void> {
+async function show(): Promise<void> {
+  const back = shown === location.hash ? null : backTo(shown);
+  // The same page drawn again (another language, a change made in it) stays where it was scrolled; a list one comes back to
+  // goes where it was left.
+  if (shown !== location.hash && !back) scrollTo(0, 0);
+  shown = location.hash;
+  await view();
+  back?.();
+}
+function view(): Promise<void> {
   const h = new URLSearchParams(location.hash.slice(1)),
     place = placeOf(h),
     edit = h.get('edit'),
     manage = h.get('manage'),
     dream = h.get('d'),
     category = h.get('c');
-  // The same page drawn again (another language, a change made in it) stays where it was scrolled.
-  if (shown !== location.hash) scrollTo(0, 0);
-  shown = location.hash;
   if (searched !== href(place)) forgetSearch();
   searched = href(place);
   // What a garden holds is behind its door: once open, the same address is drawn.
