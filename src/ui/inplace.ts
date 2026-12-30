@@ -83,9 +83,22 @@ interface Open {
 }
 
 const J = JSON.stringify;
+/** The same whatever the order of its parts, and those that say nothing left out. */
+const plain = (v: unknown): string =>
+  J(v, (_, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x)
+      ? Object.fromEntries(
+          Object.entries(x)
+            .filter(([, y]) => y !== null && y !== undefined)
+            .sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : x,
+  ) ?? '';
 const DRAFT = 'in:';
 let page: Page | null = null;
 let live: Open[] = [];
+/** The dreams on their way into a locked category or out of it: whatever draws their page, nothing is typed there. */
+const leaving = new Set<string>();
 /** Nothing of a garden stays here once it is closed: what was typed is sealed with it. */
 onClose(() => {
   live = live.filter(e => !inGarden(e.d));
@@ -134,6 +147,7 @@ const ends = (i: HTMLInputElement): { from: number | null; to: number | null } =
 /** Once it is drawn: what was open takes its place again, and what was not saved the last time comes back. */
 export function bindInPlace(p: Page): void {
   page = p;
+  if (leaving.has(p.d.id)) $('main').inert = true;
   live = live.filter(e => e.d.id === p.d.id);
   for (const e of live) {
     const f = usable(e.f.key, p.d);
@@ -168,13 +182,20 @@ export function bindInPlace(p: Page): void {
       e.theirs = { v: v2, d: p.d };
     }
     live.push(e);
-    void build(e);
+    void build(e).then(() => {
+      // A choice that the server had just before the page was left.
+      if (!f.panel || !e.box || plain(read(e)) !== plain(f.now(p.d))) return;
+      unkeep(p.d, key);
+      close(e, false);
+    });
   }
 }
 /** Whether anything is being typed on the page, but for this one. */
 const typing = (but: Open): boolean =>
   live.some(e => e !== but && (e.raw !== null || !!e.stuck)) ||
-  $$<HTMLInputElement>('.add :is(input, textarea)').some(i => i.type !== 'checkbox' && !!i.value.trim());
+  $$<HTMLInputElement>('.add :is(input, textarea), #say textarea').some(i => i.type !== 'checkbox' && !!i.value.trim()) ||
+  // What the form once began of it: its page says so.
+  (!inGarden(but.d) && !!readDraft(but.d.id));
 /** Whether something here is still to save, that leaving the page by the arrows would set aside. */
 export const unsaved = (): boolean => live.some(e => !!e.stuck || (!!e.f.panel?.asks && e.raw !== null));
 /** The words of a step, a note or a memory that is no longer there: in the field of a new one, if it is free. A choice is dropped. */
@@ -464,13 +485,19 @@ function cancel(e: Open): void {
 const released = async (): Promise<void> => {
   if (down) await new Promise<void>(r => ups.push(r));
   // Nor the word being composed, in Japanese say, in another field.
-  if (composing) await new Promise(r => addEventListener('compositionend', r, { once: true }));
+  while (composing?.isConnected) await new Promise(r => setTimeout(r, 50));
   await new Promise(r => setTimeout(r));
 };
 
+/** Whether anything can be done on the page of a dream, wherever it is drawn. */
+function hold(id: string, on: boolean): void {
+  if (on) leaving.add(id);
+  else leaving.delete(id);
+  if (page?.d.id === id && $('main')) $('main').inert = on;
+}
 /** Saves it, if it says something else. `back`: by a key or a button, not by leaving it. */
 async function commit(e: Open, back = false): Promise<void> {
-  if (e.saving || !e.box) return;
+  if (e.saving || !e.box || !live.includes(e)) return;
   const { f, d } = e;
   let v = read(e);
   if (v === undefined) {
@@ -505,19 +532,19 @@ async function commit(e: Open, back = false): Promise<void> {
     if (!away) put(d, f.key, J([e.raw, e.was]));
   }
   const kept = e.raw,
-    main = away ? $('main') : null,
     from = e.theirs ? (page?.d ?? d) : d;
   e.saving = true;
   e.stuck = '';
   e.theirs = undefined;
   tell(e);
   // Whatever would be typed there would stay behind, in clear.
-  if (main) main.inert = true;
+  if (away) hold(d.id, true);
   try {
     if (f.ask) {
       v = await f.ask(v, d);
       if (v === null) {
         e.saving = false;
+        if (away) hold(d.id, false);
         cancel(e);
         return;
       }
@@ -529,10 +556,10 @@ async function commit(e: Open, back = false): Promise<void> {
   } catch (x) {
     e.saving = false;
     failed(e, x);
-    if (main) main.inert = false;
+    if (away) hold(d.id, false);
     if (back && e.box) inputs(e.box)[0]?.focus({ preventScroll: true });
   } finally {
-    if (main) main.inert = false;
+    if (away) hold(d.id, false);
   }
 }
 const here = (e: Open): boolean => page?.d.id === e.d.id && !!$('.dream');
@@ -551,6 +578,7 @@ function saved(e: Open, x: Dream, v: unknown, raw: string | null, back: boolean)
   close(e, false);
   if (there && x.id !== e.d.id) {
     // Those only opened: nothing more is sent of the dream it was.
+    letGo();
     live = [];
     page!.moved(x);
     return;
@@ -567,7 +595,8 @@ function saved(e: Open, x: Dream, v: unknown, raw: string | null, back: boolean)
   toast(tx('inplace.saved'), 0, false, () => {
     // From what the server made of it: a link gets its « https:// ».
     void inTurn(async () => {
-      const y = await f.send(was, f.now(x) ?? v, x);
+      // A step has no other name than its words, which another may have too.
+      const y = await f.send(was, f.key.startsWith('step:') ? v : (f.now(x) ?? v), x);
       await f.back?.(y, e.d).catch(() => {});
       return y;
     }).then(
@@ -623,9 +652,22 @@ function open(key: string, caret?: number): void {
 const FAR = 10;
 const LONG = 500;
 let down = false;
-let composing = false;
-addEventListener('compositionstart', () => (composing = true), true);
-addEventListener('compositionend', () => (composing = false), true);
+/** The field a word is being composed in. One that is taken away says no end. */
+let composing: Element | null = null;
+addEventListener(
+  'compositionstart',
+  e => {
+    composing = e.target as Element;
+  },
+  true,
+);
+addEventListener(
+  'compositionend',
+  () => {
+    composing = null;
+  },
+  true,
+);
 const ups: (() => void)[] = [];
 let press: { x: number; y: number; at: number; selected: boolean; touch: boolean; editing: boolean } | null = null;
 const selecting = (): boolean => getSelection()?.isCollapsed === false;

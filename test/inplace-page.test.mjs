@@ -544,6 +544,63 @@ test('into a locked category: nothing else unsaved is left behind, nor typed mea
   assert.doesNotMatch(await stored(), /pas encore|phare/);
 });
 
+test('left and come back to during that move: nothing can be typed there; a message begun stops it; « no » gives the keyboard back', {
+  skip,
+}, async () => {
+  await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
+  await page(`${enter} location.hash = 'd=${id}'; await until(() => q('.dream')); window.confirm = () => false`);
+  await page("type('#addNote textarea', 'un mot')");
+  const lock = "q('.inplace [value=garden]').click();";
+  await pen('category');
+  await page(`${lock} await until(() => q('.inplace .err')); q('.inplace [data-no]').click()`);
+  await page("type('#addNote textarea', '')");
+  await pen('category');
+  await page(`${lock} await until(() => !q('.inplace'))`);
+  assert.equal(await page(`return document.activeElement === ${at('category')}.querySelector('[data-edit]')`), true);
+  await pen('category');
+  await page(`window.confirm = () => true; hold('/garden'); ${lock} await asked('/garden'); location.hash = 'c=travel'; await until(() => q('.list'));
+    location.hash = 'd=${id}'; await until(() => q('.dream') && q('main').inert); free('/garden');
+    await until(() => q('.dream') && !location.hash.includes('${id}') && !q('main').inert); await settled()`);
+  assert.equal(await now(), undefined);
+});
+
+test('a choice saved just as the page was left asks nothing; Undo of a step leaves its twin alone', { skip }, async () => {
+  await cut('/dreams/');
+  await pen('status');
+  await page("q('.inplace [value=planned]').click(); await until(() => q('.inplace .err'))");
+  await call('PUT', '/dreams/' + id, {
+    status: 'planned',
+    steps: [
+      { text: 'A', done: false },
+      { text: 'A', done: false },
+    ],
+  });
+  await open();
+  await sleep(200);
+  assert.deepEqual([await opened(), await stored()], [null, '[{},{}]']);
+  await pen('step:1');
+  await put('step:1', 'B');
+  await key('Enter');
+  await shut();
+  await page("q('#toast button').click()");
+  await toast('comme avant');
+  assert.deepEqual(
+    (await now()).steps.map(s => s.text),
+    ['A', 'A'],
+  );
+});
+
+test('a word being composed as the page is left holds nothing back', { skip }, async () => {
+  await pen('why');
+  await page(
+    `q('.inplace textarea').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); location.hash = 'c=travel'; await until(() => q('.list')); location.hash = 'd=${id}'; await until(() => q('.dream'))`,
+  );
+  await pen('status');
+  await page("q('.inplace [value=planned]').click()");
+  await shut();
+  assert.equal((await now()).status, 'planned');
+});
+
 test('the garden closed while its categories are offered: only « Locked » is', { skip }, async () => {
   await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
   const name = await page(`${enter} location.hash = 'd=${id}'; await until(() => q('.dream')); return true`);
