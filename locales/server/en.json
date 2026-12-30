@@ -25,6 +25,7 @@
   "list.noLink": "This link no longer works. Ask the person who gave it to you for a new one.",
   "share.bad": "This sharing choice is not valid.",
   "share.notMine": "You can share only with your groups, their sub-groups and their members.",
+  "share.changed": "The sharing has changed meanwhile. Check who will see these dreams, then try again.",
   "photo.tooBig": "The photo is too large.",
   "photo.badType": "This file is not a photo (JPEG, PNG, WebP or GIF).",
   "photo.full": "Your photos take up all the space available. Remove one to add another.",

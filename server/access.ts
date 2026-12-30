@@ -142,29 +142,31 @@ function journalWanted(x: unknown): JournalInput | null {
   const notes = (x as { notes?: unknown }).notes;
   return Array.isArray(notes) && notes.every(n => typeof n === 'string') ? { notes } : fail(400, 'share.bad');
 }
-/**
- * The shares chosen, checked: each one of my groups, or a family or an active person of one. Anything in a group that is
- * not mine is refused; a family or a person no longer in Potluck is dropped.
- */
-export async function chosenShares(env: Env, me: Account, dreamId: string, raw: unknown): Promise<ShareWanted[]> {
-  if (!Array.isArray(raw) || raw.length > LIMITS.shares) fail(400, 'share.bad');
-  const wanted = new Map<string, ShareKind>(),
-    journal = new Map<string, JournalInput | null>();
+/** The shares a request asks for, each once; not yet whether one may share with them. */
+export function sharesAsked(raw: unknown): { kind: ShareKind; id: string; journal: JournalInput | null }[] {
+  if (!Array.isArray(raw) || raw.length > LIMITS.shares) return fail(400, 'share.bad');
+  const out = new Map<string, { kind: ShareKind; id: string; journal: JournalInput | null }>();
   for (const x of raw as (Partial<ShareInput> | null)[]) {
     if (!x || typeof x.id !== 'string' || !x.id || !KINDS.includes(x.kind as ShareKind)) return fail(400, 'share.bad');
-    wanted.set(x.id, x.kind as ShareKind);
-    journal.set(x.id, journalWanted(x.journal));
+    out.set(x.id, { kind: x.kind as ShareKind, id: x.id, journal: journalWanted(x.journal) });
   }
-  if (!wanted.size) return [];
+  return [...out.values()];
+}
+/**
+ * The group each of these is in: one of my groups, or a family or an active person of one. Anything in a group that is not
+ * mine is refused; a family or a person no longer in Potluck is left out.
+ */
+export async function targetsOfMine(env: Env, me: Account, wanted: Map<string, ShareKind>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!wanted.size) return out;
   const db = env.PL ?? fail(403, 'share.notMine'),
-    mine = (await reach(env, me.id)).groups,
-    out: ShareWanted[] = [];
+    mine = (await reach(env, me.id)).groups;
   const ids = (k: ShareKind) => [...wanted].filter(([, kind]) => kind === k).map(([id]) => id);
-  const add = (kind: ShareKind, target: string, group_id: string): void => {
+  const add = (target: string, group_id: string): void => {
     if (!mine.includes(group_id)) fail(403, 'share.notMine');
-    out.push({ dream_id: dreamId, kind, target, group_id, journal: journal.get(target) ?? null });
+    out.set(target, group_id);
   };
-  for (const g of ids('group')) add('group', g, g);
+  for (const g of ids('group')) add(g, g);
   for (const [kind, sql] of [
     ['family', 'SELECT id, group_id FROM families WHERE id'],
     ['member', 'SELECT id, group_id FROM members WHERE active=1 AND in_memory=0 AND id'],
@@ -172,9 +174,17 @@ export async function chosenShares(env: Env, me: Account, dreamId: string, raw: 
     const list = ids(kind);
     if (!list.length) continue;
     const found = await db.prepare(`${sql} ${inJson}`).bind(JSON.stringify(list)).all<{ id: string; group_id: string }>();
-    for (const x of found.results) add(kind, x.id, x.group_id);
+    for (const x of found.results) add(x.id, x.group_id);
   }
   return out;
+}
+/** The shares chosen for the list (dreamId '') or a dream, checked (targetsOfMine). */
+export async function chosenShares(env: Env, me: Account, dreamId: string, raw: unknown): Promise<ShareWanted[]> {
+  const asked = sharesAsked(raw),
+    groups = await targetsOfMine(env, me, new Map(asked.map(x => [x.id, x.kind])));
+  return asked.flatMap(({ kind, id, journal }) =>
+    groups.has(id) ? [{ dream_id: dreamId, kind, target: id, group_id: groups.get(id)!, journal }] : [],
+  );
 }
 /**
  * The statements that make the list's (dreamId '') or a dream's shares exactly these rows. A journal no longer shared, or

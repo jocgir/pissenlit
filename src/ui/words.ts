@@ -109,7 +109,6 @@ export function whoSees(d: Dream, list: ListView): string {
     (l.shares.length ? tx('who.list', { names: namesOf(l.shares) }) : tx('who.listNobody')) + (l.link ? '. ' + tx('who.listLink') : '')
   );
 }
-export const listNames = (list: ListView): string => (list.own?.shares.length ? namesOf(list.own.shares) : tx('form.nobodyYet'));
 /** Everyone who sees what follows my list, the secret link's included; empty when nobody does yet. */
 export const listSeers = (list: ListView): string =>
   namesOf([...(list.own?.shares ?? []), ...(list.own?.link ? [{ name: tx('who.anyLink') }] : [])]);

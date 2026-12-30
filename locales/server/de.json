@@ -25,6 +25,7 @@
   "list.noLink": "Dieser Link funktioniert nicht mehr. Bitte die Person, die ihn dir gegeben hat, um einen neuen.",
   "share.bad": "Diese Freigabe ist nicht gültig.",
   "share.notMine": "Du kannst nur mit deinen Gruppen, ihren Untergruppen und ihren Mitgliedern teilen.",
+  "share.changed": "Die Freigabe hat sich inzwischen geändert. Prüfe, wer diese Träume sehen wird, und versuche es noch einmal.",
   "photo.tooBig": "Das Foto ist zu groß.",
   "photo.badType": "Diese Datei ist kein Foto (JPEG, PNG, WebP oder GIF).",
   "photo.full": "Deine Fotos belegen den ganzen verfügbaren Platz. Entferne eines, um ein neues hinzuzufügen.",

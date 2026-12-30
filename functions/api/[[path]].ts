@@ -5,6 +5,7 @@
 import { pickLang, Refusal, type Lang } from 'descaps-common';
 import type { ErrorResponse } from '../../shared/api.ts';
 import { saveLang, sessionView } from '../../server/account.ts';
+import { saveAudience } from '../../server/audience.ts';
 import { accountRoute, authRoute, manageRoute } from '../../server/auth.ts';
 import * as categories from '../../server/categories.ts';
 import * as dreams from '../../server/dreams.ts';
@@ -35,6 +36,8 @@ for (const m of ['GET', 'POST'])
 
 on('GET', '/list', (env, req, b, p, lang) => dreams.listView(env, req, lang));
 on('PUT', '/list', (env, req, b) => dreams.saveList(env, req, b));
+on('PUT', '/list/audience', (env, req, b, p, lang) => saveAudience(env, req, b, lang));
+// For a page from before « Who sees what ».
 on('PUT', '/list/open', (env, req, b) => dreams.openDreams(env, req, b));
 on('PUT', '/list/link', (env, req, b) => dreams.saveLink(env, req, b));
 on('GET', '/list/as/:who', (env, req, b, { who }) => dreams.listAs(env, req, who));

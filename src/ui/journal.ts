@@ -29,7 +29,8 @@ function read(root: ParentNode): Choices {
 export const journalPicker = (shares: ShareView[]): string =>
   `<fieldset class="plain journals"><legend>${h('journal.title')}</legend><div data-rows></div><p class="hint">${h('journal.rule')}</p><input type="hidden" id="journals" value="${esc(JSON.stringify(choicesOf(shares)))}"></fieldset>`;
 
-const nameOf = (groups: ShareGroup[], t: ShareTarget): string => {
+/** A share's name, among my groups. */
+export const nameOf = (groups: ShareGroup[], t: ShareTarget): string => {
   for (const g of groups) {
     if (t.kind === 'group' && g.id === t.id) return tx('journal.whole', { name: g.name });
     const x = [...g.families, ...g.members].find(y => y.id === t.id);

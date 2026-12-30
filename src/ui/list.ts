@@ -223,7 +223,7 @@ export async function viewList(p: Place): Promise<void> {
           )
           .join('')}</div></div>`
       : ''
-  }<div id="results"></div></main>${footer()}`;
+  }${ds.length && p.kind === 'mine' ? `<p class="to-who"><a href="#who">${h('sees.title')}</a></p>` : ''}<div id="results"></div></main>${footer()}`;
   const host = $('#results');
   drawResults(host, list, p);
   bindInbox(list);

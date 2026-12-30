@@ -170,6 +170,18 @@ export interface ListView {
     garden: { at: number; hidden: boolean } | null;
   };
 }
+/** PUT /api/list/audience: who sees these dreams of mine from now on, all at once. */
+export interface AudienceInput {
+  /** Each dream once, as it was read (`updated`). `shares`: for « some » only. */
+  sets: { audience: Audience; shares?: ShareInput[]; dreams: { id: string; updated: string }[] }[];
+  /** What the page said of my list (the targets it is shared with, whether it has a secret link), to make a dream follow it. */
+  list?: { shares: string[]; link: boolean };
+}
+/** Those changed, and their new `updated`: any other asked for was changed elsewhere meanwhile, and left alone. */
+export interface AudienceResult {
+  updated: string;
+  done: string[];
+}
 /** POST /api/dreams/:id/erase: what was read of it; changed since, it is not erased. */
 export interface EraseInput {
   updated: string;
