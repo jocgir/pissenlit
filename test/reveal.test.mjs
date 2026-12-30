@@ -166,5 +166,7 @@ test('the person it is open to: the invitation, the door, and their own passphra
   await visit(`${site}/#garden=${garden.id}`, '#gOpen');
   await box('gOpen', 'gPass');
   await fill('gOpen', { gPass: FANNY });
+  // The card above it comes a moment later, and moves it down.
+  await page(`await until(() => q('#gDevice'))`);
   await box('gPassForm', 'gNow', 'gNew', 'gAgain');
 });
