@@ -31,6 +31,7 @@ import {
   theirs,
   whoOf,
 } from './open.ts';
+import { lossAccepted, lossOf } from './talk-loss.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden } from './vault.ts';
 
 /** Another device changed the same thing of a dream (or deleted it: null) since it was read here. */
@@ -445,6 +446,7 @@ async function erase(d: Dream): Promise<boolean> {
     notes: d.own!.notes.map(n => n.id),
     photos: photosIn(d).map(p => p.id),
     times: others(d).map(t => t.id),
+    talk: lossOf(d),
   };
   try {
     await api('POST', at(d.id) + '/erase', b);
@@ -499,6 +501,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
       const d = (await inClear()).find(x => x.id === id);
       if (!d) throw new Error(tx('dream.gone'));
       if (replaced(d, b)) throw new Changed(d);
+      if (!lossAccepted(d)) throw new Error(tx('talk.lossNew'));
       const from = fromDream(d);
       // Nothing of it may be cut short by what the garden makes sure of.
       const cut = (a: { source: string | null }, c?: Credit): boolean => a.source !== (c?.source ?? null);
@@ -526,6 +529,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
       }
       if (gone) {
         dropDraft(id);
+        dropDraft('talk:' + id);
         // This browser kept its photos: asked for again, they are no longer there.
         for (const url of urls.values()) void fetch(url, { credentials: 'same-origin', cache: 'reload' }).catch(() => {});
         if (!isOpen(g)) throw new Unopened();

@@ -96,6 +96,11 @@ export const LIMITS = {
   notes: 500,
   /** How many times a dream can have come true, the first one included. */
   times: 30,
+  /** A message of a discussion, how many it holds, and how many one person sends in a minute and in a day, everywhere. */
+  message: 2000,
+  messages: 500,
+  messagesMinute: 10,
+  messagesDay: 200,
   dreams: 1000,
   shares: 100,
   /** Categories of one's own, and the length of a name. */

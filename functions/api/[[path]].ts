@@ -10,6 +10,7 @@ import * as categories from '../../server/categories.ts';
 import * as dreams from '../../server/dreams.ts';
 import * as garden from '../../server/garden.ts';
 import { t } from '../../server/i18n.ts';
+import * as talk from '../../server/talk.ts';
 import type { Body, Env } from '../../server/types.ts';
 import { fail, HttpError, json } from '../../server/util.ts';
 
@@ -56,6 +57,11 @@ on('DELETE', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dre
 on('POST', '/dreams/:id/times', (env, req, b, { id }, lang) => dreams.addTime(env, req, id, b, lang));
 on('PUT', '/dreams/:id/times/:time', (env, req, b, { id, time }, lang) => dreams.saveTime(env, req, id, time, b, lang));
 on('DELETE', '/dreams/:id/times/:time', (env, req, b, { id, time }, lang) => dreams.removeTime(env, req, id, time, lang));
+on('GET', '/dreams/:id/talk', (env, req, b, { id }) => talk.readTalk(env, req, id));
+on('POST', '/dreams/:id/talk', (env, req, b, { id }) => talk.addMessage(env, req, id, b));
+on('PUT', '/dreams/:id/talk', (env, req, b, { id }) => talk.closeTalk(env, req, id, b));
+on('PUT', '/dreams/:id/talk/read', (env, req, b, { id }) => talk.markRead(env, req, id, b));
+on('DELETE', '/dreams/:id/talk/:message', (env, req, b, { id, message }) => talk.deleteMessage(env, req, id, message));
 on('PUT', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.putPhoto(env, req, id, kind, lang), true);
 on('PUT', '/dreams/:id/photos', (env, req, b, { id }, lang) => dreams.sortPhotos(env, req, id, b, lang));
 on('GET', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }) => dreams.getPhoto(env, req, id, photo));

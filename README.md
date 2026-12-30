@@ -28,12 +28,14 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   its first frame, if one says yes. They are sent as they are, without their comments or XMP, and stay still wherever nothing
   is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP is added as its first frame.
 - **A journal** per dream, for its owner alone unless they share it: per person or group, the notes to come or all of them; a note may stay for oneself alone.
+- **A discussion** per shared dream, under its steps: its owner and the signed-in people who see the dream read it and write
+  in it, words only. A dot marks the tile of a dream with a message not read yet; no email, no notification. See below.
 - **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
   Photos app. The garden never asks the server for an image by its address. « Paste a photo » does it
   on a phone or a tablet, read on the tap alone; when only an address was copied, it says so and fetches nothing.
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
-- **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
+- **Sharing**, read only but for the discussion: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
   secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
   A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
   « See as… » shows what someone really sees.
@@ -53,6 +55,27 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal goes to someone else only when a share that shows them the dream says so (`dream_shares.journal`), which none does at first, and then only the notes its owner opened to that share (`dream_note_readers`): those written with it on screen, or chosen since. A dream made visible later, or to others, opens none by itself. When several shares reach the same person, one that gives a note is enough. The secret link never gives any. Who is in a group is read at each request:
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
+
+### The discussion
+
+For whoever sees the dream while signed in, never by the secret link. Before
+one writes, the page says who will read it and under what name. Its owner reads the names they chose; someone else reads only
+the owner's, and the names of those who wrote: the server never says who else sees the dream, nor who has read what. The rules
+are in [server/talk.ts](server/talk.ts), tested in [test/talk.test.mjs](test/talk.test.mjs).
+
+- Each person erases their own messages. The owner erases any one, and closes the discussion: it is still read, nobody writes.
+- Whoever comes to see the dream later reads what was said before. Whoever loses access reads nothing more, and what they wrote
+  stays until the owner erases it.
+- 2000 characters a message, 500 messages a discussion, 10 a minute and 200 a day for one person.
+
+| The dream is… | Its discussion |
+|---|---|
+| private again, or shared with nobody | kept, for its owner alone, and the page says so; nobody writes |
+| in the bin | read by nobody |
+| brought back | as it was |
+| erased for good | erased with it |
+| done | goes on |
+| moved into a locked category | erased for good, once its owner has been told how many messages go. The server refuses to erase the readable dream if one came since. One already in the bin keeps its messages, readable, until it is erased |
 
 The texts are not encrypted in the database: whoever administers it can read them. The garden's are.
 

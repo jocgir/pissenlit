@@ -1,4 +1,4 @@
-// A dream's page: its picture, since when, its steps; for its owner, the journal, who sees it, and the day it comes true.
+// A dream's page: its picture, since when, its steps, its discussion (talk.ts); for its owner, the journal, who sees it, and the day it comes true.
 import type { Dream, ListView, Photo } from '../../shared/api.ts';
 import { memories, placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, oops, toast } from './dom.ts';
@@ -17,6 +17,7 @@ import { arrange, gallery } from './gallery.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, dropTime, forgetList, href, keepNote, removeNote, see, update, type Place } from './store.ts';
+import { bindTalk, talkPlace } from './talk.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
 import { bindSteps, skip, steps as ways } from './trail.ts';
 import { categoryOf, cover, longDate, picture, sinceDetail, sinceOf, whoSees } from './words.ts';
@@ -176,6 +177,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}
   ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
+  ${talkPlace(p, d)}
   ${own ? '' : given(d)}${own ? `${journal(d, list)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(secret ? gardenSees(d) : whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
 
   // Which drawing of the page this is.
@@ -211,6 +213,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       void turn(dream ? { ...d, times: [] } : d, shown(d));
       if (own) arrange($('#arrange'), d, shown(d), arranged);
     };
+  bindTalk(p, d, list);
   const here = location.hash;
   /** Turns to the photos of a time; `add`: then asks for more of them. */
   const turnTo = (id: string, add = false): void => {
