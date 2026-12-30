@@ -47,6 +47,11 @@ export class Changed extends Error {
 const seen = new Set<string>();
 export const isEntry = (id: string): boolean => seen.has(id);
 export const inGarden = (d: Pick<Dream, 'custom'>): boolean => isLocked(d.custom?.id);
+/**
+ * The dreams of a list that go together, wherever they are shown so: the home page, searches, « All my dreams », and from one to
+ * the next. Not those to sort; those of the locked categories only while they are open, even in a list read before they closed.
+ */
+export const together = (list: ListView): Dream[] => list.dreams.filter(d => !d.own?.inbox && (!inGarden(d) || !!garden()));
 
 export function toDream({ id, content: c }: Entry, g: Garden): Dream {
   seen.add(id);

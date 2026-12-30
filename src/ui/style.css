@@ -799,6 +799,41 @@ dialog[data-over] {
   min-height: 44px;
   text-align: start;
 }
+.to-all {
+  margin: -10px 0 14px;
+  font-weight: 700;
+}
+/* All my dreams: the order, and the categories to keep. */
+.sort {
+  justify-content: space-between;
+}
+.sort label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+.sort select {
+  width: auto;
+  flex: 1 1 auto;
+}
+.only {
+  margin: 6px 0 14px;
+}
+.only summary {
+  cursor: pointer;
+  font-weight: 800;
+  padding: 10px 0;
+}
+.only .link {
+  min-height: 44px;
+}
+.group {
+  margin-top: 26px;
+}
+.group + .list {
+  margin-bottom: 0;
+}
 .tiles {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(46%, 220px), 1fr));
@@ -1561,7 +1596,9 @@ footer {
   height: 24px;
 }
 .tile .lock,
-.cats .lock {
+.list .lock,
+.cats .lock,
+main > p .lock {
   width: 15px;
   height: 15px;
   margin-inline-end: 5px;
