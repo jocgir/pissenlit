@@ -2,7 +2,7 @@
 import type { Dream, ListView, Photo } from '../../shared/api.ts';
 import { memories, placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, oops, toast } from './dom.ts';
-import { dropHint, pastePhoto, takePhotos } from './drop.ts';
+import { dropHint, pastePhoto, settle, takePhotos } from './drop.ts';
 import { fly } from './dandelion.ts';
 import { keepTyped, typedFiles, typedOn } from './garden/extras.ts';
 import { decryptOf, garden, holder, whoOf } from './garden/open.ts';
@@ -146,6 +146,8 @@ export async function viewDream(p: Place, id: string): Promise<void> {
 }
 
 let drawn = 0;
+/** What the page drawn last adds photos to: a dream, or one of the times it came true. */
+let addsTo = '';
 /** Gives what asks for the day it came true, for its owner. */
 function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (() => void) | undefined {
   // Closed while something was sent: nothing of it comes back on screen, the door is there.
@@ -161,7 +163,11 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
     both = !!time?.photos.length,
     several = done && d.times.length > 1,
     [since, detail] = [sinceOf(d), sinceDetail(d)].filter(Boolean);
-  const secret = inGarden(d);
+  const secret = inGarden(d),
+    of = JSON.stringify([d.id, kind, time?.id]);
+  // A picture that waits for its original goes now, where it was pasted.
+  if (of !== addsTo) settle();
+  addsTo = of;
   // Neither the browser's history nor its tabs say what is read.
   if (secret) document.title = tx('layout.appName');
   else pageTitle(d.title);
@@ -248,7 +254,8 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   /** After a change of order, a credit, a photo removed: only the photos are drawn again, not what is being typed. */
   function arranged(x: Dream): void {
     if (location.hash !== here || (secret && !dreamNow(d.id))) return;
-    if ((both && !timeShown(x)?.photos.length) || x.times.length !== d.times.length) {
+    // Drawn since, for another time say: this one's list and label are no longer there.
+    if ($('main').dataset.of !== mark || (both && !timeShown(x)?.photos.length) || x.times.length !== d.times.length) {
       again(x);
       return;
     }
@@ -278,7 +285,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       }),
     );
   };
-  takePhotos($('.dream'), '#photo', { web: () => !secret });
+  takePhotos($('.dream'), '#photo', { web: () => !secret, of });
   if (secret)
     for (const f of $$<HTMLFormElement>('.add')) {
       const field = $<HTMLInputElement>(':is(input, textarea)', f);

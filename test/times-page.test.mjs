@@ -286,6 +286,23 @@ test('the photos of one time are put in order among themselves, in clear and in 
   assert.deepEqual(await at(), [[z, x, y], rest]);
 });
 
+test('the order saved late, once turned to another time, leaves that one with its own photos', { skip }, async () => {
+  const { id } = await plant('Ordre en retard', { times: [{ on: '2024' }] });
+  for (const kind of ['dream', 'dream', 'memory']) await wire.bytes(`/dreams/${id}/photo/${kind}`, new Uint8Array(PNG));
+  const two = (await find('Ordre en retard')).times[0].id;
+  // The latest has no photo: the dream's own are there to arrange.
+  await open('d=' + id, '#times');
+  const r =
+    await page(`q('[data-time-add="${two}"]').click(); await until(() => document.querySelectorAll('#arrange li').length === 2); q('#arrange').open = true;
+    hold('/photos'); q('#arrange li:nth-child(2) [data-do=main]').click(); await asked('/photos'); q('[data-time-see=first]').click();
+    free('/photos'); await settled(); q('#arrange').open = true; q('#arrange [data-do=remove]').click(); await settled();
+    return [document.querySelectorAll('#arrange li').length, !!q('#ofTime'), !!q('#flip')]`);
+  // Without a photo any more, that time no longer says those are its own.
+  assert.deepEqual(r, [2, false, false]);
+  const d = await find('Ordre en retard');
+  assert.deepEqual([d.photos.length, d.times.map(t => t.photos.length)], [2, [0, 0]]);
+});
+
 test('« I would like to do it again »: it stays among the dreams to come, and in a locked category too', { skip }, async () => {
   const { id } = await plant('Danser dehors');
   assert.equal((await find('Danser dehors')).again, false, 'off at first');
