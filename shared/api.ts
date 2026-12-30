@@ -189,6 +189,8 @@ export interface PageRead {
 }
 /** POST /api/dreams/:id/times (`on` needed) and PUT /api/dreams/:id/times/:time (only what changes). */
 export interface TimeInput {
+  /** For one more: made by the page, so that asking again after a lost answer does not add it twice. */
+  id?: string;
   on?: string;
   thanks?: string | null;
   memory?: string | null;

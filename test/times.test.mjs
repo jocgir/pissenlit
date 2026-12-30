@@ -97,11 +97,9 @@ test('a page from before changes the first time only; once another took its plac
     ['2022', 'deux', 2],
     ['2020-05-05', 'un, corrigé', 1],
   ]);
-  // « Not yet », then done again: the others are still there.
-  await ok('PUT', '/dreams/' + id, { status: 'ongoing' });
-  await no(409, 'dream.changed', 'POST', `/dreams/${id}/times`, { on: '2023' });
-  d = await ok('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05-06', thanks: '', memory: 'un' });
-  assert.equal(d.times.length, 2);
+  // « Not yet » would take all of them back, and it knows one.
+  await no(409, 'dream.changed', 'PUT', '/dreams/' + id, { status: 'ongoing', title: 'non' });
+  assert.equal(app.sql('DB', `SELECT title FROM dreams WHERE id='${id}'`)[0].title, 'Dormir dehors');
   // It does not say what it leaves out: it erases nothing.
   const as = { updated: d.own.updated, notes: [], photos: d.times.flatMap(t => t.photos.map(p => p.id)) };
   await no(409, 'dream.changed', 'POST', `/dreams/${id}/erase`, as);
@@ -119,6 +117,40 @@ test('a page from before changes the first time only; once another took its plac
   await no(409, 'dream.changed', 'POST', `/dreams/${id}/erase`, { ...as, updated: d.own.updated, photos: [] });
   await ok('POST', `/dreams/${id}/erase`, { updated: d.own.updated, notes: [], photos: d.memoryPhotos.map(p => p.id), times: [] });
   assert.equal(count('dream_images', id), 0);
+});
+
+test('the first time is removed on one device while another saves it: nothing is written over the one in its place', async () => {
+  for (let i = 0; i < 8; i++) {
+    const { id } = await plant('En même temps'),
+      two = (await ok('POST', `/dreams/${id}/times`, { on: '2022', memory: 'deux' })).times[0].id;
+    const [, saved] = await Promise.all([
+      call('DELETE', `/dreams/${id}/times/first`),
+      call('PUT', '/dreams/' + id, { memory: 'un, corrigé', title: 'Corrigé' }),
+    ]);
+    assert.ok([200, 409].includes(saved.status));
+    const d = (await ok('GET', '/list')).dreams.find(x => x.id === id);
+    assert.deepEqual([d.first, said(d)], [two, [['2022', 'deux', 0]]]);
+    assert.equal(d.title, saved.status === 200 ? 'Corrigé' : 'En même temps', 'all of it, or nothing');
+  }
+});
+
+test('asked twice with the same id, as after a lost answer: it is there once', async () => {
+  const { id } = await plant('Deux fois'),
+    other = await plant('Un autre'),
+    t = { id: 'abcdefghijklmnop', on: '2022', memory: 'deux' };
+  await ok('POST', `/dreams/${id}/times`, t);
+  let d = await ok('POST', `/dreams/${id}/times`, { ...t, memory: 'deux, corrigé' });
+  assert.deepEqual(said(d), [
+    ['2022', 'deux, corrigé', 0],
+    ['2020-05-04', 'un', 0],
+  ]);
+  await no(409, 'dream.changed', 'POST', `/dreams/${other.id}/times`, { ...t, memory: 'volé' });
+  await ok('DELETE', `/dreams/${id}/times/first`);
+  d = await ok('POST', `/dreams/${id}/times`, t);
+  assert.deepEqual(said(d), [['2022', 'deux', 0]]);
+  for (const bad of ['first', '', 'a b c d e f g h', 12]) await no(400, 'dream.bad', 'POST', `/dreams/${id}/times`, { ...t, id: bad });
+  const { id: soon } = await ok('POST', '/dreams', { title: 'Bientôt', category: 'joy', since: { kind: 'unknown' } });
+  await no(409, 'dream.changed', 'POST', `/dreams/${soon}/times`, { on: '2023' });
 });
 
 test('a photo from before there could be several goes with its time, and does not come back', async () => {

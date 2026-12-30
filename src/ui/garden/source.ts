@@ -267,7 +267,9 @@ export const update = (id: string, b: DreamInput, base?: Dream): Promise<Dream> 
   doing(holder(id), async g =>
     toDream(
       await change(g, id, e => {
-        if (base && clash(toDream(e, g), b, base)) throw new Changed(toDream(e, g));
+        const several = !!b.status && b.status !== 'done' && !!e.content.times?.length;
+        // Come true again on another device: it is not taken back with all of its times.
+        if (several || (base && clash(toDream(e, g), b, base))) throw new Changed(toDream(e, g));
         return { what: patched(e.content, b), shots: shotsOf(e.content) };
       }),
       g,
@@ -295,13 +297,18 @@ const says = (t: TimeInput): Partial<Omit<Again, 'id'>> => ({
   ...(t.thanks === undefined ? {} : { thanks: clip(t.thanks, LIMITS.thanks) }),
   ...(t.memory === undefined ? {} : { memory: clip(t.memory, LIMITS.memory) }),
 });
+/** Asked again with the same id, it is the same one. */
 export function addTime(id: string, t: TimeInput): Promise<Dream> {
-  const at = newId();
+  const at = t.id ?? newId();
   return doing(holder(id), async g => {
     const e = await change(g, id, x => {
       const { content: c } = x,
         others = (c.times ?? []).filter(y => y.id !== at);
       if (c.status !== 'done') throw new Changed(toDream(x, g));
+      if (at === c.first) {
+        const { on, ...words } = says(t);
+        return { what: { ...c, ...words, doneOn: on || c.doneOn }, shots: shotsOf(c) };
+      }
       if (others.length >= LIMITS.times - 1) throw new Error(tx('time.max', { max: LIMITS.times }));
       return { what: { ...c, times: [...others, { id: at, on: '', thanks: null, memory: null, ...says(t) }] }, shots: shotsOf(c) };
     });
@@ -595,7 +602,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       url: c.url,
       status: c.status,
       due: c.due,
-      doneOn: c.doneOn ?? (c.status === 'done' ? today() : null),
+      doneOn: c.doneOn ?? (c.status === 'done' || c.times.length ? today() : null),
       thanks: c.thanks,
       memory: c.memory,
       // One that never said when, from a backup say, has to say something.

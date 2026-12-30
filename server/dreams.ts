@@ -39,7 +39,19 @@ import {
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
-import { checkFirst, deleteTime, firstOf, insertTime, newTimes, timesOf, timesStmt, timesView, updateTime, type TimeRow } from './times.ts';
+import {
+  checkFirst,
+  deleteTime,
+  firstOf,
+  insertTime,
+  newTimes,
+  stillSo,
+  timesOf,
+  timesStmt,
+  timesView,
+  updateTime,
+  type TimeRow,
+} from './times.ts';
 import type { Body, DreamRow, Env, ListRow } from './types.ts';
 
 const YEAR = 31_536_000;
@@ -300,7 +312,7 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
   const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares),
     notes = journal(b.notes, at),
     times = newTimes(b.times);
-  if (times.length && (c.status !== 'done' || !c.done_on)) fail(400, 'dream.bad');
+  if (times.length && !c.done_on) fail(400, 'dream.bad');
   const names = Object.keys(c);
   const [added] = await writeIn(env, me.id, c.custom, [
     env.DB.prepare(`INSERT INTO dreams (${names.join(', ')}) SELECT ${names.map(() => '?').join(', ')}
@@ -333,9 +345,13 @@ export async function updateDream(env: Env, req: Request, id: string, b: Body, l
   const { category, ...rest } = b,
     stays = is.custom && category === is.category && b.custom !== null;
   // They are its first time's: only while it is the one meant.
-  if (b.doneOn !== undefined || b.thanks !== undefined || b.memory !== undefined) checkFirst(is, b.first);
-  const c = { ...(await columns(env, me, stays ? rest : b)), updated: now() };
+  const first = b.doneOn !== undefined || b.thanks !== undefined || b.memory !== undefined;
+  if (first) checkFirst(is, b.first);
+  const c = { ...(await columns(env, me, stays ? rest : b)), updated: now() },
+    // Said again within the batch: another device may change it in between.
+    still = stillSo(env, is, first, !!c.status && c.status !== 'done');
   const stmts = [
+    still,
     env.DB.prepare(
       `UPDATE dreams SET ${Object.keys(c)
         .map(k => k + '=?')
@@ -343,7 +359,13 @@ export async function updateDream(env: Env, req: Request, id: string, b: Body, l
     ).bind(...Object.values(c), id, me.id),
   ];
   if (b.shares !== undefined) stmts.push(...shareStmts(env, me.id, id, await chosenShares(env, me, id, b.shares)));
-  await writeIn(env, me.id, c.custom, stmts);
+  try {
+    await writeIn(env, me.id, c.custom, stmts);
+  } catch (e) {
+    // Nothing was written: this, or its category that is gone.
+    await still.run().catch((x: Error) => /malformed JSON/i.test(x.message) && fail(409, 'dream.changed'));
+    throw e;
+  }
   return answer(env, me, id, lang);
 }
 /** DELETE /api/dreams/:id: to the bin, for 30 days. */

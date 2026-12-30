@@ -193,3 +193,46 @@ test('closed while it is asked again: what was typed comes back, for one more ti
   const { content } = await entryOf('Encore');
   assert.deepEqual([content.memory, content.times.map(t => [t.on, t.memory])], ['un', [['2023', 'mots en cours']]]);
 });
+
+test('a form begun for a time since removed does not give its words to the one in its place', { skip }, async () => {
+  const { id } = await plant('Brouillon');
+  await open('edit=' + id, '#memory');
+  await page("type('#memory', 'un, en cours'); type('#why', 'pour voir')");
+  await wire.call('POST', `/dreams/${id}/times`, { on: '2022', memory: 'deux' });
+  await wire.call('DELETE', `/dreams/${id}/times/first`);
+  await open('edit=' + id, '#memory');
+  assert.deepEqual(await page("return [q('#memory').value, q('#why').value]"), ['deux', 'pour voir']);
+  await page("save(); await until(() => q('#again'))");
+  const d = await find('Brouillon');
+  assert.deepEqual([d.why, said(d)], ['pour voir', [['2022', null, 'deux', 0]]]);
+});
+
+test('in a locked category, a time changed here and replaced elsewhere: both may be kept, never one over the other', { skip }, async () => {
+  let g = await now();
+  await g.save(
+    null,
+    0,
+    {
+      title: 'Ailleurs',
+      text: '',
+      since: UNKNOWN,
+      status: 'done',
+      doneOn: '2020-05-04',
+      memory: 'un',
+      created: '2026-01-02T03:04:05.000Z',
+    },
+    [],
+  );
+  await open('c=garden');
+  await page(enter);
+  await page("await edit('Ailleurs'); type('#memory', 'un, corrigé')");
+  g = await now();
+  const e = await entryOf('Ailleurs');
+  await g.save(e.id, e.version, { ...e.content, doneOn: '2022', memory: 'deux', first: 'abcdefghijklmnop' }, []);
+  const over = await page(
+    "save(); await until(() => q('dialog [data-both]')); const o = !!q('dialog [data-over]'); q('dialog [data-both]').click(); await until(() => q('#again')); return o",
+  );
+  assert.equal(over, false);
+  const all = [...(await now()).entries.values()].filter(x => x.content.title === 'Ailleurs').map(x => x.content.memory);
+  assert.deepEqual(all.sort(), ['deux', 'un, corrigé']);
+});

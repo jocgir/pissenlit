@@ -16,7 +16,7 @@ import { redraw } from './nav.ts';
 import { arrange, gallery } from './gallery.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
-import { addNote, changeSteps, dropTime, forgetList, href, keepNote, MINE, removeNote, see, update, type Place } from './store.ts';
+import { addNote, changeSteps, dropTime, forgetList, href, keepNote, removeNote, see, update, type Place } from './store.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
 import { bindSteps, skip, steps as ways } from './trail.ts';
 import { categoryOf, cover, longDate, picture, sinceDetail, sinceOf, whoSees } from './words.ts';

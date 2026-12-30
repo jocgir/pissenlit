@@ -3,6 +3,7 @@
 // about to go there, what is typed is kept in the open garden's memory only (garden/open.ts).
 import type { Dream, DreamInput, ListView } from '../../shared/api.ts';
 import {
+  FIRST,
   aboutSince,
   agoOf,
   isLocked,
@@ -242,6 +243,9 @@ export async function viewForm(id: string | null, category: string | null): Prom
     /** What the form started on when this was begun. */
     first = typeof draft?.first === 'string' ? draft.first : audience;
   if (draft) {
+    // Begun when another time was the one here: its words are not this one's.
+    if (!secret && done && (draft.one ?? FIRST) !== one?.id)
+      for (const k of Object.keys(draft)) if (/^(doneOn|thanks$|memory$)/.test(k)) delete draft[k];
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
     write(draft);
@@ -267,7 +271,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // « New category… » only asks for one: the menu goes back at once (category.ts).
     if (menu.value === NEW) return;
     sync();
-    const fields = { ...read(), v: '2', first };
+    const fields = { ...read(), v: '2', first, one: one?.id ?? FIRST };
     if (!secret && !isLocked(menu.value) && (own || !readDraft(draftKey))) {
       own = true;
       dropSecret(draftKey);

@@ -7,6 +7,7 @@ import type { Draft } from './drafts.ts';
 import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
 import { keepTyped, typedBase, typedFiles, typedOn } from './garden/extras.ts';
+import { newId } from './garden/crypto.ts';
 import { Changed, inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { go } from './nav.ts';
@@ -57,8 +58,9 @@ export function timesSection(d: Dream, own: boolean): string {
 }
 
 /** Nothing is asked any more: what was typed for it goes. */
-export const NOT_ASKED: Draft = { done: false, dTime: '', dOn: '', dThanks: '', dMemory: '' };
+export const NOT_ASKED: Draft = { done: false, dTime: '', dNew: '', dOn: '', dThanks: '', dMemory: '' };
 export const NEW_TIME = 'new';
+type Said = Required<Omit<TimeInput, 'id'>>;
 const orNull = (s: unknown): string | null => String(s ?? '').trim() || null;
 /** Whether what was typed when the garden closed is there already: it was sent just then. */
 export function saidAlready(d: Dream, t: Draft): boolean {
@@ -66,7 +68,11 @@ export function saidAlready(d: Dream, t: Draft): boolean {
   return (
     d.status === 'done' &&
     d.times.some(
-      x => (which === NEW_TIME || x.id === which) && x.on === t.dOn && x.thanks === orNull(t.dThanks) && x.memory === orNull(t.dMemory),
+      x =>
+        x.id === (which === NEW_TIME ? t.dNew : which) &&
+        x.on === t.dOn &&
+        x.thanks === orNull(t.dThanks) &&
+        x.memory === orNull(t.dMemory),
     )
   );
 }
@@ -80,7 +86,9 @@ export function askTime(d: Dream, which: string | null, then: (d: Dream, time: s
     typed = typedOn(d).done ? typedOn(d) : {},
     secret = inGarden(d),
     // What another device changed since is not written over.
-    base = typedBase(d) ?? { ...d };
+    base = typedBase(d) ?? { ...d },
+    // The id of one more: sent again, or once the garden opens again, it is that one.
+    fresh = String(typed.dNew || newId());
   let was = which === NEW_TIME ? undefined : base.times.find(t => t.id === (which ?? base.first)),
     time = which;
   // Not done any more: what it said then is still there to start from.
@@ -102,7 +110,7 @@ export function askTime(d: Dream, which: string | null, then: (d: Dream, time: s
     keep = (files = filesOf(photos) as Blob[]): void =>
       keepTyped(
         d,
-        { done: true, dTime: time ?? '', dOn: whenValue('dOn'), dThanks: val('#dThanks'), dMemory: val('#dMemory') },
+        { done: true, dTime: time ?? '', dNew: fresh, dOn: whenValue('dOn'), dThanks: val('#dThanks'), dMemory: val('#dMemory') },
         files,
         base,
       );
@@ -136,7 +144,7 @@ export function askTime(d: Dream, which: string | null, then: (d: Dream, time: s
     if (failed) toast(failed, 8000, true);
   };
   /** It comes true, or what its first time says when it was taken back. */
-  const first = async (t: Required<TimeInput>, files: Blob[]): Promise<void> => {
+  const first = async (t: Said, files: Blob[]): Promise<void> => {
     const b: DreamInput = { status: 'done', doneOn: t.on, thanks: t.thanks, memory: t.memory, first: base.first };
     const saved = async (x: Dream): Promise<void> => {
       if (x.id === d.id) return finish(x, x.first, files);
@@ -167,23 +175,10 @@ export function askTime(d: Dream, which: string | null, then: (d: Dream, time: s
       askConflict(base, b, x.theirs, saved);
     }
   };
-  const save = async (t: Required<TimeInput>, files: Blob[]): Promise<void> => {
+  const save = async (t: Said, files: Blob[]): Promise<void> => {
     if (time === null) return first(t, files);
-    if (time === NEW_TIME) {
-      const before = new Set(d.times.map(y => y.id)),
-        x = await addTime(d.id, t),
-        // Another device may have added one too.
-        added = x.times.filter(y => !before.has(y.id)),
-        made = added.find(y => y.on === t.on && y.thanks === t.thanks && y.memory === t.memory) ?? added[0];
-      // Tried again from here, or once the garden opens again, it is that one, and not one more.
-      time = made.id;
-      was = made;
-      if (g.isConnected) keep(files);
-      return finish(x, made.id, files);
-    }
-    const changed = Object.fromEntries(
-      (Object.keys(t) as (keyof TimeInput)[]).filter(k => t[k] !== was?.[k]).map(k => [k, t[k]]),
-    ) as TimeInput;
+    if (time === NEW_TIME) return finish(await addTime(d.id, { ...t, id: fresh }), fresh, files);
+    const changed = Object.fromEntries((Object.keys(t) as (keyof Said)[]).filter(k => t[k] !== was?.[k]).map(k => [k, t[k]])) as TimeInput;
     try {
       await finish(was && !Object.keys(changed).length ? d : await saveTime(d.id, time, changed, was!), time, files);
     } catch (x) {

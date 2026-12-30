@@ -65,24 +65,39 @@ export const timesStmt = (env: Env, dream: string, times: Omit<TimeRow, 'dream_i
     SELECT value->>'id', ?1, value->>'done_on', value->>'thanks', value->>'memory', ?3 || '/' || printf('%03d', key)
     FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM dreams WHERE id=?1)`).bind(dream, JSON.stringify(times), at);
 
-/** One more time, for a dream that already came true. */
+/** One more time, for a dream that already came true. Asked again with the same id, it is the same one. */
 export async function insertTime(env: Env, d: DreamRow, b: Body): Promise<void> {
   if (d.status !== 'done') fail(409, 'dream.changed');
-  const t = { thanks: null, memory: null, ...words(b) };
+  const id = b.id === undefined ? rid() : typeof b.id === 'string' && /^[\w-]{10,40}$/.test(b.id) ? b.id : fail(400, 'dream.bad'),
+    t = { on: day(b.on), thanks: null, memory: null, ...words(b) };
+  // Asked again, once it took the place of the first.
+  if (id === firstOf(d)) return updateTime(env, d, id, t);
   const [r] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO dream_times (id, dream_id, done_on, thanks, memory, created) SELECT ?1, ?2, ?3, ?4, ?5, ?6
-      WHERE (SELECT COUNT(*) FROM dream_times WHERE dream_id=?2) < ${LIMITS.times - 1}`).bind(
-      rid(),
-      d.id,
-      day(b.on),
-      t.thanks,
-      t.memory,
-      now(),
-    ),
+      WHERE EXISTS (SELECT 1 FROM dreams WHERE id=?2 AND status='done' AND first_time IS NOT ?1)
+        AND ((SELECT COUNT(*) FROM dream_times WHERE dream_id=?2) < ${LIMITS.times - 1}
+          OR EXISTS (SELECT 1 FROM dream_times WHERE dream_id=?2 AND id=?1))
+      ON CONFLICT (id) DO UPDATE SET done_on=excluded.done_on, thanks=excluded.thanks, memory=excluded.memory
+        WHERE dream_id=excluded.dream_id`).bind(id, d.id, t.on, t.thanks, t.memory, now()),
     touched(env, d.id),
   ]);
-  if (!r.meta.changes) fail(400, 'dream.tooManyTimes', { max: LIMITS.times });
+  if (r.meta.changes) return;
+  const all = await env.DB.prepare('SELECT COUNT(*) n FROM dream_times WHERE dream_id=?').bind(d.id).first<{ n: number }>();
+  if (all && all.n >= LIMITS.times - 1) fail(400, 'dream.tooManyTimes', { max: LIMITS.times });
+  fail(409, 'dream.changed');
 }
+/**
+ * Stops the batch it is in, when a change of the dream no longer holds: `first`, its first time is not the one that was read;
+ * `undone`, it came true several times, which only a page that does not know it takes back.
+ */
+export const stillSo = (env: Env, d: DreamRow, first: boolean, undone: boolean): D1PreparedStatement =>
+  env.DB.prepare(`SELECT CASE WHEN (?3=0 OR EXISTS (SELECT 1 FROM dreams WHERE id=?1 AND first_time IS ?2))
+    AND (?4=0 OR NOT EXISTS (SELECT 1 FROM dream_times WHERE dream_id=?1)) THEN 1 ELSE json('changed ' || ?1) END`).bind(
+    d.id,
+    d.first_time,
+    first ? 1 : 0,
+    undone ? 1 : 0,
+  );
 /** Changes what is given of one time, and nothing else. */
 export async function updateTime(env: Env, d: DreamRow, time: string, b: Body): Promise<void> {
   const c = { ...(b.on === undefined ? {} : { done_on: day(b.on) }), ...words(b) },
