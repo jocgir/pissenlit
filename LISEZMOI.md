@@ -34,13 +34,16 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   catégories. Une liste partagée a la même page, avec ce que la personne peut en voir.
 - **Mes priorités** : dans une catégorie, on met ses rêves en ordre par leur poignée, ou avec des boutons au clavier; sur « Tous
   mes rêves », les priorités de chaque catégorie se suivent. Un nouveau rêve, un rêve déplacé ou repris de la corbeille va à la
-  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre et les
-  chances d'un rêve (ci-dessous) sont pour le propriétaire seul : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent
-  rien.
+  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre est pour
+  le propriétaire seul, toujours : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent rien.
 - **Les chances d'un rêve de se réaliser**, si on le souhaite : un niveau de 1 à 5, sur sa page et dans le formulaire, dit avec
   les mots et les images d'un thème choisi pour chaque rêve (Simple, Pissenlit, Météo, Ce qu'il faut). Changer de thème garde le
   niveau. Il filtre l'accueil et « Tous mes rêves », et trie cette dernière page. Les réglages disent de quel thème part un rêve
-  sans réponse.
+  sans réponse. C'est pour le propriétaire seul, sauf s'il coche **« Le montrer à ceux qui voient ce rêve »**, décoché au départ
+  pour chaque rêve : sa page dit qui le verra et ce qu'ils lisent, dans les mots du thème. Le lien secret et la copie en texte ne
+  le disent jamais. Partager un tel rêve avec plus de monde rappelle que cela se verra aussi. Retirer la réponse, déplacer le
+  rêve vers une catégorie verrouillée, hors d'elle ou d'une à l'autre, ou le reprendre d'une copie, décoche la case; un rêve
+  accompli ne montre rien tant qu'il n'est pas « à refaire ».
 - **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
   photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
   bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos et l'ordre des
@@ -218,8 +221,9 @@ WebCrypto, avant d'être envoyé.
     propriétaire ne perd rien.
   - Le propriétaire apprend qu'elle a accepté, jamais comment, ni si elle a un jardin. Le serveur, et la personne qui
     l'administre, peuvent le savoir.
-  - Le journal, les priorités et les chances d'un rêve sont chiffrés à part, par la clé maîtresse : elle ne les reçoit pas. Elle
-    pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
+  - Le journal, les priorités et les chances d'un rêve sont chiffrés à part, par la clé maîtresse : elle ne les reçoit pas. Quand
+    le propriétaire montre les chances d'un rêve, elles seules partent avec lui, dans un champ toujours présent et toujours de même
+    longueur : ni le serveur ni la taille ne le révèlent. Elle pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
     puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a été lu ou copié.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce

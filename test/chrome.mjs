@@ -44,9 +44,11 @@ export async function page(script) {
 }
 /** What the scripts use: `hold` keeps the requests whose address has these words, until `free`; `settled` waits for them all. */
 const TOOLS = `(() => {
-  // From one test to the next, the page is left without being asked.
+  // From one test to the next, the page is left without being asked; leaves() says whether it would be.
+  const asks = [];
+  window.leaves = () => { const e = new Event('beforeunload', { cancelable: true }); for (const f of asks) f(e); return !e.defaultPrevented; };
   const listen = window.addEventListener;
-  window.addEventListener = (e, ...x) => { if (e !== 'beforeunload') listen.call(window, e, ...x); };
+  window.addEventListener = (e, ...x) => { if (e === 'beforeunload') asks.push(x[0]); else listen.call(window, e, ...x); };
   const real = window.fetch, held = new Map();
   let busy = 0;
   window.fetch = async (u, o) => {

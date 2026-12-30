@@ -24,7 +24,7 @@ import { api, upload } from '../api.ts';
 import { dropDraft } from '../drafts.ts';
 import { tx } from '../lang.ts';
 import { photosOf, today } from '../words.ts';
-import { clean, shotsOf, type Again, type Content, type Credit, type Shot } from './content.ts';
+import { clean, shotsOf, toldOf, type Again, type Content, type Credit, type Shot } from './content.ts';
 import { b64, newId, Unopened, type Bytes } from './crypto.ts';
 import { during } from './lock.ts';
 import {
@@ -110,10 +110,13 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
             notes: c.notes,
             updated: c.updated,
             odds: c.odds ?? null,
+            oddsShown: !!c.oddsShown,
             rank: placeOf(id, c),
           },
         }
-      : {}),
+      : toldOf(c)
+        ? { odds: toldOf(c) }
+        : {}),
   };
 }
 const oldest = (ds: Dream[]): Dream[] =>
@@ -250,6 +253,7 @@ function patched(c: Content, b: DreamInput): Content {
   if (n.status !== 'done') n.again = undefined;
   if (b.doneOn !== undefined) n.doneOn = b.doneOn || null;
   if (b.odds !== undefined) n.odds = readOdds(b.odds) ?? undefined;
+  if (b.oddsShown !== undefined) n.oddsShown = b.oddsShown;
   if (b.steps !== undefined) {
     if (b.steps.length > LIMITS.steps) throw tooLong();
     n.steps = b.steps.flatMap(s => (clip(s.text, LIMITS.step) ? [{ text: clip(s.text, LIMITS.step)!, done: s.done }] : []));
@@ -471,7 +475,7 @@ export const saveCopy = (base: Dream, b: DreamInput, at: string): Promise<{ drea
 const others = (d: Dream): Time[] => d.times.filter(t => t.id !== d.first).reverse();
 /** All of its photos: those of the dream, of its first time, then of the others. */
 const photosIn = (d: Dream): Photo[] => [...d.photos, ...d.memoryPhotos, ...others(d).flatMap(t => t.photos)];
-/** What an entry says, from a dream; its photos by their ids. */
+/** What an entry says, from a dream; its photos by their ids. Not that it shows how likely it is: others will see it there. */
 function fromDream(d: Dream): Next {
   const shot = (p: Photo, memory: boolean, time?: string): Shot => ({
     is: p.id,
@@ -620,8 +624,12 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     if (replaced(is, b) || (base && clash(is, b, base))) throw new Changed(is);
     const shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
-    // Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
-    const made = await comeIn(to, { ...patched(e.content, b), rank: endOf(to, id), moved: `${id}/${e.version}` }, shots);
+    // Another one may read it there: how likely it is, is shown again only if one says so. Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
+    const made = await comeIn(
+      to,
+      { ...patched(e.content, b), oddsShown: undefined, rank: endOf(to, id), moved: `${id}/${e.version}` },
+      shots,
+    );
     try {
       await from.remove(id, e.version);
     } catch (x) {
@@ -661,6 +669,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
     const // Every field, so that all of it is as the server will keep it.
       c = {
         ...patched(e.content, { ...was, times: undefined, category: undefined, custom: null, ...b }),
+        oddsShown: undefined,
         times: (e.content.times ?? []).map(t => ({ id: t.id, on: t.on, thanks: null, memory: null, ...says(t) })),
       },
       notes = c.notes.flatMap(({ text, created: when }) => (text.trim() ? [{ text: text.trim(), created: when }] : [])),

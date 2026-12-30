@@ -195,3 +195,53 @@ test('« Who sees what » and priorities: neither undoes the other', async () =>
   assert.deepEqual([now.audience, now.odds], ['private', a.own.odds]);
   assert.ok(now.odds.level && now.odds.theme);
 });
+
+test('shown to those who see the dream, only once its owner says so: the level and its words, never by the secret link', async () => {
+  const [{ id }] = await ok('fan', 'GET', '/shared'),
+    { link } = (await ok('jules', 'GET', '/list')).own,
+    mine = async t => (await ok('jules', 'GET', '/list')).dreams.find(d => d.title === t).own,
+    from = async (who, path, t) => (await ok(who, 'GET', path)).dreams.find(d => d.title === t),
+    // A guest who accepted, a member, and « See as… » that member: the very same thing.
+    seen = async t => {
+      const all = await Promise.all([from('fan', '/shared/' + id, t), from('lea', '/shared/' + id, t), from('jules', '/list/as/m-fan', t)]);
+      assert.deepEqual(all[2], all[0]);
+      assert.deepEqual(all[1].odds, all[0].odds);
+      for (const path of ['/list/as/link', '/link/' + link])
+        assert.doesNotMatch(JSON.stringify(await ok('jules', 'GET', path)), /odds|theme/);
+      return all[0];
+    };
+  await change('B', { odds: { level: 4, theme: 'needs' } });
+  const off = await seen('B'),
+    other = await seen('D');
+  assert.ok(!('odds' in off));
+  assert.equal((await change('B', { oddsShown: true })).own.oddsShown, true);
+  assert.deepEqual(await seen('B'), { ...off, odds: { level: 4, theme: 'needs' } }, 'that, and nothing else');
+  assert.deepEqual(await seen('D'), other, 'for that dream only');
+  // Another theme, another level: still what its owner reads.
+  await change('B', { odds: { level: 4, theme: 'weather' } });
+  assert.deepEqual((await seen('B')).odds, { level: 4, theme: 'weather' });
+  // Come true, there is nothing to say, unless it is to do again.
+  await change('B', { status: 'done', doneOn: '2025-01-01' });
+  assert.ok(!('odds' in (await seen('B'))));
+  await change('B', { again: true });
+  assert.ok((await seen('B')).odds);
+  await change('B', { status: 'someday' });
+  // Taken back: at once, and to the letter.
+  await change('B', { oddsShown: false });
+  assert.ok(!('odds' in (await seen('B'))));
+  // No answer: nothing to show, and the next one is not shown by itself.
+  await change('B', { oddsShown: true });
+  assert.equal((await change('B', { odds: null })).own.oddsShown, false);
+  assert.equal((await change('B', { oddsShown: true })).own.oddsShown, false);
+  assert.equal((await change('B', { odds: null, oddsShown: true })).own.oddsShown, false);
+  await change('B', { odds: { level: 1, theme: 'plain' } });
+  assert.equal((await mine('B')).oddsShown, false);
+  assert.ok(!('odds' in (await seen('B'))));
+  // A new one is off at first, whatever is sent.
+  await plant('New', 'travel', { odds: { level: 1, theme: 'plain' }, oddsShown: true });
+  assert.equal((await mine('New')).oddsShown, false);
+  await no(404, 'dream.notFound', 'fan', 'PUT', '/dreams/' + ids.B, { oddsShown: true });
+  // Private again: gone with the dream.
+  await change('B', { oddsShown: true, audience: 'private' });
+  assert.equal(await from('fan', '/shared/' + id, 'B'), undefined);
+});

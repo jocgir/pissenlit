@@ -1729,6 +1729,66 @@ test('how likely a dream is and its place are not for a guest to read, not even 
   await r.drop(a);
 });
 
+test('how likely a dream is, shown to a guest: only then, and the server cannot tell', async () => {
+  const r = await Ring.open(await open()),
+    a = await r.add({ name: 'À montrer' }),
+    odds = { level: 5, theme: 'dandelion' };
+  await a.save(null, 0, { ...content('Un'), odds }, []);
+  const given = await a.invite({ member: 'm-fanny' }),
+    f = await acceptInvite(
+      F,
+      device(),
+      (await readGardens(F)).others.find(o => o.id === a.id),
+      given,
+      FANNY,
+    ),
+    put = async more => {
+      const e = only(a);
+      await a.save(e.id, e.version, { ...e.content, ...more }, []);
+      await f.load();
+      const { content: c } = only(f);
+      return [c.odds, c.oddsShown];
+    },
+    none = [undefined, undefined],
+    size = () => app.sql('DB', `SELECT length(data) n FROM dream_garden_entries WHERE garden='${a.id}'`)[0].n,
+    was = size();
+  assert.deepEqual(await put({ oddsShown: true }), [odds, true]);
+  assert.equal(size(), was, 'as long, shown or not');
+  assert.deepEqual(await put({ odds: { level: 2, theme: 'plain' } }), [{ level: 2, theme: 'plain' }, true]);
+  assert.equal(size(), was);
+  assert.deepEqual(await put({ oddsShown: undefined }), none);
+  assert.equal(size(), was);
+  await put({ oddsShown: true });
+  assert.deepEqual(await put({ status: 'done', doneOn: '2025-01-01' }), none, 'come true');
+  assert.deepEqual([only(a).content.odds, only(a).content.oddsShown], [{ level: 2, theme: 'plain' }, true], 'its owner still has it');
+  assert.deepEqual(await put({ again: true }), [{ level: 2, theme: 'plain' }, true]);
+  // As long whatever its place, even where what is kept apart is about to be padded further.
+  for (let n = 1; n <= 200; n += 6) {
+    const long = [];
+    for (const more of [{ oddsShown: undefined }, { oddsShown: true }, { odds: undefined }]) {
+      const e = only(a);
+      await a.save(e.id, e.version, { ...e.content, odds, rank: 'O'.repeat(n), ...more }, []);
+      long.push(size());
+    }
+    assert.equal(new Set(long).size, 1, `${n}: ${long}`);
+  }
+  await put({ odds, oddsShown: true });
+  // Brought back from a copy, others may read it there: off again; and what is still there stays, once.
+  const b = (await openBackup(await makeBackup(r, (await readGardens(J)).mine), { passphrase: PASS })).others.find(x =>
+      x.entries.some(e => e.content.title === 'Un'),
+    ),
+    e = only(a);
+  await a.save(e.id, e.version, { ...e.content, oddsShown: undefined }, []);
+  assert.deepEqual(await restoreBackup(a, b), { added: 0, kept: 1, damaged: 0 });
+  await a.save(e.id, e.version + 1, { ...e.content }, []);
+  await a.endAccess();
+  assert.equal(only(a).content.oddsShown, true, 'another key, the same entry');
+  await a.remove(e.id, only(a).version);
+  assert.equal((await restoreBackup(a, b)).added, 1);
+  assert.deepEqual([only(a).content.odds, only(a).content.oddsShown], [odds, undefined]);
+  await r.drop(a);
+});
+
 test('put elsewhere among the priorities since a backup, a dream does not come back beside itself', async () => {
   const r = await Ring.open(await open()),
     a = await r.add({ name: 'À ranger' });

@@ -47,9 +47,10 @@ export interface DreamRow {
   steps: string;
   audience: Audience;
   inbox: number;
-  /** For its owner alone, both: never in what someone else is sent (view, in dreams.ts). */
+  /** For its owner alone, as `rank`: what someone else is sent (told, in dreams.ts) has it only while `odds_shown` is 1. */
   odds: number | null;
   odds_theme: string | null;
+  odds_shown: number;
   rank: string | null;
   created: string;
   updated: string;
