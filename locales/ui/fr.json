@@ -547,7 +547,7 @@
   "garden.opens": "Ce qui l'ouvre",
   "garden.opensMine": "Votre propre jardin l'ouvre, par sa phrase secrète ou par Face ID. Il n'y a rien d'autre à retenir.",
   "garden.move": "L'ouvrir avec mon propre jardin",
-  "garden.moveHint": "Une seule phrase secrète pour les deux. Celle d'ici et ses clés d'accès ne serviront plus ici. Les clés peuvent rester dans vos mots de passe.",
+  "garden.moveHint": "Une seule phrase secrète pour les deux. Celle d'ici et ses clés d'accès ne serviront plus. Les clés peuvent rester dans vos mots de passe.",
   "garden.moveGo": "Utiliser mon jardin",
   "garden.moved": "C'est fait : votre jardin ouvre aussi celui-ci.",
   "garden.passAddHint": "Vous ouvrez ce jardin avec Face ID ou l'empreinte. Une phrase secrète permet aussi de l'ouvrir sur un autre appareil.",

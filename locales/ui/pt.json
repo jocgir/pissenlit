@@ -547,7 +547,7 @@
   "garden.opens": "O que o abre",
   "garden.opensMine": "Seu próprio jardim o abre, com a frase secreta dele ou com Face ID. Não há mais nada para lembrar.",
   "garden.move": "Abrir com o meu próprio jardim",
-  "garden.moveHint": "Uma só frase secreta para os dois. A daqui e as chaves de acesso dela deixarão de servir aqui. As chaves podem ficar nas suas senhas.",
+  "garden.moveHint": "Uma só frase secreta para os dois. A daqui e as chaves de acesso dela deixarão de servir. As chaves podem ficar nas suas senhas.",
   "garden.moveGo": "Usar meu jardim",
   "garden.moved": "Pronto: seu jardim também abre este.",
   "garden.passAddHint": "Você abre este jardim com Face ID ou impressão digital. Uma frase secreta também permite abri-lo em outro dispositivo.",

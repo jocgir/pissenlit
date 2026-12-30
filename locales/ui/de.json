@@ -547,7 +547,7 @@
   "garden.opens": "Was ihn öffnet",
   "garden.opensMine": "Dein eigener Garten öffnet ihn, mit seiner Passphrase oder Face ID. Mehr musst du dir nicht merken.",
   "garden.move": "Mit meinem eigenen Garten öffnen",
-  "garden.moveHint": "Eine Passphrase für beide. Die hiesige und ihre Passkeys werden hier dann nicht mehr gebraucht. Die Passkeys können in deinen Passwörtern bleiben.",
+  "garden.moveHint": "Eine Passphrase für beide. Die hiesige und ihre Passkeys werden dann nicht mehr gebraucht. Die Passkeys können in deinen Passwörtern bleiben.",
   "garden.moveGo": "Meinen Garten verwenden",
   "garden.moved": "Fertig: Dein Garten öffnet auch diesen.",
   "garden.passAddHint": "Du öffnest diesen Garten mit Face ID oder Fingerabdruck. Mit einer Passphrase geht es auch auf einem anderen Gerät.",
