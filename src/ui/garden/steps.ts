@@ -5,9 +5,10 @@
 import { $, app, esc, toast, val } from '../dom.ts';
 import { h, tx, type MessageKey } from '../lang.ts';
 import { redraw } from '../nav.ts';
+import { known } from '../session.ts';
 import { Unopened } from './crypto.ts';
 import { frame, passField, passForm } from './door.ts';
-import { attempt, onClose } from './open.ts';
+import { attempt, garden, onClose, theirs } from './open.ts';
 import { unsure, type Wire } from './vault.ts';
 import { wire } from './wire.ts';
 
@@ -35,38 +36,89 @@ export function drawStep(steps: Record<string, () => void>): void {
 
 // ---- What is typed, and what is said when the garden closes on it ----
 
-let held: string | null = null;
+/** How long a secret typed on a first step waits for the second, whatever the garden's own delay: it may be « until the app closes ». */
+const KEPT = 15 * 60_000;
+let held: string | null = null,
+  /** When it is to be forgotten; 0 on a step that has nothing before it. */
+  until = 0,
+  /** The next page says that it was. */
+  tooLate = false;
 /** The secret given on the step before. */
 const secret = (): string => {
   if (held === null) throw new Unopened();
   return held;
 };
-/** A step under way, and what the door says should the garden close on it now. */
+/** A step under way. */
 export interface Under {
-  says: MessageKey;
+  /** What the door says should the garden close on it now. */
+  says: string;
+  /** Something it asked for is on its way: the step stays until it ends. */
+  going: boolean;
+  /** Whose step it is: the garden it is about, and the account. */
+  garden: string;
+  who: string | null;
+}
+/** What the garden closed on, until a door of the same garden and the same account has said it, soon after. */
+interface Note {
+  u: Under;
+  said: boolean;
+  at: number;
+  /** Which garden the address named. */
+  asked: string | null;
 }
 let under: Under | null = null,
-  closedOn: Under | null = null,
-  note: MessageKey | null = null;
+  note: Note | null = null;
+const account = (): string | null => known()?.email ?? null;
 export const underWay = (): Under | null => under;
-const forget = (): void => {
-  held = under = closedOn = note = null;
-};
-onClose(() => {
-  closedOn = under;
-  note = under?.says ?? null;
-  held = under = null;
+/** The secret waited for too long: back to where it is typed. True when it did. */
+export function expired(): boolean {
+  if (!until || Date.now() < until || under?.going) return false;
+  held = null;
+  until = 0;
+  tooLate = true;
+  location.replace(at(AFTER[stepOf()]));
+  return true;
+}
+setInterval(expired, 5000);
+// The timers of a device that sleeps are stopped.
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) expired();
 });
-addEventListener('hashchange', forget);
-/** On the door: what came of the step the garden closed on. */
-export const doorNote = (): string => (note ? `<p class="notice mt" role="status" id="gMid">${h(note)}</p>` : '');
-/** What came of it once closed: true when the door is there to say it. */
-export function toldAtDoor(u: Under | null, says: MessageKey): boolean {
-  if (!u || closedOn !== u) return false;
-  note = says;
+onClose(() => {
+  note = under && { u: under, said: false, at: Date.now(), asked: asked().get('garden') };
+  held = under = null;
+  until = 0;
+  tooLate = false;
+});
+addEventListener('hashchange', () => {
+  held = under = null;
+  until = 0;
+  if (note?.said) note = null;
+});
+/** At the door of `garden`: what came of the step it closed on. Null: a page in the place of that door, which does not know it. */
+export function doorNote(garden: string | null): string {
+  if (note && (note.u.who !== account() || Date.now() - note.at > KEPT)) note = null;
+  if (!note || (garden === null ? note.asked !== asked().get('garden') : note.u.garden !== garden)) return '';
+  if (garden !== null) note.said = true;
+  return `<p class="notice mt" role="status" id="gMid">${esc(note.u.says)}</p>`;
+}
+/** What came of it, said by the door if the garden closed meanwhile or does so now. True when it is on the page. */
+export function toldAtDoor(u: Under | null, says: string): boolean {
+  if (!u) return false;
+  u.says = says;
+  if (note?.u !== u) return false;
+  note.at = Date.now();
+  note.said = false;
+  if (!$('#gMid')) return false;
   // Drawn again: what opens the garden may have changed too.
   void redraw();
   return true;
+}
+/** Where one was: a button that was off while it worked has lost the focus. */
+export function focusIn(form: HTMLElement): void {
+  const on = document.activeElement ?? document.body;
+  if (!form.isConnected || (on !== document.body && (!form.contains(on) || on.matches('input')))) return;
+  ($('input:not([hidden]):not([type=file])', form) ?? $('.btn', form)).focus({ preventScroll: true });
 }
 
 // ---- Pages ----
@@ -79,10 +131,18 @@ export const titled = (form: HTMLElement): void => form.setAttribute('aria-label
  * garden may close on.
  */
 export function page(title: string, back: string, inner: string, { of = '', begun = false } = {}): void {
-  under = begun ? { says: 'garden.midNothing' } : null;
-  if (!begun) held = null;
-  closedOn = note = null;
-  app.innerHTML = frame(title, `${of ? `<p class="soft">${of}</p>` : ''}<p><a href="${back}">‹ ${h('garden.back')}</a></p>${inner}`, true);
+  const which = (theirs(asked().get('garden') ?? '') ?? garden()!.g).id;
+  under = begun ? { says: tx('garden.midNothing'), going: false, garden: which, who: account() } : null;
+  held = null;
+  until = 0;
+  if (note?.u.garden === which) note = null;
+  const late = tooLate ? `<p class="notice mt" role="status" id="gLate">${h('garden.heldLate')}</p>` : '';
+  tooLate = false;
+  app.innerHTML = frame(
+    title,
+    `${of ? `<p class="soft">${of}</p>` : ''}<p><a href="${back}">‹ ${h('garden.back')}</a></p>${late}${inner}`,
+    true,
+  );
   const h1 = $('h1'),
     form = $<HTMLFormElement>('main form'),
     first = form && $<HTMLInputElement>('input:not([hidden])', form);
@@ -100,6 +160,7 @@ export function goOnTo(step: string, typed: string | null, draw: () => void): vo
   scrollTo(0, 0);
   draw();
   held = typed;
+  until = Date.now() + KEPT;
 }
 
 /** The one way the passphrase in use is asked for: alone on its page, right before what needs it, and tried at once. */
@@ -152,7 +213,7 @@ export function tried(
         else o.left?.();
       },
       unopened,
-    );
+    ).then(() => focusIn(f));
   };
 }
 
@@ -167,6 +228,8 @@ export function commit(
   o: { done: MessageKey; lost: MessageKey; unopened: MessageKey },
 ): Promise<void> {
   const u = under;
+  if (expired()) return Promise.resolve();
+  let stays = false;
   return attempt(
     b,
     async () => {
@@ -178,32 +241,40 @@ export function commit(
           return wire.call(method, ...rest);
         },
       };
-      if (u) u.says = 'garden.midSent';
+      if (u) {
+        u.says = tx('garden.midSent');
+        u.going = true;
+      }
       try {
         await work(w);
       } catch (e) {
         if (sent && unsure(e) && !(e instanceof Unopened)) {
-          if (u) u.says = o.lost;
-          if (toldAtDoor(u, o.lost)) return;
+          if (toldAtDoor(u, tx(o.lost))) return;
           if (!form.isConnected) return toast(tx(o.lost), 12_000, true);
           held = null;
+          until = 0;
           const host = form.closest<HTMLElement>('.card')!;
           host.innerHTML = `<p class="notice" role="alert" tabindex="-1">${h(o.lost)}</p>`;
           $('p', host).focus();
           return;
         }
-        if (u) u.says = 'garden.midNothing';
-        toldAtDoor(u, 'garden.midNothing');
+        toldAtDoor(u, tx('garden.midNothing'));
         // What was given before no longer opens it: asked for again.
         if (e instanceof Unopened && form.isConnected) location.replace(at(AFTER[stepOf()] ?? stepOf()));
+        else stays = true;
         throw e;
+      } finally {
+        if (u) u.going = false;
       }
-      if (toldAtDoor(u, o.done)) return;
+      // Said by the door too, should the garden close as soon as this ends.
+      if (toldAtDoor(u, tx(o.done))) return;
       if (form.isConnected) location.replace(at());
       toast(tx(o.done));
     },
     o.unopened,
-  );
+  ).then(() => {
+    if (stays) focusIn(form);
+  });
 }
 
 /** A menu: links, each with a line that says what is behind. */

@@ -666,5 +666,7 @@
   "garden.midDevice": "Nou pa konnen si aparèy la te aktive. Louvri jaden an, epi gade lis aparèy yo nan « Jere ».",
   "garden.lostPass": "Nou pa resevwa repons: fraz sekrè a ka gentan chanje. Pou w konnen, fèmen jaden an epi louvri l ak nouvo a; si li pa louvri l, se ansyen an ki toujou bon.",
   "garden.lostCode": "Nou pa resevwa repons: nouvo kòd la ka gentan ranplase ansyen an. Kenbe toule de, epi pran yon lòt kòd lè koneksyon an tounen.",
-  "garden.lostWayMaybe": "Nou pa resevwa repons: sa ki louvri jaden sa a ka gentan chanje. Lè koneksyon an tounen, ale nan « Jere » pou wè sa ki louvri l."
+  "garden.lostWayMaybe": "Nou pa resevwa repons: sa ki louvri jaden sa a ka gentan chanje. Lè koneksyon an tounen, ale nan « Jere » pou wè sa ki louvri l.",
+  "garden.codeNotYet": "Kòd sa a poko mache. Kenbe ansyen an jiskaske ou chwazi « {button} ».",
+  "garden.heldLate": "Pou plis sekirite, sa ou te antre a bliye apre 15 minit. Anyen pa chanje: rekòmanse isit la."
 }

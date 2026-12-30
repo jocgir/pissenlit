@@ -35,7 +35,7 @@ import {
 } from './open.ts';
 import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
-import { doorNote } from './steps.ts';
+import { doorNote, focusIn } from './steps.ts';
 import { acceptLoss, messagesOf } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
@@ -78,12 +78,14 @@ export function wireCode(code: string): void {
     }
   };
 }
-/** Shows a new recovery code, and asks for two of its groups before `then`. `titled`: the page does not say what it is. */
-export function askCode(host: HTMLElement, code: string, button: MessageKey, then: () => Promise<void>, titled = true): void {
+/** Shows a new recovery code, and asks for two of its groups before `then`. `another`: it takes the place of
+ * one that works until then, on a page that says what it is. */
+export function askCode(host: HTMLElement, code: string, button: MessageKey, then: () => Promise<void>, another = false): void {
   const [a, b] = [2, 5];
-  host.innerHTML = `${titled ? `<h2>${h('garden.code')}</h2>` : ''}<p class="mt">${h('garden.codeKeep')}</p>${codeBox(code)}<form id="gCheck"><label class="f" for="gBack">${h('garden.codeBack', { first: a, second: b })}</label><input type="text" id="gBack" ${APART} required autocapitalize="characters" spellcheck="false" placeholder="____ ____"><div class="row mt"><button class="btn">${h(button)}</button></div></form>`;
+  host.innerHTML = `${another ? '' : `<h2>${h('garden.code')}</h2>`}<p class="mt">${h('garden.codeKeep')}</p>${another ? `<p class="notice mt">${h('garden.codeNotYet', { button: tx(button) })}</p>` : ''}${codeBox(code)}<form id="gCheck"><label class="f" for="gBack">${h('garden.codeBack', { first: a, second: b })}</label><input type="text" id="gBack" ${APART} required autocapitalize="characters" spellcheck="false" placeholder="____ ____"><div class="row mt"><button class="btn">${h(button)}</button></div></form>`;
   wireCode(code);
-  $<HTMLFormElement>('#gCheck').onsubmit = e => {
+  const f = $<HTMLFormElement>('#gCheck');
+  f.onsubmit = e => {
     e.preventDefault();
     void attempt($<HTMLButtonElement>('#gCheck .btn'), async () => {
       const parts = code.split('-'),
@@ -91,7 +93,7 @@ export function askCode(host: HTMLElement, code: string, button: MessageKey, the
         typed = readCode(val('#gBack') + '0'.repeat(20));
       if (typed?.slice(0, 8) !== parts[a - 1] + parts[b - 1]) throw new Error(tx('garden.codeBackWrong'));
       await then();
-    });
+    }).then(() => focusIn(f));
   };
   $('#gBack').focus();
 }
@@ -128,7 +130,10 @@ export async function viewDoor(which: string): Promise<void> {
   try {
     v = await readGardens(wire);
   } catch (e) {
-    if (here === location.hash) fatal((e as Error).message, navLinks(s));
+    if (here === location.hash) {
+      fatal((e as Error).message, navLinks(s));
+      $('main').insertAdjacentHTML('afterbegin', doorNote(null));
+    }
     return;
   }
   if (here !== location.hash) return;
@@ -321,7 +326,7 @@ export function turnOff(b: HTMLButtonElement, id: string): void {
 function drawClosed(v: GardenView, all: GardensView, then: Then): void {
   app.innerHTML = frame(
     h('garden.title'),
-    `${doorNote()}${draftNote(v.id)}<div class="card mt">${openForm(v, `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>${offList(all)}`,
+    `${doorNote(v.id)}${draftNote(v.id)}<div class="card mt">${openForm(v, `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>${offList(all)}`,
   );
   wireOff(v.id);
   wireOpen(v, then);
@@ -349,7 +354,7 @@ function drawTheirs(v: GuestView, then: Then): void {
     title = tx('garden.of', { name });
   app.innerHTML = frame(
     esc(title),
-    `${doorNote()}<div class="card mt">${deviceButton(v.devices, alone)}${alone ? '' : passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), { who: title })}<p class="hint">${h(alone ? 'garden.deviceOnly' : 'garden.forgotGuest', { name })}</p></div>`,
+    `${doorNote(v.id)}<div class="card mt">${deviceButton(v.devices, alone)}${alone ? '' : passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), { who: title })}<p class="hint">${h(alone ? 'garden.deviceOnly' : 'garden.forgotGuest', { name })}</p></div>`,
   );
   if (!alone) onSubmit('gOpen', async () => through(await openTheirs(wire, seen, v, val('#gPass')), name, then), 'garden.wrong');
   const byDevice = async (s: DeviceSecret): Promise<void> => {
@@ -378,7 +383,7 @@ async function drawByMine(v: GuestView, all: GardensView, then: Then): Promise<v
     }
   app.innerHTML = frame(
     h('garden.of', { name: v.name }),
-    `${doorNote()}<div class="card mt"><p class="soft">${h('garden.byMine')}</p><div class="mt">${openForm(all.mine, '', 'garden.open', 'garden.passMine')}</div></div>`,
+    `${doorNote(v.id)}<div class="card mt"><p class="soft">${h('garden.byMine')}</p><div class="mt">${openForm(all.mine, '', 'garden.open', 'garden.passMine')}</div></div>`,
   );
   wireOpen(all.mine, enter);
 }

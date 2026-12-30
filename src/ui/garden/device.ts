@@ -7,7 +7,7 @@ import { Already, ask, datedName, keyName, madeHere, make, NoPrf, NotGiven, poss
 import { random, Unopened, type Bytes } from './crypto.ts';
 import { unsure, type DeviceSecret, type Garden } from './vault.ts';
 import { attempt, closedHere } from './open.ts';
-import { titled, toldAtDoor, underWay } from './steps.ts';
+import { expired, focusIn, titled, toldAtDoor, underWay } from './steps.ts';
 
 /** The site of the passkey that signs in to the account (descaps-common's rp.id): what tells it from the garden's, whatever their names. */
 const ACCOUNT_SITE = 'descaps.ca';
@@ -176,35 +176,39 @@ export function nameDevice(g: Garden, whose: string, host: HTMLElement, have: st
   const who = random(32),
     title = have.length ? datedName(label, new Date()) : label;
   const step = (text: string, field: string, button: string): void => {
-    host.innerHTML = `<p>${text}</p><form id="gDevice">${field}<div class="row mt"><button class="btn">${button}</button><button type="button" class="btn ghost" id="gDeviceNo">${h('common.cancel')}</button></div></form>`;
+    host.innerHTML = `<p tabindex="-1">${text}</p><form id="gDevice">${field}<div class="row mt"><button class="btn">${button}</button><button type="button" class="btn ghost" id="gDeviceNo">${h('common.cancel')}</button></div></form>`;
     $('#gDeviceNo').onclick = again;
     titled($('#gDevice'));
-    $<HTMLInputElement>('input', host)?.focus({ preventScroll: true });
+    ($<HTMLInputElement>('input', host) ?? $('p', host)).focus({ preventScroll: true });
   };
   const submit = (fn: () => Promise<void>): void => {
     $<HTMLFormElement>('#gDevice').onsubmit = e => {
       e.preventDefault();
-      const no = $<HTMLButtonElement>('#gDeviceNo');
+      if (expired()) return;
+      const no = $<HTMLButtonElement>('#gDeviceNo'),
+        f = $('#gDevice');
       // Under way, only the device's own question can be cancelled: past it, the passkey may be in use already.
       no.disabled = true;
+      if (u) u.going = true;
       void attempt($<HTMLButtonElement>('#gDevice .btn'), () =>
         words(fn()).finally(() => {
           no.disabled = false;
+          if (u) u.going = false;
         }),
-      );
+      ).then(() => focusIn(f));
     };
   };
   const done = async (s: DeviceSecret, called: string): Promise<void> => {
-    if (u) u.says = 'garden.midSent';
+    if (u) u.says = tx('garden.midSent');
     try {
       await g.addDevice(s, called);
     } catch (e) {
       const why = leftOver(e);
-      toldAtDoor(u, why instanceof Left ? 'garden.midNothing' : 'garden.midDevice');
+      toldAtDoor(u, tx(why instanceof Left ? 'garden.midNothing' : 'garden.midDevice'));
       if (host.isConnected) again();
       throw why;
     }
-    if (toldAtDoor(u, 'garden.deviceDone')) return;
+    if (toldAtDoor(u, tx('garden.deviceDone'))) return;
     if (host.isConnected) again();
     toast(tx('garden.deviceDone'));
   };

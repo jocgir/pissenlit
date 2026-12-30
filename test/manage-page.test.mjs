@@ -18,7 +18,7 @@ const PASS = 'quatre canards sous la pluie',
   FANNY = 'la rivière est douce en juin',
   HERS = 'un sentier dans la brume du matin',
   LANGS = ['de', 'en', 'es', 'fr', 'hi', 'ht', 'it', 'ja', 'ko', 'pt', 'ru', 'zh'];
-let app, site, g, code;
+let app, site, g, code, authenticatorId;
 const wireOf = who => {
   const send = async (method, path, body, token) => {
     const r = await fetch(app.base + '/api' + path, {
@@ -76,10 +76,10 @@ before(async () => {
     width: 375,
     height: 812,
     deviceScaleFactor: process.env.SHOTS ? 2 : 1,
-    mobile: false,
+    mobile: true,
   });
   await cdp('WebAuthn.enable');
-  await cdp('WebAuthn.addVirtualAuthenticator', {
+  ({ authenticatorId } = await cdp('WebAuthn.addVirtualAuthenticator', {
     options: {
       protocol: 'ctap2',
       ctap2Version: 'ctap2_1',
@@ -90,7 +90,7 @@ before(async () => {
       isUserVerified: true,
       automaticPresenceSimulation: true,
     },
-  });
+  }));
 });
 after(async () => {
   await stopChrome();
@@ -99,6 +99,8 @@ after(async () => {
 beforeEach(async () => {
   if (skip) return;
   await cdp('Page.navigate', { url: 'about:blank' });
+  // It has room for three passkeys only.
+  await cdp('WebAuthn.clearCredentials', { authenticatorId });
   app.sql('DB', 'PRAGMA foreign_keys=ON; DELETE FROM dream_garden_keys; DELETE FROM dream_garden_guests; DELETE FROM dream_gardens;');
   app.sql('PL', 'DELETE FROM throttle');
   code = newCode();
@@ -438,6 +440,130 @@ test('closed while the change is on its way: the door says what came of it, and 
   assert.equal(r.then, 'Phrase secrète changée.');
   await page(enter(NEXT));
   assert.ok(await opens({ passphrase: NEXT }));
+});
+
+/** Long after, and it stays so. */
+const lateStay = `window.clock0 ??= Date.now; Date.now = () => clock0() + 16 * 60000; document.dispatchEvent(new Event('visibilitychange')); `;
+const door = `await until(() => q('#gPass') && !q('dialog') && q('#gMid')); await settled(); await wait(300); const said = q('#gMid')?.textContent; `;
+test('the delay passes while the change is on its way: it is made, then the garden closes, and the door says so', { skip }, async () => {
+  const typed = `const p = (await until(() => q('.gcode'))).textContent.split('-'); type('#gBack', p[1] + p[4]); q('#gCheck .btn').click(); `;
+  for (const [step, go, said, name] of [
+    ['pass', renew(NEXT), 'Phrase secrète changée.', '29-porte-apres-changement'],
+    ['code', typed, 'Le nouveau code est en place.', ''],
+    ['device-add', `(await until(() => q('#gDeviceName'))).form.requestSubmit(); `, "C'est activé sur cet appareil.", ''],
+  ]) {
+    const way = step === 'device-add' ? '/devices' : '/keys';
+    await manage(`garden&step=${step}`, step === 'pass' ? PASS : NEXT);
+    const r =
+      await page(`${present(step === 'pass' ? PASS : NEXT)} await until(() => !q('#gPresent')); hold('${way}'); ${go} await asked('${way}'); ${lateStay}
+      const open = !!q('[data-shut]'); free('${way}'); ${door} Date.now = clock0; return { open, said, toast: q('#toast').textContent, all: ${kept} }`);
+    assert.equal(r.open, true, step);
+    assert.equal(r.said, said);
+    assert.equal(r.toast, 'Le jardin est fermé.');
+    for (const word of [PASS, NEXT]) assert.ok(!r.all.includes(word), step);
+    if (name) await shot(name);
+  }
+  assert.ok(await opens({ passphrase: NEXT }));
+  assert.equal((await readGardens(J)).mine.devices.length, 1);
+});
+
+test('closed, no answer and still no network: said on the page of the failure too, until a door has said it', { skip }, async () => {
+  /** The change is made, and its answer is lost once the garden is closed. */
+  const lost = `${present()} await until(() => q('#gChange')); const real = window.fetch; let down = false, sent = false, go2; const gate = new Promise(r => (go2 = r));
+    window.fetch = async (u, o) => { if (down) throw new TypeError('offline'); const x = await real(u, o); if (String(u).endsWith('/keys')) { down = sent = true; await gate; throw new TypeError('offline'); } return x; };
+    ${renew(NEXT)} await until(() => sent); q('[data-shut]').click(); await until(() => /se termine/.test(q('#gMid')?.textContent)); const none = !q('#gPass'); go2(); await until(() => /peut-être/.test(q('#gMid')?.textContent)); await settled(); `;
+  await manage('garden&step=pass');
+  const r =
+    await page(`${lost} const said = q('#gMid').textContent; window.fetch = real; location.hash = ''; await until(() => q('.tiles')); const away = !!q('#gMid');
+    location.hash = 'garden'; await until(() => q('#gPass')); const door = q('#gMid')?.textContent; location.hash = ''; await until(() => q('.tiles')); location.hash = 'garden'; await until(() => q('#gPass'));
+    return { none, said, away, door, again: !!q('#gMid') }`);
+  assert.match(r.said, /peut-être été changée[\s\S]*avec la nouvelle/);
+  assert.deepEqual([r.none, r.away, r.door, r.again], [true, false, r.said, false]);
+  g = await openMine(J, none, (await readGardens(J)).mine, { passphrase: NEXT });
+  // Much later, it says nothing any more.
+  await visit(`${site}/#garden&step=pass`, '#gOpen');
+  const old = await page(
+    `${enter(NEXT)} ${lost.replaceAll(PASS, NEXT).replace(renew(NEXT), renew(PASS))} window.fetch = real; ${lateStay} location.hash = 'garden'; await until(() => q('#gPass')); Date.now = clock0; return !!q('#gMid')`,
+  );
+  assert.equal(old, false);
+});
+
+test('that word is for the door of that garden only', { skip }, async () => {
+  await accept({ passphrase: FANNY });
+  await createGarden(F, none, HERS, newCode());
+  await as('fanny');
+  await manage(`garden=${g.id}&step=pass`, FANNY);
+  const r =
+    await page(`${present(FANNY)} await until(() => q('#gChange')); const real = window.fetch; window.fetch = async () => { throw new TypeError('offline'); }; q('[data-shut]').click(); await until(() => q('#gMid'));
+    window.fetch = real; location.hash = 'garden'; await until(() => q('#gPass')); const other = !!q('#gMid');
+    location.hash = 'garden=${g.id}'; await until(() => q('#gPass') && location.hash.includes('=') && q('#gMid')); return { other, said: q('#gMid').textContent }`);
+  assert.equal(r.other, false);
+  assert.match(r.said, /rien n'a été changé/);
+});
+
+test('a new code says that the old one is to be kept until it is used; the first code does not', { skip }, async () => {
+  await manage('garden&step=code');
+  const text = await page(`${present()} await until(() => q('#gCheck')); return q('main').innerText`);
+  assert.match(text, /ne fonctionne pas encore[\s\S]*l'ancien[\s\S]*« Utiliser ce code »/);
+  await as('fanny');
+  await visit(`${site}/#garden`, '#gNew');
+  const first = await page(
+    `type('#gNew', ${JSON.stringify(HERS)}); type('#gAgain', ${JSON.stringify(HERS)}); q('#gNew').form.requestSubmit(); await until(() => q('#gCheck')); return q('main').innerText`,
+  );
+  assert.doesNotMatch(first, /ne fonctionne pas encore|l'ancien/);
+});
+
+test('after a refusal, and at the second question of a passkey, the focus is where one goes on', { skip }, async () => {
+  const send = f => `q('#${f} .btn').focus(); q('#${f} .btn').click(); ${saying} await wait(150); `;
+  await manage('garden&step=pass');
+  const r =
+    await page(`await until(() => q('#gPresent')); type('#gNow', 'une tout autre phrase'); ${send('gPresent')} const now = document.activeElement.id; q('#toast').textContent = '';
+    ${present()} await until(() => q('#gChange')); type('#gNew', ${JSON.stringify(NEXT)}); type('#gAgain', ${JSON.stringify(NEXT)});
+    const real = window.fetch; window.fetch = async () => { throw new TypeError('offline'); }; ${send('gChange')} window.fetch = real; return [now, document.activeElement.id]`);
+  assert.deepEqual(r, ['gNow', 'gNew']);
+  await visit(`${site}/#garden&step=device-add`, '#gOpen');
+  const on =
+    await page(`${enter(PASS)} ${present()} await until(() => q('#gDeviceName')); const create = navigator.credentials.create.bind(navigator.credentials);
+    navigator.credentials.create = async o => { const c = await create(o); c.getClientExtensionResults = () => ({ prf: { enabled: true } }); return c; };
+    navigator.credentials.get = async () => { throw new DOMException('no', 'NotAllowedError'); };
+    q('#gDevice .btn').focus(); q('#gDeviceName').form.requestSubmit(); await until(() => !q('#gDeviceName') && q('#gDeviceNo')); await wait(150); const e = document.activeElement;
+    return [e.tagName, !!e.closest('#gDevices'), e.textContent.length > 20]`);
+  assert.deepEqual(on, ['P', true, true]);
+});
+
+test('my own door waiting over the page of a move does not keep the garden open', { skip }, async () => {
+  await accept({ passphrase: FANNY });
+  await createGarden(F, none, HERS, newCode());
+  await as('fanny');
+  await manage(`garden=${g.id}&step=move`, FANNY);
+  const r = await page(
+    `${present(FANNY)} (await until(() => q('#gMove .btn'))).click(); await until(() => q('dialog #gPass')); ${late} ${door} return { said, open: !!q('[data-shut]'), dialog: !!q('dialog') }`,
+  );
+  assert.match(r.said, /rien n'a été changé/);
+  assert.deepEqual([r.open, r.dialog], [false, false]);
+  assert.equal((await theirs()).mine, null);
+});
+
+test('what was typed on a first step is forgotten after 15 minutes, even in a garden that stays open', { skip }, async () => {
+  for (const [step, on] of [
+    ['pass', '#gChange'],
+    ['code', '#gCheck'],
+    ['device-add', '#gDeviceName'],
+  ]) {
+    await visit(`${site}/#garden&step=${step}`, '#gOpen');
+    await page(`localStorage.setItem('pissenlit-garden-delay', '0')`);
+    await visit(`${site}/#garden&step=${step}`, '#gOpen');
+    const r = await page(`${enter(PASS)} ${present()} await until(() => q('${on}'));
+      const clock = Date.now, hide = v => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+      hide(true); Date.now = () => clock() + 14 * 60000; hide(false); await wait(200); const before = !!q('${on}');
+      Date.now = () => clock() + 15 * 60000 + 1000; hide(true); hide(false); await until(() => q('#gLate') && q('#gPresent')); Date.now = clock;
+      return { before, at: location.hash, open: !!q('[data-shut]'), said: q('#gLate').textContent, typed: q('#gNow').value, on: document.activeElement.id }`);
+    assert.match(r.said, /oublié après 15 minutes/);
+    assert.deepEqual([r.before, r.at, r.open, r.typed, r.on], [true, `#garden&step=${step}`, true, '', 'gNow'], step);
+  }
+  await shot('30-oublie-apres-15-minutes');
+  await page(`localStorage.removeItem('pissenlit-garden-delay')`);
+  assert.ok(await opens({ passphrase: PASS }));
 });
 
 test('no answer from the server: it may be changed, and how to know is said; nothing sent, nothing changed', { skip }, async () => {

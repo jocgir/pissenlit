@@ -666,5 +666,7 @@
   "garden.midDevice": "We do not know whether the device was turned on. Open the garden, then look at the list of devices in “Manage”.",
   "garden.lostPass": "We got no answer: the passphrase may have been changed. To find out, close the garden and open it with the new one; if that does not open it, the old one is still right.",
   "garden.lostCode": "We got no answer: the new code may have replaced the old one. Keep both, then get another code once the connection is back.",
-  "garden.lostWayMaybe": "We got no answer: what opens this garden may have changed. Once the connection is back, go to “Manage” to see what opens it."
+  "garden.lostWayMaybe": "We got no answer: what opens this garden may have changed. Once the connection is back, go to “Manage” to see what opens it.",
+  "garden.codeNotYet": "This code does not work yet. Keep the old one until you have chosen “{button}”.",
+  "garden.heldLate": "As a precaution, what you had entered was forgotten after 15 minutes. Nothing was changed: start again here."
 }

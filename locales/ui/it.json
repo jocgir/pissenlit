@@ -666,5 +666,7 @@
   "garden.midDevice": "Non sappiamo se il dispositivo è stato attivato. Apri il giardino e guarda l'elenco dei dispositivi in «Gestisci».",
   "garden.lostPass": "Non abbiamo ricevuto risposta: la frase segreta potrebbe essere cambiata. Per saperlo, chiudi il giardino e aprilo con quella nuova; se non lo apre, vale ancora quella vecchia.",
   "garden.lostCode": "Non abbiamo ricevuto risposta: il nuovo codice potrebbe aver sostituito il vecchio. Conservali entrambi e ottieni un altro codice quando torna la connessione.",
-  "garden.lostWayMaybe": "Non abbiamo ricevuto risposta: ciò che apre questo giardino potrebbe essere cambiato. Quando torna la connessione, vai a «Gestisci» per vedere che cosa lo apre."
+  "garden.lostWayMaybe": "Non abbiamo ricevuto risposta: ciò che apre questo giardino potrebbe essere cambiato. Quando torna la connessione, vai a «Gestisci» per vedere che cosa lo apre.",
+  "garden.codeNotYet": "Questo codice non funziona ancora. Conserva quello vecchio finché non hai scelto «{button}».",
+  "garden.heldLate": "Per prudenza, ciò che avevi inserito è stato dimenticato dopo 15 minuti. Non è cambiato nulla: ricomincia da qui."
 }

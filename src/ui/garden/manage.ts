@@ -3,7 +3,7 @@
 // ordinary one again. A guest finds only what is theirs.
 import type { PartnerView } from '../../../shared/api.ts';
 import { api } from '../api.ts';
-import { $, $$, copy, esc, oops, toast, val } from '../dom.ts';
+import { $, $$, busy, copy, esc, oops, toast, val } from '../dom.ts';
 import { h, tx, type MessageKey } from '../lang.ts';
 import { fatal } from '../layout.ts';
 import { known, navLinks } from '../session.ts';
@@ -35,7 +35,7 @@ import {
 import { APART, askCode, askDoor, codeBox, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
 import { attempt, catOf, garden, mine, nameOf, opened, ring, setGuest, whoOf } from './open.ts';
-import { askPresent, at, card, type Choice, commit, drawStep, menu, page, stepOf, titled, tried, underWay } from './steps.ts';
+import { askPresent, at, card, type Choice, commit, drawStep, focusIn, menu, page, stepOf, titled, tried, underWay } from './steps.ts';
 import { seen, wire } from './wire.ts';
 
 const button = (f: string): HTMLButtonElement => $<HTMLButtonElement>(`#${f} .btn`);
@@ -188,8 +188,8 @@ function theirSteps(g: Garden, v: GuestView, title: string, own: boolean): void 
     );
     submit('gMove', () => {
       const f = $('#gMove');
-      // My own door comes over the page, whose fields are gone by then.
-      void attempt(button('gMove'), async () => {
+      // My own door comes over the page, whose fields are gone by then. Waiting for it does not keep this garden open.
+      void busy(button('gMove'), async () => {
         if (!(await askDoor()) || !f.isConnected) return;
         const mineNow = mine();
         if (!mineNow) return;
@@ -204,7 +204,7 @@ function theirSteps(g: Garden, v: GuestView, title: string, own: boolean): void 
           },
           { done: 'garden.moved', lost: 'garden.lostWayMaybe', unopened: alone ? 'garden.deviceNotOnly' : 'garden.wrong' },
         );
-      });
+      }).then(() => focusIn(f));
     });
   };
   drawStep({
@@ -461,7 +461,7 @@ export function drawManage(): void {
                 lost: 'garden.lostCode',
                 unopened: 'garden.wrong',
               }),
-            false,
+            true,
           );
           titled($('#gCheck'));
         },
@@ -591,16 +591,16 @@ function drawRestore(): void {
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
         // From here on, some of it may be back.
-        if (u) u.says = 'garden.midRestore';
+        if (u) u.says = tx('garden.midRestore');
         const r = await restoreAll(all, b, say);
         // Closed meanwhile: the door says that it may not be whole.
         if (mine() !== g) return;
+        const what =
+          tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : '');
+        // Said by the door too, should the garden close as soon as this ends.
+        if (u) u.says = what;
         if (f.isConnected) location.replace(at());
-        toast(
-          tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : ''),
-          8000,
-          !!r.damaged,
-        );
+        toast(what, 8000, !!r.damaged);
       },
       'garden.wrongCopy',
     );
