@@ -96,7 +96,7 @@ test('refused: said where it was typed, and nobody is chosen', { skip }, async (
 
 test("in a dream's form: kept with it, and « Who sees what » offers them too", { skip }, async () => {
   await at('new', '.whom');
-  await page(`type('#title', 'Un phare'); q('#a-some').click(); pick('#some', '${LEA}'); await until(() => q('dialog[open]'));
+  await page(`type('#title', 'Un phare'); q('#a-some').click(); pick('#some', '${LEA}'); await until(() => q('dialog[open]') && /Enregistrez d'abord/.test(q('dialog').innerText));
     q('dialog form > .row:last-child button').click(); await until(() => !q('dialog')); save(); await until(() => location.hash.startsWith('#d='))`);
   const d = (await call('jules', 'GET', '/list')).dreams.find(x => x.title === 'Un phare');
   assert.deepEqual(
@@ -173,6 +173,19 @@ test('accepted meanwhile, on a page read a while ago: their name, and nothing ta
     location.hash = '#share'; await until(() => /lea Retirer|lea\\s+Retirer/.test(q('#guests')?.innerText ?? '')); Date.now = now`);
   await page("pick('#with', 'fanny'); await until(() => /enregistr/.test(q('#toast').innerText)); await settled()");
   assert.deepEqual((await shares()).map(s => s.name).sort(), ['Fanny', 'lea']);
+});
+
+test('accepted while the page stays open: said at the next change', { skip }, async () => {
+  const g = await invited();
+  await at('share', '#guests');
+  await call('lea', 'POST', '/invitations/' + encodeURIComponent(g.id));
+  await page(
+    "pick('#with', 'fanny'); await until(() => /lea\\s+Retirer/.test(q('#guests')?.innerText ?? '') && !/En attente/.test(q('#with').innerText)); await settled()",
+  );
+  assert.deepEqual((await shares()).map(s => s.name).sort(), ['Fanny', 'lea']);
+  // Left meanwhile: what is on screen says so when it is refused.
+  await call('lea', 'DELETE', '/guests/' + encodeURIComponent(g.id));
+  await page("window.confirm = () => true; q('[data-end]').click(); await until(() => !q('#guests'))");
 });
 
 test('with nothing to see any more, the one invited can still leave', { skip }, async () => {

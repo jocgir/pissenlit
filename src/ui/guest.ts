@@ -2,7 +2,7 @@
 // them all, to end what each sees everywhere. For whoever is invited: what waits for them, on « Shared with me ».
 import type { InvitationsView, SharedList, ShareGroup } from '../../shared/api.ts';
 import { GUEST } from '../../shared/dream.ts';
-import { api } from './api.ts';
+import { ApiError, api } from './api.ts';
 import { $, $$, busy, copy, esc, toast } from './dom.ts';
 import { h, tx } from './lang.ts';
 import { redraw } from './nav.ts';
@@ -17,7 +17,10 @@ export function tellGuest(email: string): void {
     words = tx('guest.message', { email }),
     shares = typeof navigator.share === 'function';
   g.setAttribute('aria-labelledby', 'tellTitle');
-  g.innerHTML = `<form method="dialog"><h2 id="tellTitle">${h('guest.tellTitle', { email })}</h2><p class="mt">${h('guest.tell')}</p><p class="mt">${h('guest.yourName', { name: known()?.name ?? '?' })}</p><div class="row mt">${
+  g.innerHTML = `<form method="dialog"><h2 id="tellTitle">${h('guest.tellTitle', { email })}</h2><p class="mt">${h('guest.tell')}</p><p class="mt">${h('guest.yourName', { name: known()?.name ?? '?' })}</p>${
+    // Only the sharing page saves by itself.
+    location.hash === '#share' ? '' : `<p class="mt"><b>${h('guest.saveFirst')}</b></p>`
+  }<div class="row mt">${
     shares
       ? `<button type="button" class="btn" data-send>${h('garden.linkShare')}</button>`
       : `<a class="btn" data-send href="${esc(`mailto:${encodeURIComponent(email).replace('%40', '@')}?subject=${encodeURIComponent(tx('garden.sendSubject'))}&body=${encodeURIComponent(`${words}\n\n${link}`)}`)}">${h('garden.linkShare')}</a>`
@@ -59,9 +62,13 @@ const end = (b: HTMLButtonElement, id: string, said: string): Promise<void> =>
   busy(b, async () => {
     try {
       await api('DELETE', '/guests/' + encodeURIComponent(id));
-    } finally {
+    } catch (e) {
+      // Over already, by the other one: what is on screen is not so.
       forgetList();
+      if (e instanceof ApiError && e.status === 404) await redraw();
+      throw e;
     }
+    forgetList();
     await redraw();
     toast(said);
   });

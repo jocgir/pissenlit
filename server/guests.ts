@@ -42,21 +42,32 @@ export async function sweepGuests(env: Env): Promise<void> {
 
 /** What a share may name for this account: the places it has accepted. */
 export async function guestTargets(env: Env, account: string): Promise<string[]> {
-  return (await env.DB.prepare('SELECT id FROM dream_guests WHERE account=?').bind(account).all<{ id: string }>()).results.map(r => r.id);
+  return (
+    await env.DB.prepare('SELECT id FROM dream_guests WHERE account=? AND same IS NULL').bind(account).all<{ id: string }>()
+  ).results.map(r => r.id);
 }
 /** The lists I am a guest of, each with the places I have there. */
 export async function guestLists(env: Env, account: string): Promise<Map<string, string[]>> {
-  const rows = await env.DB.prepare('SELECT l.id list, g.id FROM dream_guests g JOIN dream_lists l ON l.owner=g.owner WHERE g.account=?')
+  const rows = await env.DB.prepare(
+      'SELECT l.id list, g.id FROM dream_guests g JOIN dream_lists l ON l.owner=g.owner WHERE g.account=? AND g.same IS NULL',
+    )
       .bind(account)
       .all<{ list: string; id: string }>(),
     out = new Map<string, string[]>();
   for (const { list, id } of rows.results) out.set(list, [...(out.get(list) ?? []), id]);
   return out;
 }
+/** Of an owner's guests, those that became another, each with which: a page read before may still name them. */
+export async function becameOf(env: Env, owner: string): Promise<Map<string, string>> {
+  const rows = await env.DB.prepare('SELECT id, same FROM dream_guests WHERE owner=? AND same IS NOT NULL')
+    .bind(owner)
+    .all<{ id: string; same: string }>();
+  return new Map(rows.results.map(r => [r.id, r.same]));
+}
 /** An owner's guests, by id, as that owner sees them. */
 export async function guestsOf(env: Env, owner: string): Promise<Map<string, GuestView>> {
   const rows = await env.DB.prepare(`SELECT id, email, account, name, expires FROM dream_guests
-    WHERE owner=? AND (expires IS NULL OR expires>?) ORDER BY created, id`)
+    WHERE owner=? AND same IS NULL AND (expires IS NULL OR expires>?) ORDER BY created, id`)
     .bind(owner, now())
     .all<Row>();
   return new Map(
@@ -91,7 +102,7 @@ export async function inviteGuest(env: Env, req: Request, b: Body): Promise<Resp
     // The limits are checked as it is written.
     env.DB.prepare(`INSERT INTO dream_guests (id, owner, email, expires, created) SELECT ?1,?2,?3,?4,?5
       WHERE (SELECT COUNT(*) FROM dream_guests WHERE owner=?2 AND email<>?3) < ${LIMITS.guestsWaiting}
-        AND (SELECT COUNT(*) FROM dream_guests WHERE owner=?2 AND email IS NOT ?3) < ${LIMITS.guests}
+        AND (SELECT COUNT(*) FROM dream_guests WHERE owner=?2 AND email IS NOT ?3 AND same IS NULL) < ${LIMITS.guests}
       ON CONFLICT (owner, email) WHERE email IS NOT NULL DO UPDATE SET expires=excluded.expires
       RETURNING id, email, expires`).bind(GUEST + rid(), me.id, email, new Date(Date.now() + LIMITS.guestDays * DAY).toISOString(), now()),
   ]);
@@ -106,14 +117,14 @@ export async function invitations(env: Env, req: Request): Promise<Response> {
   const me = await needAccount(env, req);
   await sweepGuests(env);
   const rows = await env.DB.prepare(`SELECT g.id, g.email, l.name FROM dream_guests g JOIN dream_lists l ON l.owner=g.owner
-      WHERE g.email ${inJson} AND g.refused=0 AND g.expires>? AND g.owner<>? AND EXISTS (SELECT 1 FROM dream_shares s WHERE s.owner=g.owner AND s.target=g.id)
+      WHERE g.email ${inJson} AND g.refused IS NOT ? AND g.expires>? AND g.owner<>? AND EXISTS (SELECT 1 FROM dream_shares s WHERE s.owner=g.owner AND s.target=g.id)
       ORDER BY g.created, g.id`)
-    .bind(JSON.stringify(await addressesOf(env, me)), now(), me.id)
+    .bind(JSON.stringify(await addressesOf(env, me)), me.id, now(), me.id)
     .all<GuestInvitation>();
   const { where, binds } = visible((await reach(env, me.id)).targets),
     quiet =
       await env.DB.prepare(`SELECT l.id, l.name, json_group_array(g.id) guest FROM dream_guests g JOIN dream_lists l ON l.owner=g.owner
-      WHERE g.account=? AND NOT EXISTS (SELECT 1 FROM dreams d WHERE d.owner=g.owner AND ${where}) GROUP BY l.id ORDER BY l.name`)
+      WHERE g.account=? AND g.same IS NULL AND NOT EXISTS (SELECT 1 FROM dreams d WHERE d.owner=g.owner AND ${where}) GROUP BY l.id ORDER BY l.name`)
         .bind(me.id, ...binds)
         .all<{ id: string; name: string; guest: string }>();
   // What whoever invited them will call them, said before they accept.
@@ -124,7 +135,7 @@ export async function invitations(env: Env, req: Request): Promise<Response> {
   } satisfies InvitationsView);
 }
 /** The place this account (?2) had already with whoever invited it as ?1, once it accepted. */
-const BEFORE = `(SELECT o.id FROM dream_guests n JOIN dream_guests o ON o.owner=n.owner AND o.account=n.account AND o.id<>n.id
+const BEFORE = `(SELECT o.id FROM dream_guests n JOIN dream_guests o ON o.owner=n.owner AND o.account=n.account AND o.id<>n.id AND o.same IS NULL
   WHERE n.id=?1 AND n.account=?2 ORDER BY o.created, o.id LIMIT 1)`;
 /**
  * POST /api/invitations/:id: accepted, by an account that has confirmed the address. Once: it is then theirs alone. One already
@@ -137,7 +148,7 @@ export async function acceptInvitation(env: Env, req: Request, id: string): Prom
     addresses = JSON.stringify(await addressesOf(env, me));
   const steps = await env.DB.batch([
     env.DB.prepare(`UPDATE dream_guests SET account=?1, name=?2, email=NULL, expires=NULL
-      WHERE id=?3 AND owner<>?1 AND email ${inJson.replace('?', '?4')} AND expires>?5 AND refused=0`).bind(
+      WHERE id=?3 AND owner<>?1 AND email ${inJson.replace('?', '?4')} AND expires>?5 AND refused IS NOT ?1`).bind(
       me.id,
       name,
       id,
@@ -158,7 +169,7 @@ export async function acceptInvitation(env: Env, req: Request, id: string): Prom
     ),
     env.DB.prepare(`DELETE FROM dream_note_readers WHERE target=?1 AND ${BEFORE} IS NOT NULL`).bind(id, me.id),
     env.DB.prepare(`DELETE FROM dream_shares WHERE target=?1 AND ${BEFORE} IS NOT NULL`).bind(id, me.id),
-    env.DB.prepare(`DELETE FROM dream_guests WHERE id=?1 AND ${BEFORE} IS NOT NULL`).bind(id, me.id),
+    env.DB.prepare(`UPDATE dream_guests SET same=${BEFORE} WHERE id=?1 AND same IS NULL`).bind(id, me.id),
   ]);
   if (!steps[0].meta.changes) fail(404, 'guest.notFound');
   return json({ ok: true });
@@ -167,13 +178,11 @@ export async function acceptInvitation(env: Env, req: Request, id: string): Prom
 export async function endGuest(env: Env, req: Request, id: string): Promise<Response> {
   const me = await needAccount(env, req),
     steps = await env.DB.batch([
-      env.DB.prepare(`UPDATE dream_guests SET refused=1 WHERE id=? AND owner<>? AND refused=0 AND expires>? AND email ${inJson}`).bind(
-        id,
-        me.id,
-        now(),
-        JSON.stringify(await addressesOf(env, me)),
-      ),
-      ...ended(env, 'id=? AND (owner=? OR account=?)', id, me.id, me.id),
+      env.DB.prepare(
+        `UPDATE dream_guests SET refused=?2 WHERE id=?1 AND owner<>?2 AND refused IS NOT ?2 AND expires>?3 AND email ${inJson.replace('?', '?4')}`,
+      ).bind(id, me.id, now(), JSON.stringify(await addressesOf(env, me))),
+      // Whichever of their invitations is named, by a page read a while ago too: all of them.
+      ...ended(env, '(owner=?2 OR account=?2) AND COALESCE(same, id)=(SELECT COALESCE(same, id) FROM dream_guests WHERE id=?1)', id, me.id),
     ]);
   if (!steps[0].meta.changes && !steps.at(-1)!.meta.changes) fail(404, 'guest.notFound');
   return json({ ok: true });

@@ -4,8 +4,9 @@
 -- nobody there, and gives nothing.
 --
 -- email: the address, as the accounts write it, until someone who has confirmed it accepts; then it is erased and account says
--- who. name: the one they went by when they accepted. refused: 1 once they said no: they are not asked again, and its owner sees
--- it wait as before, or it would tell that the address has an account. expires: until when the invitation waits; after that the row is deleted.
+-- who. name: the one they went by when they accepted. refused: the account that said no: it is not asked again, and its owner
+-- sees it wait as before, or it would tell that the address has an account. same: the guest this one became, when the same person
+-- accepted twice: nothing is shared with this row any more, but a page still open names it. expires: until when the invitation waits; after that the row is deleted.
 CREATE TABLE dream_guests (
   id      TEXT PRIMARY KEY CHECK (id LIKE 'guest:%'),
   owner   TEXT NOT NULL,
@@ -13,7 +14,8 @@ CREATE TABLE dream_guests (
   account TEXT,
   name    TEXT NOT NULL DEFAULT '',
   expires TEXT,
-  refused INTEGER NOT NULL DEFAULT 0 CHECK (refused IN (0, 1)),
+  refused TEXT,
+  same    TEXT,
   created TEXT NOT NULL,
   CHECK ((email IS NULL) <> (account IS NULL)),
   CHECK ((email IS NULL) = (expires IS NULL))

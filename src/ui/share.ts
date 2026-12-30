@@ -128,6 +128,15 @@ export async function viewShare(): Promise<void> {
           )
             drawPeople(now.own!.shares);
           sync();
+          // A guest who accepted, or left, while this page was open: drawn again, unless something else was chosen since.
+          const guests = now.own!.shares.filter(s => s.kind === 'guest'),
+            was = groups.flatMap(g => g.members);
+          if (
+            shares.length === peopleValue(root).length &&
+            (shares.some(s => s.kind === 'guest' && !guests.some(g => g.id === s.id)) ||
+              guests.some(g => !was.some(m => m.id === g.id && m.name === g.name && m.waiting === g.waiting)))
+          )
+            return void (await redraw());
           if ($('#invited')) drawGuests(groups);
           if ($('#follow')) $('#follow [data-to]').textContent = followTo(now);
         }),

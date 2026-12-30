@@ -22,7 +22,7 @@ import type {
 } from '../shared/api.ts';
 import { GUEST, LIMITS } from '../shared/dream.ts';
 import { MINE, locale, type Lang } from 'descaps-common';
-import { guestOfMine, guestsOf, guestTargets } from './guests.ts';
+import { becameOf, guestOfMine, guestsOf, guestTargets } from './guests.ts';
 import { fail, inJson, parseList } from './util.ts';
 import type { Account } from './account.ts';
 import type { Env } from './types.ts';
@@ -205,7 +205,15 @@ export async function targetsOfMine(env: Env, me: Account, wanted: Map<string, S
 }
 /** The shares chosen for the list (dreamId '') or a dream, checked (targetsOfMine). */
 export async function chosenShares(env: Env, me: Account, dreamId: string, raw: unknown): Promise<ShareWanted[]> {
-  const asked = sharesAsked(raw),
+  const read = sharesAsked(raw),
+    became = read.some(x => x.kind === 'guest') ? await becameOf(env, me.id) : new Map<string, string>(),
+    // A guest who became another since the page was read: that one, unless it is chosen too.
+    asked = read.flatMap(x => {
+      const id = became.get(x.id) ?? x.id;
+      return id !== x.id && read.some(y => y !== x && (became.get(y.id) ?? y.id) === id && (y.id === id || y.id < x.id))
+        ? []
+        : [{ ...x, id }];
+    }),
     groups = await targetsOfMine(env, me, new Map(asked.map(x => [x.id, x.kind])));
   return asked.flatMap(({ kind, id, journal }) =>
     groups.has(id) ? [{ dream_id: dreamId, kind: written(kind), target: id, group_id: groups.get(id)!, journal }] : [],

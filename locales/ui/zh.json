@@ -352,6 +352,7 @@
   "guest.tellTitle": "将链接发送给 {email}",
   "guest.tell": "Pissenlit 不会发送电子邮件：请自行发送链接。对方用此地址登录或创建账户，然后接受邀请。在此之前，对方什么也看不到。",
   "guest.yourName": "对方将看到您的名字：{name}。",
+  "guest.saveFirst": "请先保存：只有共享了内容后，对方才会看到邀请。",
   "guest.message": "我在 Pissenlit 与您分享我的梦想。请用 {email} 登录或创建账户，然后接受邀请：",
   "guest.hint": "他们只能看到您与其共享的内容，且不属于您的任何群组。",
   "guest.remove": "全部移除",

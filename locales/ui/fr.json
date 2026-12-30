@@ -352,6 +352,7 @@
   "guest.tellTitle": "Envoyer le lien à {email}",
   "guest.tell": "Pissenlit n'envoie aucun courriel : envoyez le lien vous-même. La personne se connecte, ou crée son compte, avec cette adresse, puis accepte. D'ici là, elle ne voit rien.",
   "guest.yourName": "Cette personne verra votre nom : {name}.",
+  "guest.saveFirst": "Enregistrez d'abord : l'invitation l'attend seulement une fois quelque chose partagé.",
   "guest.message": "Je partage mes rêves avec vous dans Pissenlit. Connectez-vous, ou créez votre compte, avec l'adresse {email}, puis acceptez l'invitation :",
   "guest.hint": "Elles voient seulement ce que vous partagez avec elles, et ne font partie d'aucun de vos groupes.",
   "guest.remove": "Retirer partout",

@@ -180,7 +180,10 @@ test('a page left open: what changed elsewhere is left alone and said, on the wa
   );
   assert.equal((await now())['Apprendre le piano'], 'some Max');
   // It stays ticked, and shows what it is now.
-  assert.deepEqual(await run("return [rows()[2], text('#count')]"), ['Apprendre le piano | Seulement : Max', '1 rêve coché']);
+  assert.deepEqual(await run("await until(() => /Max/.test(rows()[2])); return [rows()[2], text('#count')]"), [
+    'Apprendre le piano | Seulement : Max',
+    '1 rêve coché',
+  ]);
   await call('PUT', '/dreams/' + walk, { audience: 'private' });
   assert.equal(
     await run("q('#undo').click(); await until(() => !q('#undo')); return text('#done')"),
