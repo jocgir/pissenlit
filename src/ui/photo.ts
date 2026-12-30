@@ -69,13 +69,25 @@ export const readable = (f: Blob): Promise<boolean> =>
     },
     () => false,
   );
-/** Something was drawn: a device short of memory may leave a canvas empty, and that is no photo. */
+/** Something was drawn on it. */
 const drawnOn = (x: CanvasRenderingContext2D): boolean =>
   x.getImageData(0, 0, x.canvas.width, x.canvas.height).data.some((v, i) => i % 4 === 3 && v);
+/**
+ * A canvas left empty by a device short of memory, which is no photo: rather than by an image that is transparent all over, which a
+ * JPEG never is, and which is so in small too.
+ */
+function lost(image: Opened['image'], jpeg: boolean): boolean {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const x = c.getContext('2d')!;
+  x.drawImage(image, 0, 0, 64, 64);
+  return jpeg || drawnOn(x);
+}
 /** A photo made lighter: the finest that fits in LIMITS.photoTarget, or the lightest when none does. */
 export async function shrink(file: Blob): Promise<Blob> {
   const { image, width, height, close } = await opened(file),
-    c = document.createElement('canvas');
+    c = document.createElement('canvas'),
+    jpeg = imageType(new Uint8Array(await file.slice(0, 16).arrayBuffer())) === 'image/jpeg';
   let best: Blob | null = null;
   try {
     for (const [side, quality] of TRIES) {
@@ -84,7 +96,7 @@ export async function shrink(file: Blob): Promise<Blob> {
       c.height = Math.max(1, Math.round(height * scale));
       const x = c.getContext('2d')!;
       x.drawImage(image, 0, 0, c.width, c.height);
-      if (!drawnOn(x)) throw new Error(tx('photo.unreadable'));
+      if (!drawnOn(x) && lost(image, jpeg)) throw new Error(tx('photo.unreadable'));
       // White behind what is transparent, which a JPEG would make black.
       x.globalCompositeOperation = 'destination-over';
       x.fillStyle = '#fff';

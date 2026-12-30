@@ -286,6 +286,20 @@ test('a photo that is cut is refused, large or not; a thin line on nothing is a 
   assert.equal((await photos('Coupée')).length, 1);
 });
 
+test('a canvas that a device leaves empty is no photo; an image transparent all over is one, white', { skip }, async () => {
+  const d = await plant('Vide');
+  await visit(`${site}/#d=${d.id}`, '#photo');
+  const said =
+    await page(`const make = async (w, fill, type) => { const c = new OffscreenCanvas(w, w), x = c.getContext('2d'); if (fill) x.fillRect(0, 0, w, w); return new File([await c.convertToBlob({ type })], 'x'); }, give = f => { const t = new DataTransfer(); t.items.add(f); q('#photo').files = t.files; q('#photo').dispatchEvent(new Event('change', { bubbles: true })); };
+    const files = [await make(200, true, 'image/jpeg'), await make(200, true, 'image/png')], clear = await make(200, false, 'image/png');
+    // Nothing is drawn on what is larger than a stamp.
+    const P = CanvasRenderingContext2D.prototype, draw = P.drawImage, out = []; P.drawImage = function (...a) { if (this.canvas.width <= 64) draw.apply(this, a); };
+    for (const f of files) { q('#toast').textContent = ''; for (const e of document.querySelectorAll('[role=alert]')) e.textContent = ''; give(f); out.push(await until(() => q('#toast').textContent || q('[role=alert]')?.textContent)); }
+    P.drawImage = draw; give(clear); await until(() => q('#big img[src*="/photos/"]')); return out`);
+  for (const s of said) assert.match(s, /ne s'ouvre pas/);
+  assert.equal((await photos('Vide')).length, 1);
+});
+
 test('turned as the camera says', { skip }, async () => {
   const d = await plant('Tournée');
   await visit(`${site}/#d=${d.id}`, '#photo');
