@@ -23,7 +23,7 @@ import { addNote, changeSteps, forgetList, href, keepNote, MINE, removeNote, see
 import { bindTalk, talkPlace } from './talk.ts';
 import { inTurn, orderSteps, stepHandle } from './steps.ts';
 import { bindSteps, skip, steps as ways } from './trail.ts';
-import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+import { categoryOf, cover, dueOf, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
 const NOT_ASKED: Draft = { done: false, dOn: '', dThanks: '', dMemory: '' };
 /** The photos on their way: one lot after the other. */
@@ -178,7 +178,13 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   ${done ? `<section><h2>${h('dream.memory')}</h2>${d.memory ? lines(d.memory) : `<p class="soft">${h('dream.noMemory')}</p>`}</section>` : ''}
   </div><div><h1>${esc(d.title)}</h1>${since ? `<div class="since">${esc(since)}${detail ? `<small>${esc(detail)}</small>` : ''}</div>` : ''}
   ${d.why ? lines(d.why) : ''}${d.url ? `<p class="url">${h('dream.link')} <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url.replace(/^https?:\/\//, ''))}</a></p>` : ''}
-  ${done ? '' : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${d.due ? ` · ${esc(d.due)}` : ''}</p>`}
+  ${
+    done
+      ? ''
+      : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${dueOf(d)
+          .map(x => ` · ${esc(x)}`)
+          .join('')}</p>`
+  }
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
   ${talkPlace(p, d)}

@@ -233,7 +233,7 @@ test('a page from before what entries hold now changes nothing: it would drop wh
     before = await J.call('GET', `/garden/${id}/entries`);
   const old = {
     ...J,
-    call: (m, p, b, t) => J.call(m, p, b && 'format' in b ? { ...b, format: undefined } : b, t),
+    call: (m, p, b, t) => J.call(m, p, b && 'format' in b ? { ...b, format: b.format - 1 } : b, t),
   };
   const stale = await openMine(old, device(), (await readGardens(J)).mine, { passphrase: PASS }),
     e = only(stale);
@@ -285,6 +285,7 @@ test('everything a dream holds is kept, its photos told apart with their credit;
       since: { kind: 'about', at: '2019', month: 5 },
       url: 'https://exemple.test/lac',
       due: 'un été',
+      dueOn: { kind: 'summer', at: '2028-12' },
       doneOn: '2026-07-14',
       thanks: 'Max',
       memory: 'Eau froide',
@@ -649,6 +650,19 @@ test('a backup opens without the server, and puts back what is gone, once', asyn
   assert.equal((await Promise.allSettled(photos.map(p => c.photo(p)))).filter(r => r.status === 'rejected').length, 1);
 });
 
+test('for when: encrypted with the rest, and brought back by a backup', async () => {
+  const g = await open(),
+    dueOn = { kind: 'winter', at: '2031-12' },
+    at = await g.save(null, 0, { ...content('Dormir dans un igloo'), due: 'avec les cousins', dueOn }, []),
+    file = await backupOf(g);
+  assert.ok(!Buffer.from(await file.arrayBuffer()).includes('2031-12'));
+  await g.remove(at, 1);
+  assert.equal((await restoreBackup(g, await openBackup(file, { passphrase: PASS }))).added, 1);
+  const e = [...(await open()).entries.values()].find(x => x.content.title === 'Dormir dans un igloo');
+  assert.deepEqual([e.content.due, e.content.dueOn], ['avec les cousins', dueOn]);
+  await g.remove(e.id, e.version);
+});
+
 test('a backup made before entries held all of a dream is put back', async () => {
   const g = await open(),
     count = g.entries.size,
@@ -659,6 +673,8 @@ test('a backup made before entries held all of a dream is put back', async () =>
     whistle = back.find(e => e.content.photos.length);
   assert.equal(g.entries.size, count + 2);
   assert.deepEqual([whistle.content.status, whistle.content.since.at, whistle.content.memoryPhotos], ['ongoing', '2019', []]);
+  // From before there was one to read.
+  assert.equal(whistle.content.dueOn, null);
   assert.deepEqual([...(await g.photo(whistle.content.photos[0]))], [1, 2, 3, 4]);
   for (const e of back) await g.remove(e.id, e.version);
 });

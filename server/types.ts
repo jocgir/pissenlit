@@ -1,5 +1,5 @@
 // The environment, the table rows and the request bodies.
-import type { Audience, Category, Since, Status } from '../shared/dream.ts';
+import type { Audience, Category, Due, Since, Status } from '../shared/dream.ts';
 
 export interface Env {
   /** Pigeon's database, where Pissenlit has its own tables. */
@@ -36,6 +36,8 @@ export interface DreamRow {
   url: string | null;
   status: Status;
   due: string | null;
+  due_kind: Due['kind'] | null;
+  due_at: string | null;
   done_on: string | null;
   thanks: string | null;
   memory: string | null;
