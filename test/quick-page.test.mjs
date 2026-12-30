@@ -43,7 +43,7 @@ before(async () => {
     ['jules', 'fanny'],
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
-      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);`,
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW), ('m-marc','PG','Marc','marc@exemple.test',NULL,0,1,0,$NOW);`,
   );
   const to = new URL(app.base);
   relay = createServer((q, s) => {
@@ -107,6 +107,12 @@ const press = async key => {
 const is = t => page(`await until(() => q('h1')?.textContent === '${t}' && q('#big'))`);
 /** Slow from now on, as the page is there. */
 const slowly = () => Object.assign(slow, { api: 300, photo: 1000 });
+/** The connection of the page is cut, for its list; `tried` counts how many times it asks. */
+const cut = () =>
+  page(
+    `window.tried = 0; window.net ??= fetch; window.fetch = (u, o) => (/\\/api\\/(list|shared)/.test(String(u)) ? (tried++, Promise.reject(new TypeError('Failed to fetch'))) : net(u, o))`,
+  );
+const mend = () => page('window.fetch = net');
 /** Its clock goes on: what was read is read again. */
 const later = () => page('const n = Date.now; Date.now = () => n() + 60_000');
 /** From the key to the title of the dream it leads to, in ms. */
@@ -139,11 +145,13 @@ const pictured = () => page("const i = q('#big img'); return !!i && i.complete &
 test('the next one is there before the server answers, however long ago the list was read', { skip }, async () => {
   await open('c=travel', 'R1');
   Object.assign(slow, { api: 1500, photo: 1500 });
+  const all = [];
   for (const t of ['R2', 'R3', 'R4']) {
     await later();
-    const ms = await time(t);
-    assert.ok(ms < 700, `${t}: ${ms} ms`);
+    all.push(await time(t));
   }
+  // The quickest: the machine may be busy, but never as long as the server.
+  assert.ok(Math.min(...all) < 100 && Math.max(...all) < 1000, `${all} ms`);
   assert.ok(asked.includes('GET /api/list'), 'the list is read again behind');
 });
 
@@ -410,4 +418,108 @@ test('a photo clicked does not take the arrows; reached by the keyboard, it does
   await sleep(200);
   assert.equal(await title(), 'R6');
   assert.equal(await page("return q('[data-at]').textContent"), '2 / 2');
+});
+
+test('left while the list is read again, or while a field waits: the page that is there stays', { skip }, async () => {
+  for (const [hash, there] of [
+    ['c=travel', '#results a'],
+    ['new', '#title'],
+    ['settings', '#pace'],
+  ]) {
+    await open('c=travel', 'R1');
+    slowly();
+    await change('R2', { why: `relu ${hash}` });
+    await later();
+    await press('ArrowRight');
+    await is('R2');
+    await page(`location.hash = '${hash}'; await until(() => q('${there}')); await wait(900)`);
+    assert.ok(await page(`return !!q('${there}') && !q('#big')`), hash);
+    slow.api = 0;
+  }
+  // A difference that waits for the field to be left.
+  await open('c=travel', 'R2');
+  slowly();
+  await change('R3', { why: 'attend' });
+  await later();
+  await press('ArrowRight');
+  await is('R3');
+  await page(
+    "q('#addNote textarea').focus(); await wait(700); location.hash = 'new'; (await until(() => q('#title'))).focus(); await wait(1200); q('#title').blur(); await wait(1500)",
+  );
+  assert.ok(await page("return !!q('#title') && !q('#big')"));
+});
+
+test('no answer: my own list is still good; someone else’s says it once, without asking again and again', { skip }, async () => {
+  await open('c=travel', 'R1');
+  await cut();
+  await later();
+  await press('ArrowRight');
+  await is('R2');
+  await sleep(500);
+  assert.equal(await title(), 'R2');
+  await mend();
+  await cdp('Network.setCookie', { name: 'pl_session', value: 't-fanny', url: site });
+  await visit(`${site}/?cut#shared`, '.people a');
+  await page("q('.people a').click(); await until(() => entry('R1')); entry('R1').click()");
+  await is('R1');
+  await cut();
+  await later();
+  await press('ArrowRight');
+  await page("await until(() => q('h1') && !q('#big'))");
+  await sleep(700);
+  assert.ok((await page('return tried')) <= 2, 'asked once');
+  assert.doesNotMatch(await page('return document.title + document.body.textContent'), /R[1-8]\b/);
+});
+
+test('someone added to my list elsewhere: who reads a message is said, even while it is typed', { skip }, async () => {
+  await open('c=travel', 'R1');
+  await is('R1');
+  slowly();
+  await call('PUT', '/list', {
+    shares: [
+      { kind: 'member', id: 'm-fanny' },
+      { kind: 'member', id: 'm-marc' },
+    ],
+  });
+  try {
+    await later();
+    await page("hold('/api/list')");
+    await press('ArrowRight');
+    await is('R2');
+    await page("(await until(() => q('#say textarea'))).focus(); type('#say textarea', 'bonjour'); window.field = q('#say textarea')");
+    assert.doesNotMatch(await page("return q('#sayTo').textContent"), /Marc/);
+    // Sent before the list says it: not without them being said.
+    await page(
+      "q('#say button').click(); await wait(100); free('/api/list'); await until(() => /Marc/.test(q('#sayTo').textContent)); await wait(600)",
+    );
+    assert.deepEqual(await page("return [field.isConnected, field.value, field.readOnly, /Marc/.test(q('#toast').textContent)]"), [
+      true,
+      'bonjour',
+      false,
+      true,
+    ]);
+    assert.ok(!asked.some(x => x === `POST /api/dreams/${D.R2}/talk`));
+    await page("q('#say button').click(); await until(() => q('.talk')?.textContent.includes('bonjour'))");
+  } finally {
+    await call('PUT', '/list', { shares: [{ kind: 'member', id: 'm-fanny' }] });
+  }
+});
+
+test('right after a change of « since when », the next one is at once there too; without a list, one that is gone is passed over', {
+  skip,
+}, async () => {
+  await open('c=travel', 'R4');
+  slow.api = 1500;
+  await page(
+    `q('[data-field=since] [data-edit]').click(); const f = await until(() => q('.inplace input[type=text], .inplace input[type=number]')); type('#' + f.id, '1990'); q('.inplace [data-save]').click(); await until(() => !q('.inplace') && /1990/.test(q('#says').textContent))`,
+  );
+  assert.ok((await time('R5')) < 1000);
+  slow.api = 0;
+  await change('R4', { since: year(2004) });
+  await visit(`${site}/?alone#d=${D.R6}`, '#where');
+  await call('DELETE', '/dreams/' + D.R7);
+  await later();
+  await press('ArrowRight');
+  await is('R8');
+  await call('POST', `/dreams/${D.R7}/restore`, {});
 });

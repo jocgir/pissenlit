@@ -37,11 +37,11 @@ import {
   update,
   type Place,
 } from './store.ts';
-import { bindTalk, talkPlace } from './talk.ts';
+import { bindTalk, readersNow, talkPlace } from './talk.ts';
 import { oddsGiven, showOdds } from './odds.ts';
 import { changing, inTurn, orderSteps, stepHandle } from './steps.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
-import { beside, bindSteps, fromAll, keepWay, missed, place, skip, stepping, steps as ways } from './trail.ts';
+import { beside, bindSteps, fromAll, hush, keepWay, missed, place, skip, stepping, steps as ways } from './trail.ts';
 import { allTitle, categoryOf, cover, dueOf, LOCKED, longDate, picture, sinceDetail, sinceOf, whoSees } from './words.ts';
 
 /** The photos on their way: one lot after the other. */
@@ -140,8 +140,12 @@ let onPage: { d: Dream; around: string } | null = null;
 onClose(() => {
   if (onPage && inGarden(onPage.d)) onPage = null;
 });
-/** Which page this is: counted each time one is asked for. */
+/** Which page this is: counted each time one is asked for, a dream's or not. */
 let visit = 0;
+addEventListener('hashchange', () => {
+  visit++;
+  onPage = null;
+});
 /** What a dream's page says of its list: who it is shared with, and the category. */
 const aroundOf = (d: Dream, l: ListView): string => JSON.stringify([l.name, l.own, categoryOf(l, d)]);
 /** All that a dream says on its page: not where a photo is, which changes once it is decrypted, nor what only the lists show. */
@@ -150,11 +154,11 @@ const told = (d: Dream): string =>
     return k === 'url' && 'author' in this ? null : v;
   });
 /** Whether something is being typed, chosen or saved on this page, or read of it by the keyboard: it is not drawn again meanwhile. */
-function inUse(own: boolean): boolean {
+function inUse(): boolean {
   if (writes.going || changing() || editing() || lots) return true;
   if ($('dialog[open], html[data-holding]') || getSelection()?.isCollapsed === false) return true;
   const on = document.activeElement;
-  if (on?.closest('main') && !on.closest('.ways') && (own || on.matches('input, textarea, select'))) return true;
+  if (on?.closest('main') && !on.closest('.ways')) return true;
   if ($$<HTMLTextAreaElement>('.add :is(input, textarea), #say textarea').some(e => !!e.value.trim())) return true;
   return !!$('#arrange[open], #noteAlone:checked, #flip[data-on="1"]');
 }
@@ -166,28 +170,36 @@ const AGAIN = 1000;
  */
 async function check(p: Place, id: string, nav: string, bar: string): Promise<void> {
   const mine = visit,
-    own = p.kind === 'mine';
+    own = p.kind === 'mine',
+    /** The address changes a moment before its event. */
+    still = (): boolean => visit === mine && location.hash === href(p, 'd', id);
   try {
-    if (!(await behind(p)) || visit !== mine) return;
+    if (!(await behind(p)) || !still()) return;
   } catch (e) {
-    if (visit !== mine) return;
-    // No answer: what was read of my own list is still good. Someone else's may no longer be shared.
-    if (own && (!refused(e) || inUse(own))) return;
-    missed(p, id);
-    return void redraw();
+    if (!still()) return;
+    // No answer: what was read of my own list is still good. Someone else's may no longer be shared: once, and without asking again.
+    if (own && (!refused(e) || inUse())) return;
+    hush();
+    document.title = tx('layout.appName');
+    if (p.kind === 'garden') void redraw();
+    else fatal((e as Error).message, nav);
+    return;
   }
-  for (; visit === mine; await new Promise(r => setTimeout(r, AGAIN))) {
+  for (; still(); await new Promise(r => setTimeout(r, AGAIN))) {
     const l = already(p),
       d = l?.dreams.find(x => x.id === id);
     // Changed from here meanwhile, in a way that the list is to be read again for: the page has the answer.
     if (!l || !onPage || onPage.d.id !== id) return;
     if (!d) {
-      if (own && inUse(own)) continue;
+      if (own && inUse()) continue;
       missed(p, id);
+      document.title = tx('layout.appName');
       return void redraw();
     }
     if (told(d) === told(onPage.d) && aroundOf(d, l) === onPage.around) return place(l);
-    if (inUse(own)) continue;
+    // Who reads a message is not in it: said now, even while it is being typed.
+    readersNow(d, l);
+    if (inUse()) continue;
     keepWay();
     draw(p, d, l, nav, bar);
     return;

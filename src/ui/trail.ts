@@ -31,12 +31,14 @@ onClose(() => {
   if (asked && isEntry(asked.id)) asked = null;
   if (trail) trail.ids = trail.ids.filter(id => !isEntry(id));
   if (!here) return;
+  // Even when its page is no longer the one on screen.
   if (inGarden(here.d)) {
     here = null;
     return;
   }
   // An ordinary dream's page stays: its place is said again, without those of the garden.
-  place({ ...here.list, dreams: here.list.dreams.filter(d => !inGarden(d)) });
+  here = { ...here, list: { ...here.list, dreams: here.list.dreams.filter(d => !inGarden(d)) }, ids: here.ids.filter(id => !isEntry(id)) };
+  place(here.list);
 });
 addEventListener('hashchange', () => {
   told.textContent = '';
@@ -109,9 +111,13 @@ function to(p: Place, id: string, way: number): void {
 }
 /** Whether this dream is the one that a key, a button or a finger asked for. */
 export const stepping = (id: string): boolean => asked?.id === id;
+/** Nothing is told of a dream any more. */
+export const hush = (): void => {
+  told.textContent = '';
+};
 /** The page's dream was no longer there when the list was read again: nothing says it any more, and it is as if it was just asked for (skip). */
 export const missed = (p: Place, id: string): void => {
-  told.textContent = '';
+  hush();
   asked = { id, way: lastWay, to: href(p, 'd', id) };
 };
 /** The page is about to be drawn again: the focus stays on its button. */
@@ -127,9 +133,11 @@ export function beside(): Dream[] {
 }
 /** The dream asked for is no longer there: goes on to the one after it, the same way. False when it was not asked for so. */
 export function skip(p: Place, id: string, list: ListView): boolean {
-  if (asked?.id !== id || trail?.place !== href(p)) return false;
+  // Without a list one came from: the sequence of the page it was asked from.
+  const from = trail?.place === href(p) && trail.ids.includes(id) ? trail : null,
+    ids = from?.ids ?? (here && href(here.p) === href(p) ? here.ids : []);
+  if (asked?.id !== id) return false;
   const { way } = asked,
-    { ids } = trail,
     there = new Set(together(list).map(d => d.id)),
     at = ids.indexOf(id),
     on = [...(way > 0 ? ids.slice(at + 1) : ids.slice(0, Math.max(at, 0)).reverse())].find(x => there.has(x));
@@ -137,7 +145,8 @@ export function skip(p: Place, id: string, list: ListView): boolean {
   if (at < 0) return false;
   if (on) to(p, on, way);
   else {
-    location.replace(trail.from || '#');
+    if (!from) return false;
+    location.replace(from.from || '#');
     toast(tx('dream.gone'));
   }
   return true;

@@ -4,17 +4,17 @@ import type { Dream, ListView, Message, TalkView } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { api } from './api.ts';
-import { $, $$, busy, esc } from './dom.ts';
+import { $, $$, busy, esc, toast } from './dom.ts';
 import { dropDraft, keepDraft, readDraft } from './drafts.ts';
 import { inGarden } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
-import { seenTalk, type Place } from './store.ts';
+import { arriving, seenTalk, type Place } from './store.ts';
 import { namesOf } from './words.ts';
 
 /** The one on this page, so that it shows at once when the page is drawn again; forgotten when the page is left. */
 let kept: { id: string; talk: TalkView } | null = null;
 /** The one on screen: the page may be drawn again while a message is on its way, whose answer is for this one. */
-let live: { id: string; draw: (talk: TalkView) => void; read: () => Promise<void> } | null = null;
+let live: { id: string; draw: (talk: TalkView) => void; read: () => Promise<void>; readers: (d: Dream, l: ListView) => void } | null = null;
 /** By dream: how many times a change was asked or answered, how many are not answered, and whether two went at once. */
 const turns = new Map<string, { n: number; going: number; mixed: boolean }>();
 addEventListener('hashchange', () => {
@@ -46,6 +46,10 @@ function readers(d: Dream, list: ListView, name: string): string {
   return tx('talk.readByOwn', { names: namesOf(d.own.audience === 'some' ? d.own.shares : (list.own?.shares ?? [])), name });
 }
 
+/** Says who will read a message, as the list just read says it, without touching what is being typed. */
+export function readersNow(d: Dream, list: ListView): void {
+  if (live?.id === d.id) live.readers(d, list);
+}
 /** Reads the discussion and keeps its place up to date. */
 export function bindTalk(p: Place, d: Dream, list: ListView): void {
   const host = $('#talk'),
@@ -53,7 +57,9 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     // « See as… » shows what that person reads, and nothing is done there.
     only = p.kind === 'as';
   if (!host) return;
-  let shown = '';
+  let shown = '',
+    /** What says who reads it. */
+    by = { d, list };
   const turn = turns.get(d.id) ?? { n: 0, going: 0, mixed: false };
   turns.set(d.id, turn);
   const draw = (talk: TalkView): void => {
@@ -68,7 +74,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
       messages.length ? `<ul class="talk">${messages.map(m => said(m, !only && (own || m.mine))).join('')}</ul>` : ''
     }${own && !shared ? `<p class="notice mt">${h('talk.alone')}</p>` : closed ? `<p class="soft mt">${h('talk.closed')}</p>` : ''}${
       write
-        ? `<form id="say"><p class="hint" id="sayTo">${esc(readers(d, list, talk.name))}</p><textarea rows="2" maxlength="${LIMITS.message}" aria-label="${h('talk.new')}" aria-describedby="sayTo" placeholder="${h('talk.new')}" required></textarea><button class="btn ghost">${h('talk.send')}</button></form>`
+        ? `<form id="say"><p class="hint" id="sayTo" aria-live="polite">${esc(readers(by.d, by.list, talk.name))}</p><textarea rows="2" maxlength="${LIMITS.message}" aria-label="${h('talk.new')}" aria-describedby="sayTo" placeholder="${h('talk.new')}" required></textarea><button class="btn ghost">${h('talk.send')}</button></form>`
         : ''
     }${own && shared ? `<p class="mt"><button type="button" class="link" id="talkClose">${h(closed ? 'talk.open' : 'talk.close')}</button></p>` : ''}`;
     bind(talk);
@@ -136,6 +142,14 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
           // What would be typed now would not be sent.
           field.readOnly = true;
           try {
+            // The list is being read again: others than those said may read it. Then it is said, and sent only if asked once more.
+            const to = $('#sayTo', host).textContent;
+            await arriving(p);
+            if (!host.isConnected) return;
+            if ($('#sayTo', host).textContent !== to) {
+              toast($('#sayTo', host).textContent, 8000);
+              return;
+            }
             await change(
               api<TalkView>('POST', at(d.id), { text, me: talk.me, name: talk.name }).then(x => {
                 dropDraft(draftOf(d.id));
@@ -161,7 +175,17 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     });
     eye.observe(last);
   }
-  live = { id: d.id, draw, read };
+  live = {
+    id: d.id,
+    draw,
+    read,
+    readers: (now, l) => {
+      by = { d: now, list: l };
+      const to = $('#sayTo', host),
+        says = kept?.id === d.id ? readers(now, l, kept.talk.name) : '';
+      if (to && says && to.textContent !== says) to.textContent = says;
+    },
+  };
   if (kept?.id === d.id) draw(kept.talk);
   void read();
 }
