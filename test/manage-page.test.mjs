@@ -567,6 +567,86 @@ test('what was typed on a first step is forgotten after 15 minutes, even in a ga
   assert.ok(await opens({ passphrase: PASS }));
 });
 
+/** Closes only when the page is left; `later`: this long after, on a page that was out of sight or not. */
+const neverCloses = async at => {
+  await visit(`${site}/#${at}`, '#gOpen');
+  await page(`localStorage.setItem('pissenlit-garden-delay', '0')`);
+};
+const later = min =>
+  `window.clock0 ??= Date.now; Date.now = () => clock0() + ${min} * 60000; document.dispatchEvent(new Event('visibilitychange')); `;
+test('a guest too is told why the first step is back', { skip }, async () => {
+  await accept({ passphrase: FANNY });
+  await as('fanny');
+  await neverCloses(`garden=${g.id}`);
+  await manage(`garden=${g.id}&step=pass`, FANNY);
+  const r =
+    await page(`${present(FANNY)} await until(() => q('#gChange')); ${later(16)} await until(() => q('#gPresent')); await settled(); Date.now = clock0; const said = q('#gLate')?.textContent;
+    location.hash = 'garden=${g.id}'; await until(() => q('.choices')); location.hash = 'garden=${g.id}&step=pass'; await until(() => q('#gPresent')); localStorage.removeItem('pissenlit-garden-delay'); return { said, again: !!q('#gLate') }`);
+  assert.match(r.said, /oublié après 15 minutes/);
+  assert.equal(r.again, false);
+});
+
+test('typed on a first step and never sent: emptied 15 minutes after the last letter, not while it is tried', { skip }, async () => {
+  await neverCloses('garden');
+  for (const [step, field] of [
+    ['pass', '#gNow'],
+    ['forgot', '#gCode'],
+    ['restore', '#gSecret'],
+  ]) {
+    await manage(`garden&step=${step}`);
+    const r =
+      await page(`await until(() => q('${field}')); type('${field}', 'des mots'); ${later(10)} type('${field}', 'des mots de plus'); ${later(24)} const before = q('${field}').value;
+      ${later(26)} const after = q('${field}').value, said = q('#gLate')?.textContent; Date.now = clock0; return { before, after, said, at: location.hash, open: !!q('[data-shut]') }`);
+    assert.deepEqual([r.before, r.after, r.at, r.open], ['des mots de plus', '', `#garden&step=${step}`, true], step);
+    assert.match(r.said, /oublié après 15 minutes/, step);
+  }
+  // Being tried: it goes on.
+  await manage('garden&step=pass');
+  assert.equal(
+    await page(
+      `await until(() => q('#gNow')); hold('/garden'); ${present()} await asked('/garden'); ${later(16)} const kept = q('#gNow').value.length; free('/garden'); await until(() => q('#gChange')); Date.now = clock0; return kept`,
+    ),
+    PASS.length,
+  );
+  // The door is not a step.
+  assert.equal(
+    await page(
+      `q('[data-shut]').click(); await until(() => q('#gPass')); type('#gPass', 'des mots'); ${later(40)} await wait(100); const v = q('#gPass').value; Date.now = clock0; return v`,
+    ),
+    'des mots',
+  );
+  // A guest's first passphrase, both times.
+  await g.invite({ member: 'm-fanny' });
+  const c = await g.invite({ again: true });
+  await as('fanny');
+  await visit(`${site}/#i=${g.id}.${c.replaceAll('-', '')}`, '#gWithKey');
+  await page(`q('#gWithKey').click(); await until(() => entry('Danser sous la pluie'))`);
+  await goTo(`garden=${g.id}&step=pass`, '#gChange');
+  const r = await page(
+    `type('#gNew', 'des mots'); type('#gAgain', 'des mots'); ${later(16)} Date.now = clock0; localStorage.removeItem('pissenlit-garden-delay'); return [q('#gNew').value, q('#gAgain').value, !!q('#gLate')]`,
+  );
+  assert.deepEqual(r, ['', '', true]);
+});
+
+test('a passkey made but not in use yet: too late or closed, it is said that it stays on the device', { skip }, async () => {
+  const second = `${present()} await until(() => q('#gDeviceName')); const create = navigator.credentials.create.bind(navigator.credentials);
+    navigator.credentials.create = async o => { const c = await create(o); c.getClientExtensionResults = () => ({ prf: { enabled: true } }); return c; };
+    navigator.credentials.get = async () => { throw new DOMException('no', 'NotAllowedError'); };
+    q('#gDeviceName').form.requestSubmit(); await until(() => !q('#gDeviceName') && q('#gDeviceNo')); await wait(100); `;
+  await neverCloses('garden');
+  await manage('garden&step=device-add');
+  const said = await page(
+    `${second} ${later(16)} await until(() => q('#gLate')); Date.now = clock0; localStorage.removeItem('pissenlit-garden-delay'); return q('#gLate').textContent`,
+  );
+  assert.match(said, /oublié après 15 minutes[\s\S]*est restée dans vos mots de passe/);
+  await manage('garden&step=device-add');
+  const door = await page(
+    `${second} q('[data-shut]').click(); await until(() => q('#gMid') && q('#gPass')); return q('#gMid').textContent`,
+  );
+  assert.match(door, /^Rien n'a été activé[\s\S]*est restée dans vos mots de passe/);
+  assert.deepEqual((await readGardens(J)).mine.devices, []);
+});
+
 test('a copy being put back when the garden closes: what the door says is true, and doing it again completes it, once', {
   skip,
 }, async () => {

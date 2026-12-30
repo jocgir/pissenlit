@@ -2,13 +2,14 @@
 // (#garden&step=…), so that the browser's « back » and a reload do what they say. A step that comes after a secret is reached
 // from the one that asks for it, and only from there: by its address alone, that first one is drawn.
 // The secret typed is in this module's memory only, until the change is made, the page changes or the garden closes.
-import { $, app, esc, toast, val } from '../dom.ts';
+import { $, $$, app, esc, toast, val } from '../dom.ts';
 import { h, tx, type MessageKey } from '../lang.ts';
 import { redraw } from '../nav.ts';
 import { known } from '../session.ts';
 import { Unopened } from './crypto.ts';
 import { frame, passField, passForm } from './door.ts';
 import { attempt, garden, onClose, theirs } from './open.ts';
+import { SECRET } from './reveal.ts';
 import { unsure, type Wire } from './vault.ts';
 import { wire } from './wire.ts';
 
@@ -36,13 +37,13 @@ export function drawStep(steps: Record<string, () => void>): void {
 
 // ---- What is typed, and what is said when the garden closes on it ----
 
-/** How long a secret typed on a first step waits for the second, whatever the garden's own delay: it may be « until the app closes ». */
+/** How long a secret typed on a step waits for what comes next, whatever the garden's own delay: it may be « until the app closes ». */
 const KEPT = 15 * 60_000;
 let held: string | null = null,
-  /** When it is to be forgotten; 0 on a step that has nothing before it. */
+  /** When it is to be forgotten, or what is typed on a step that has nothing before it; 0: nothing is. */
   until = 0,
-  /** The next page says that it was. */
-  tooLate = false;
+  /** What the first step says then, at its address. */
+  tooLate: { hash: string; says: string } | null = null;
 /** The secret given on the step before. */
 const secret = (): string => {
   if (held === null) throw new Unopened();
@@ -54,6 +55,8 @@ export interface Under {
   says: string;
   /** Something it asked for is on its way: the step stays until it ends. */
   going: boolean;
+  /** What stays on the device though nothing was changed. */
+  left?: string;
   /** Whose step it is: the garden it is about, and the account. */
   garden: string;
   who: string | null;
@@ -70,15 +73,31 @@ let under: Under | null = null,
   note: Note | null = null;
 const account = (): string | null => known()?.email ?? null;
 export const underWay = (): Under | null => under;
-/** The secret waited for too long: back to where it is typed. True when it did. */
+const late = (says: string): string => `<p class="notice mt" role="status" id="gLate">${esc(says)}</p>`;
+/** The secret waited for too long: back to where it is typed, whose fields are empty. True when it did. */
 export function expired(): boolean {
   if (!until || Date.now() < until || under?.going) return false;
+  const says = [tx('garden.heldLate'), under?.left].filter(Boolean).join(' '),
+    first = AFTER[stepOf()];
   held = null;
   until = 0;
-  tooLate = true;
-  location.replace(at(AFTER[stepOf()]));
+  if (first) {
+    tooLate = { hash: at(first), says };
+    location.replace(at(first));
+    return true;
+  }
+  const typed = $$<HTMLInputElement>(TYPED);
+  for (const i of typed) i.value = '';
+  $('#gLate')?.remove();
+  typed[0]?.closest('.card')?.insertAdjacentHTML('beforebegin', late(says));
   return true;
 }
+/** The secrets of a step: never those of a door, which may be over it. */
+const TYPED = `main :is([${SECRET}], #gCode)`;
+for (const e of ['input', 'change'])
+  addEventListener(e, ({ target }) => {
+    if (under && !AFTER[stepOf()] && (target as Element).matches?.(TYPED)) until = Date.now() + KEPT;
+  });
 setInterval(expired, 5000);
 // The timers of a device that sleeps are stopped.
 document.addEventListener('visibilitychange', () => {
@@ -88,12 +107,13 @@ onClose(() => {
   note = under && { u: under, said: false, at: Date.now(), asked: asked().get('garden') };
   held = under = null;
   until = 0;
-  tooLate = false;
+  tooLate = null;
 });
 addEventListener('hashchange', () => {
   held = under = null;
   until = 0;
   if (note?.said) note = null;
+  if (tooLate?.hash !== location.hash) tooLate = null;
 });
 /** At the door of `garden`: what came of the step it closed on. Null: a page in the place of that door, which does not know it. */
 export function doorNote(garden: string | null): string {
@@ -136,11 +156,12 @@ export function page(title: string, back: string, inner: string, { of = '', begu
   held = null;
   until = 0;
   if (note?.u.garden === which) note = null;
-  const late = tooLate ? `<p class="notice mt" role="status" id="gLate">${h('garden.heldLate')}</p>` : '';
-  tooLate = false;
+  // Not on a page that only waits for the step.
+  const why = begun && tooLate ? late(tooLate.says) : '';
+  if (begun) tooLate = null;
   app.innerHTML = frame(
     title,
-    `${of ? `<p class="soft">${of}</p>` : ''}<p><a href="${back}">‹ ${h('garden.back')}</a></p>${late}${inner}`,
+    `${of ? `<p class="soft">${of}</p>` : ''}<p><a href="${back}">‹ ${h('garden.back')}</a></p>${why}${inner}`,
     true,
   );
   const h1 = $('h1'),
@@ -204,6 +225,9 @@ export function tried(
   const f = $<HTMLFormElement>('#' + id);
   f.onsubmit = e => {
     e.preventDefault();
+    if (expired()) return;
+    const u = under;
+    if (u) u.going = true;
     void attempt(
       $<HTMLButtonElement>('.btn', f),
       async () => {
@@ -213,7 +237,10 @@ export function tried(
         else o.left?.();
       },
       unopened,
-    ).then(() => focusIn(f));
+    ).then(() => {
+      if (u) u.going = false;
+      focusIn(f);
+    });
   };
 }
 

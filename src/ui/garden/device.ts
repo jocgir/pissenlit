@@ -204,7 +204,7 @@ export function nameDevice(g: Garden, whose: string, host: HTMLElement, have: st
       await g.addDevice(s, called);
     } catch (e) {
       const why = leftOver(e);
-      toldAtDoor(u, tx(why instanceof Left ? 'garden.midNothing' : 'garden.midDevice'));
+      toldAtDoor(u, why instanceof Left ? `${tx('garden.midNothing')} ${left()}` : tx('garden.midDevice'));
       if (host.isConnected) again();
       throw why;
     }
@@ -220,11 +220,15 @@ export function nameDevice(g: Garden, whose: string, host: HTMLElement, have: st
   submit(async () => {
     const called = val('#gDeviceName').trim();
     const s = await newPasskey(g.id, who, title, have, second => {
-      if (!host.isConnected) throw new NotGiven();
+      // It is made, and stays on the device whatever comes next.
+      const no = `${tx('garden.deviceNotMade')} ${left()}`;
+      if (u) u.left = left();
+      if (toldAtDoor(u, no)) return;
+      if (!host.isConnected) throw new Error(no);
       step(h('garden.deviceAgain'), '', h('garden.deviceConfirm'));
       submit(async () => done(await second(), called));
       $('#gDeviceNo').onclick = () => {
-        toast(`${tx('garden.deviceNotMade')} ${left()}`, 8000, true);
+        toast(no, 8000, true);
         again();
       };
     });

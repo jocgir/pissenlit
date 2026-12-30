@@ -35,7 +35,22 @@ import {
 import { APART, askCode, askDoor, codeBox, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
 import { attempt, catOf, garden, mine, nameOf, opened, ring, said, setGuest, whoOf } from './open.ts';
-import { askPresent, at, card, type Choice, commit, drawStep, focusIn, menu, page, stepOf, titled, tried, underWay } from './steps.ts';
+import {
+  askPresent,
+  at,
+  card,
+  type Choice,
+  commit,
+  drawStep,
+  expired,
+  focusIn,
+  menu,
+  page,
+  stepOf,
+  titled,
+  tried,
+  underWay,
+} from './steps.ts';
 import { seen, wire } from './wire.ts';
 
 const button = (f: string): HTMLButtonElement => $<HTMLButtonElement>(`#${f} .btn`);
@@ -577,8 +592,10 @@ function drawRestore(): void {
     { begun: true },
   );
   submit('gRestore', () => {
+    if (expired()) return;
     const f = $('#gRestore'),
       u = underWay();
+    if (u) u.going = true;
     void attempt(
       button('gRestore'),
       async () => {
@@ -606,7 +623,9 @@ function drawRestore(): void {
         toast(what, 8000, !!r.damaged);
       },
       'garden.wrongCopy',
-    );
+    ).then(() => {
+      if (u) u.going = false;
+    });
   });
 }
 
