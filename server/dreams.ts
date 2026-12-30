@@ -1,6 +1,7 @@
 // The dreams and their list: reading them (one's own, a list shared with me, a secret link), and changing one's own.
 import type { Deleted, Dream, EraseInput, JournalNote, ListView, Note, ShareView, SharedList, Step } from '../shared/api.ts';
 import {
+  GUEST,
   AUDIENCES,
   CATEGORIES,
   GARDEN_ID,
@@ -38,6 +39,7 @@ import {
   shareViews,
   visible,
 } from './access.ts';
+import { becameOf, guestLists, sweepGuests } from './guests.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
@@ -128,6 +130,7 @@ async function answer(env: Env, me: Account, id: string, lang: Lang): Promise<Re
 export async function listView(env: Env, req: Request, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
+  await sweepGuests(env);
   const before = new Date(Date.now() - LIMITS.binDays * 86_400_000).toISOString(),
     old = 'SELECT id FROM dreams WHERE owner=? AND deleted<?';
   await env.DB.batch([
@@ -253,8 +256,15 @@ export async function sharedLists(env: Env, req: Request): Promise<Response> {
     WHERE d.owner<>? AND ${where} GROUP BY l.id ORDER BY l.name`)
     .bind(me.id, ...binds)
     .all<SharedList>();
-  const said = new Set((await unread(env, me, `d.owner<>? AND ${where}`, [me.id, ...binds])).map(x => x.list));
-  return json(rows.results.map(l => (said.has(l.id) ? { ...l, unread: true } : l)));
+  const said = new Set((await unread(env, me, `d.owner<>? AND ${where}`, [me.id, ...binds])).map(x => x.list)),
+    invited = await guestLists(env, me.id);
+  return json(
+    rows.results.map(l => ({
+      ...l,
+      ...(invited.has(l.id) ? { guest: invited.get(l.id) } : {}),
+      ...(said.has(l.id) ? { unread: true } : {}),
+    })),
+  );
 }
 /** GET /api/shared/:id: what I see of someone's list; 404 when it is nothing. */
 export async function sharedList(env: Env, req: Request, id: string): Promise<Response> {
@@ -456,18 +466,22 @@ export async function binView(env: Env, req: Request): Promise<Response> {
 }
 
 /** Who reads a note, as its owner was told: nobody when the request says nothing of it. */
-function readersIn(b: Body): string[] {
+async function readersIn(env: Env, me: Account, b: Body): Promise<string[]> {
   if (b.alone === true || b.readers === undefined) return [];
-  return Array.isArray(b.readers) && b.readers.length <= LIMITS.shares && b.readers.every(x => typeof x === 'string')
-    ? b.readers
-    : fail(400, 'dream.bad');
+  const readers: string[] =
+    Array.isArray(b.readers) && b.readers.length <= LIMITS.shares && b.readers.every(x => typeof x === 'string')
+      ? b.readers
+      : fail(400, 'dream.bad');
+  if (!readers.some(x => x.startsWith(GUEST))) return readers;
+  const became = await becameOf(env, me.id);
+  return [...new Set(readers.map(x => became.get(x) ?? x))];
 }
 /** POST /api/dreams/:id/notes { text, alone?, readers? } */
 export async function addNote(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
   const text = clip(b.text, LIMITS.note) || fail(400, 'dream.bad'),
-    readers = readersIn(b),
+    readers = await readersIn(env, me, b),
     note = rid();
   const [r] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created, alone) SELECT ?,?,?,?,?
@@ -489,7 +503,7 @@ export async function saveNote(env: Env, req: Request, id: string, note: string,
   const me = await needAccount(env, req);
   await mine(env, me, id);
   if (typeof b.alone !== 'boolean') fail(400, 'dream.bad');
-  const readers = readersIn(b),
+  const readers = await readersIn(env, me, b),
     its = 'SELECT id FROM dream_notes WHERE id=? AND dream_id=?';
   await env.DB.batch([
     env.DB.prepare('UPDATE dream_notes SET alone=? WHERE id=? AND dream_id=?').bind(b.alone ? 1 : 0, note, id),

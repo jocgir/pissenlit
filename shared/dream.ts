@@ -83,6 +83,8 @@ export const AUDIENCES = ['list', 'some', 'private'] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export type PhotoKind = 'dream' | 'memory';
 
+/** How a guest's id begins, and what stands for their group. « : » is in no member's id. */
+export const GUEST = 'guest:';
 export const LIMITS = {
   title: 160,
   why: 10_000,
@@ -103,6 +105,11 @@ export const LIMITS = {
   messagesDay: 200,
   dreams: 1000,
   shares: 100,
+  /** People invited by an address: all of them, those who have not accepted yet, how many a day, and for how long one waits. */
+  guests: 50,
+  guestsWaiting: 20,
+  guestInvites: 20,
+  guestDays: 30,
   /** Categories of one's own, and the length of a name. */
   categories: 20,
   category: 60,

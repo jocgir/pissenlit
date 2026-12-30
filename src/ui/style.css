@@ -687,8 +687,7 @@ dialog[data-over] {
   padding: 4px 0;
   cursor: pointer;
 }
-.chk input,
-.pick input {
+.chk input {
   width: 22px;
   height: 22px;
   accent-color: var(--tick);
@@ -799,7 +798,11 @@ dialog[data-over] {
   min-height: 44px;
   text-align: start;
 }
-.to-all {
+/* From the home page to other ways of seeing it. */
+.home-ways {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 22px;
   margin: -10px 0 14px;
   font-weight: 700;
 }
@@ -923,6 +926,10 @@ dialog[data-over] {
   border-top: 1px solid var(--line);
 }
 #follow .chip {
+  display: inline-flex;
+  align-items: center;
+  color: inherit;
+  text-decoration: none;
   margin-top: 8px;
 }
 .found .where {
@@ -1467,49 +1474,173 @@ progress {
   font-weight: 800;
   padding: 10px 0;
 }
-.sparts {
-  border: 0;
-  margin: 0;
-  padding: 0 0 10px;
+/* « Who sees what »: the dreams to tick, and under them, always in sight, what to do with those ticked. */
+.sees .intro {
+  margin: 6px 0;
 }
-.sparts:disabled {
-  opacity: 0.45;
-}
-.opens {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
-  column-gap: 22px;
-  margin-top: 8px;
-  overflow-wrap: anywhere;
-}
-#privates .sgroup {
+.sees > :is(input, select, [role="group"]) {
   margin-top: 12px;
 }
-.slab {
-  font-size: 14px;
+.sees [role="group"] {
+  gap: 8px;
+}
+.sees .chip {
+  padding: 0 12px;
+  font-size: 15px;
+}
+.sees .chk {
+  margin: 8px 0;
+}
+.ticks,
+.gains {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+.ticks li {
+  border-top: 1px solid var(--line);
+}
+main .ticks .chk {
+  margin: 0;
+  min-height: 56px;
+}
+.gains li {
+  padding: 4px 0;
+}
+dialog h3 {
+  margin: 16px 0 4px;
+}
+.acts {
+  position: sticky;
+  z-index: 6;
+  bottom: 0;
+  margin: 18px calc(-1 * var(--side)) 0;
+  padding: 12px var(--side) calc(12px + env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1.5px solid var(--line);
+}
+.acts > .row + .row {
+  margin-top: 10px;
+}
+#count {
   font-weight: 800;
-  color: var(--soft);
-  margin: 8px 0 6px;
+}
+#done:not(:empty) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-bottom: 10px;
+  font-weight: 700;
+}
+#done p {
+  flex: 1 1 200px;
+}
+/* A dream reached with the keyboard is not under what stays at the bottom. */
+html:has(.acts:not([hidden])) {
+  scroll-padding-bottom: 220px;
+}
+body:has(.pwa-update:not([hidden])) .acts {
+  bottom: 100px;
 }
 .picks {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
 }
 .pick {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
   min-height: 44px;
+  max-width: 100%;
   border-radius: 22px;
-  padding: 0 15px 0 11px;
+  padding: 2px 0 2px 15px;
   font-weight: 700;
-  cursor: pointer;
-  box-shadow: inset 0 0 0 1.5px var(--line);
-}
-.pick:has(input:checked) {
+  overflow-wrap: anywhere;
   background: var(--tint);
-  box-shadow: inset 0 0 0 1.5px var(--tick);
+}
+/* Room for the ring around ×, and at the rounded end for it not to be cut. */
+.pick .x {
+  margin: 0 5px 0 7px;
+}
+.pick > span {
+  min-width: 0;
+}
+.pick small,
+.offers small {
+  display: block;
+  color: var(--soft);
+  font-size: 14px;
+  font-weight: 400;
+}
+.ask {
+  position: relative;
+}
+.ask input {
+  scroll-margin-top: 12px;
+}
+.offers {
+  position: absolute;
+  z-index: 6;
+  inset: calc(100% + 4px) 0 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  margin: 0;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1.5px solid var(--line);
+  background: var(--bg);
+  box-shadow: 0 8px 24px #0003;
+}
+.offers.up {
+  inset: auto 0 calc(100% + 4px);
+}
+.offers li {
+  padding: 8px 10px;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.offers [role="option"] {
+  cursor: pointer;
+}
+.offers [aria-disabled] {
+  opacity: 0.65;
+  cursor: default;
+}
+.offers [role="option"]:is(:hover, [aria-selected="true"]):not([aria-disabled]) {
+  background: var(--tint);
+}
+.offers [aria-selected="true"] {
+  outline: 2px solid var(--tick);
+  outline-offset: -2px;
+}
+/* Room for the suggestions: a dialog cuts off what goes past it. */
+dialog:has(.whom) form {
+  min-height: min(520px, 100dvh - 100px);
+}
+dialog .whom {
+  margin-top: 12px;
+}
+.pick .link {
+  min-height: 32px;
+  font-size: 15px;
+}
+.people li > :is(a, small) + .chip {
+  margin-top: 10px;
+}
+.people .between {
+  gap: 8px 14px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+.whom > .link {
+  min-height: 44px;
 }
 dialog:not([class]) {
   border: 0;

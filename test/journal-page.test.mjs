@@ -176,7 +176,7 @@ test('a draft from before does not say that a journal closed since is read', { s
 test('one dream for certain people: its own box, kept with the draft and saved with the form', { skip }, async () => {
   await share();
   await visit(`${site}/?b#edit=${dream.id}`, '#dreamForm');
-  await page(`q('#a-some').click(); const m = q('#some [data-id=m-fanny]'); if (!m.closest('details').open) q('summary', m.closest('details')).click(); m.click();
+  await page(`q('#a-some').click(); pick('#some', 'fan');
     (await until(() => ${BOX})).click(); const g = await until(() => q('dialog[open]')); q('dialog [value=all]').click(); q('dialog [value=yes]').click(); await until(() => !q('dialog'))`);
   await visit(`${site}/?c#edit=${dream.id}`, '#dreamForm');
   assert.deepEqual(await page(`return [q('#a-some').checked, ${BOX}.checked]`), [true, true], 'the draft');

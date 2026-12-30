@@ -1,6 +1,6 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
-import type { Dream, ListView, SharedList } from '../../shared/api.ts';
+import type { Dream, ListView, InvitationsView, SharedList } from '../../shared/api.ts';
 import { CATEGORIES, dueRank, isCategory, isLocked, placeIn, toCome, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
@@ -11,6 +11,7 @@ import { mine, ofCat, onClose, theirs } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden, together } from './garden/source.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
+import { bindInvitations, invitationsCards, leaveButton } from './guest.ts';
 import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
 import { follow } from './trail.ts';
@@ -261,7 +262,9 @@ export async function viewList(p: Place): Promise<void> {
     }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, toDream)}${ds.length ? smallDandelion(ds) : ''}</div>`,
   )}${bar}<main class="wrap" ${p.kind === 'mine' && mine() ? 'data-garden' : ''}>${p.kind === 'mine' ? inbox(list) : ''}
   ${
-    ds.length ? `${searchBar()}<p class="to-all"><a href="${href(p, 'all')}">${seeAll(p)}</a></p>` : ''
+    ds.length
+      ? `${searchBar()}<p class="home-ways"><a class="to-all" href="${href(p, 'all')}">${seeAll(p)}</a>${p.kind === 'mine' ? `<a class="to-who" href="#who">${h('sees.title')}</a>` : ''}</p>`
+      : ''
   }<div id="results"></div></main>${footer()}`;
   const host = $('#results');
   drawResults(host, list, p);
@@ -325,25 +328,35 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
 export async function viewShared(): Promise<void> {
   const s = await needSession();
   if (!s) return;
-  let lists: SharedList[], gardens: string[];
+  let lists: SharedList[], gardens: string[], waiting: InvitationsView;
   try {
-    [lists, gardens] = await Promise.all([api<SharedList[]>('GET', '/shared'), guestGardens()]);
+    [lists, gardens, waiting] = await Promise.all([
+      api<SharedList[]>('GET', '/shared'),
+      guestGardens(),
+      api<InvitationsView>('GET', '/invitations'),
+    ]);
   } catch (e) {
     fatal((e as Error).message, navLinks(s));
     return;
   }
   if (location.hash !== '#shared') return;
+  const all = [...lists, ...waiting.quiet];
   pageTitle(tx('shared.title'));
-  app.innerHTML = `${top(navLinks(s, 'shared'))}<main class="wrap narrow"><h1>${h('shared.title')}</h1>${
-    lists.length || gardens.length
+  app.innerHTML = `${top(navLinks(s, 'shared'))}<main class="wrap narrow"><h1>${h('shared.title')}</h1>${invitationsCards(waiting)}${
+    all.length || gardens.length
       ? `<ul class="people">${lists
           .map(
             l =>
-              `<li><a href="${href({ kind: 'list', id: l.id })}">${unreadDot(l.unread)}<b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: l.count })}</small></a></li>`,
+              `<li><a href="${href({ kind: 'list', id: l.id })}">${unreadDot(l.unread)}<b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: l.count })}</small></a>${leaveButton(l)}</li>`,
           )
+          .join('')}${waiting.quiet
+          .map(l => `<li><b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: 0 })}</small>${leaveButton(l)}</li>`)
           .join('')}${gardens.join('')}</ul>`
-      : `<p class="soft none">${h('shared.none')}</p>`
+      : waiting.invitations.length
+        ? ''
+        : `<p class="soft none">${h('shared.none')}</p>`
   }</main>${footer()}`;
+  bindInvitations(waiting, all);
 }
 
 function viewWelcome(): void {
