@@ -189,6 +189,7 @@ function theirSteps(g: Garden, v: GuestView, title: string, own: boolean): void 
       ask(
         v.id,
         v.devices.map(d => d.id),
+        true,
       ),
       true,
       true,

@@ -3,7 +3,24 @@ import { $, $$, esc, toast, val } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { longDate } from '../words.ts';
 import { GARDEN, type DeviceSlot } from '../../../shared/garden.ts';
-import { Already, ask, datedName, keyName, madeHere, make, NoPrf, NotGiven, possible, rename } from './passkey.ts';
+import { known } from '../session.ts';
+import {
+  Aborted,
+  Already,
+  ask,
+  datedName,
+  keyFirst,
+  keyName,
+  type Last,
+  lastTime,
+  madeHere,
+  make,
+  NoPrf,
+  NotGiven,
+  possible,
+  rename,
+  setLast,
+} from './passkey.ts';
 import { random, Unopened, type Bytes } from './crypto.ts';
 import { unsure, type DeviceSecret, type Garden } from './vault.ts';
 import { attempt, closedHere } from './open.ts';
@@ -34,6 +51,27 @@ export const words = <T>(p: Promise<T>, opening = false, alone = false): Promise
     throw said(e, opening, alone);
   });
 
+/** Keeps how it goes for the account that asks now: an answer that comes once it is signed out says nothing to the next one. */
+const keeper = (): ((l: Last) => void) => {
+  const who = known()?.email;
+  return l => {
+    const s = known();
+    if (s?.signedIn && s.email === who) setLast(l);
+  };
+};
+/** Whether the page stays on screen from now until this is called: a locked screen or another app ends a question by itself. */
+const staysSeen = (): (() => boolean) => {
+  let yes = !document.hidden;
+  const gone = (): void => {
+    yes = false;
+  };
+  document.addEventListener('visibilitychange', gone);
+  return () => {
+    document.removeEventListener('visibilitychange', gone);
+    return yes;
+  };
+};
+
 /** Said before one is made: which one it is, and that the account's own stays. */
 export const beforeKey = (name: string): string => `<p class="notice mt">${h('garden.deviceKey', { key: name })}</p>`;
 
@@ -53,12 +91,19 @@ export async function newPasskey(
   have: string[],
   again: (second: () => Promise<DeviceSecret>) => void,
 ): Promise<DeviceSecret | null> {
-  const { prf, ...made } = await make(garden, who, title, have);
-  if (prf) return { ...made, prf };
-  const second = (): Promise<DeviceSecret> =>
-    ask(garden, [made.device]).catch(e => {
+  const keepLast = keeper(),
+    { prf, ...made } = await make(garden, who, title, have);
+  if (prf) {
+    keepLast('yes');
+    return { ...made, prf };
+  }
+  const second = async (): Promise<DeviceSecret> => {
+    const s = await ask(garden, [made.device], true).catch(e => {
       throw e instanceof NoPrf ? new NoPrf(true) : e;
     });
+    keepLast('yes');
+    return s;
+  };
   try {
     return await second();
   } catch (e) {
@@ -68,39 +113,89 @@ export async function newPasskey(
   }
 }
 
-/** The button above the passphrase, there when some device is turned on; `alone`: there is no passphrase. */
-export const deviceButton = (devices: DeviceSlot[], alone = false): string =>
-  devices.length
-    ? `<div id="gKeyBox" hidden><button type="button" class="btn" id="gKey">${h('garden.deviceOpen')}</button>${alone ? '' : `<p class="soft mt">${h('garden.deviceOr')}</p>`}</div>`
-    : '';
-/** `self`: the device may be asked without a touch on the button, right after one that led here; `whose` garden, for a guest. */
+/** Why the passkey comes second here: nothing while it is not known. */
+const whyNot = (): string => {
+  const l = lastTime();
+  return l === 'cannot' || l === 'no' ? `<p class="hint">${h(l === 'cannot' ? 'garden.deviceWhyPrf' : 'garden.deviceWhyNot')}</p>` : '';
+};
+/**
+ * The form of a passphrase, with the button of the passkeys when some device is turned on: above it where the passkey comes
+ * first (`keyFirst`), else a link under it (`data-quiet`), after why. `alone`: there is no passphrase, and no `form`.
+ */
+export function withKey(devices: DeviceSlot[], form: string, alone = false): string {
+  if (!devices.length) return form;
+  const quiet = !alone && !keyFirst(),
+    box = `<div id="gKeyBox" ${quiet ? 'data-quiet' : ''} hidden><button type="button" class="${quiet ? 'link' : 'btn'}" id="gKey">${h('garden.deviceOpen')}</button>${alone || quiet ? '' : `<p class="soft mt">${h('garden.deviceOr')}</p>`}</div>`,
+    why = alone ? '' : `<div id="gKeyWhy" role="status" ${quiet ? 'hidden' : ''}>${quiet ? whyNot() : ''}</div>`;
+  return quiet ? form + why + box : box + form + why;
+}
+/** To the passphrase, unless one is at work in its form already. */
+const toPass = (): void => {
+  if (!document.activeElement?.closest('#gOpen')) $('#gPass')?.focus();
+};
+/**
+ * `open` gives what comes once it is open. `self`: the device may be asked without a touch on the button, right after one that
+ * led here; `whose` garden, for a guest.
+ */
 export async function wireDevice(
   garden: string,
   devices: DeviceSlot[],
-  open: (s: DeviceSecret) => Promise<void>,
+  open: (s: DeviceSecret) => Promise<() => Promise<void>>,
   { alone = false, self = true, whose = '' } = {},
 ): Promise<void> {
   const box = $('#gKeyBox');
   if (!box) return;
-  const key = $<HTMLButtonElement>('#gKey');
-  /** `asked`: by the button. By itself, a refusal says nothing: the button is there. */
+  const here = location.hash,
+    keepLast = keeper(),
+    key = $<HTMLButtonElement>('#gKey'),
+    first = !('quiet' in box.dataset);
+  /**
+   * It did not open: the passphrase comes first from now on, on this very page too. Only the button moves, never the form, so
+   * that what is typed there stays. `told`: a message says what happened, and why is not read aloud on top of it.
+   */
+  const second = (last: Last, told: boolean): void => {
+    // An only way in is never second, and what it gives says nothing of the others.
+    if (alone || !box.isConnected || location.hash !== here) return;
+    keepLast(last);
+    const why = $('#gKeyWhy');
+    if (!('quiet' in box.dataset)) {
+      box.dataset.quiet = '';
+      key.className = 'link';
+      $('p', box).remove();
+      why.after(box);
+    }
+    // A dialog covers the page's messages.
+    why.setAttribute('aria-live', told && !box.closest('dialog') ? 'off' : 'polite');
+    why.innerHTML = whyNot();
+    toPass();
+  };
+  /** `asked`: by the button. By itself, a refusal is no error: the form says it. */
   const go = (asked: boolean): Promise<void> =>
     attempt(
       key,
       async () => {
-        const s = await words(
-          ask(
-            garden,
-            devices.map(d => d.id),
-          ),
-          true,
-          alone,
+        const seen = staysSeen();
+        const s = await ask(
+          garden,
+          devices.map(d => d.id),
         ).catch(e => {
-          if (asked) throw e;
+          const stayed = seen();
+          if (e instanceof Aborted) return;
+          // Anything else says nothing of the passkey, nor does a refusal that nobody made.
+          if (e instanceof NoPrf) second('cannot', asked);
+          else if (e instanceof NotGiven && stayed) second('no', asked);
+          if (asked) throw said(e, true, alone);
         });
+        seen();
         if (!s) return;
         try {
-          await open(s);
+          const enter = await open(s).catch(e => {
+            // Its secret opens nothing: turned off elsewhere, or not the same on each device. To ask again would not help.
+            if (e instanceof Unopened) second('no', true);
+            throw e;
+          });
+          keepLast('yes');
+          await enter();
           // It opened: it is the garden's, whatever name it was made under.
           const slot = devices.length > 1 && devices.find(d => d.id === s.device),
             called = keyName(whose);
@@ -114,8 +209,14 @@ export async function wireDevice(
   key.onclick = () => void go(true);
   const can = await possible();
   box.hidden = !can;
+  if (!box.isConnected || location.hash !== here) return;
+  if (!alone) {
+    if (can) $('#gKeyWhy').hidden = false;
+    // Without the button, the passphrase is the only way.
+    else toPass();
+  }
   // Straight from a touch on the garden's tile: the device asks at once. Not after closing it, which would open it again.
-  if (self && can && box.isConnected && !closedHere() && navigator.userActivation?.isActive) void go(false);
+  if (first && self && can && !closedHere() && navigator.userActivation?.isActive) void go(false);
 }
 
 /**

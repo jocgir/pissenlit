@@ -658,6 +658,8 @@
   "garden.deviceNotMade": "Nichts wurde aktiviert: Die Anfrage wurde abgebrochen oder dauerte zu lange.",
   "garden.deviceAlready": "Dieses Gerät öffnet den Garten schon mit einem Passkey aus der Liste, vielleicht von einem anderen Gerät synchronisiert.",
   "garden.deviceNoPrf": "Dieses Gerät oder dieser Browser kann den Garten so nicht öffnen: Das nötige Geheimnis wird nicht geliefert. Ihre Passphrase funktioniert weiterhin.",
+  "garden.deviceWhyPrf": "Der Passkey konnte den Garten in diesem Browser nicht öffnen: Er hat nicht geliefert, was zum Entsperren nötig ist.",
+  "garden.deviceWhyNot": "Die letzte Passkey-Anfrage hat den Garten in diesem Browser nicht geöffnet.",
   "garden.deviceNoPrfMade": "Dieses Gerät oder dieser Browser kann den Garten so nicht öffnen: Das nötige Geheimnis wird nicht geliefert. Nichts wurde aktiviert.",
   "garden.deviceNone": "Dieses Gerät oder dieser Browser bietet das nicht an.",
   "garden.deviceGone": "Dieser Passkey öffnet diesen Garten nicht mehr. Geben Sie Ihre Passphrase ein.",

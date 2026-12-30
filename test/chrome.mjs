@@ -67,7 +67,9 @@ const TOOLS = `(() => {
   window.wait = ms => new Promise(r => setTimeout(r, ms));
   window.until = async f => {
     for (let i = 0; i < 400; i++) { try { const v = f(); if (v) return v; } catch {} await wait(25); }
-    throw new Error('waited for ' + f);
+    // What the page says of it: a server that did not answer looks like anything else from here.
+    const b = q('dialog form .btn') ?? q('main form .btn');
+    throw new Error('waited for ' + f + ' | the page says: « ' + (q('#toast')?.textContent ?? '') + ' » | the form’s button: ' + (b ? (b.disabled ? 'off' : 'on') : 'none'));
   };
   window.type = (s, v) => { const e = q(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
   window.tap = async s => (await until(() => q(s))).click();
