@@ -29,7 +29,7 @@ import {
   oddsPanel,
   oddsSeen,
   oddsText,
-  oddsTold,
+  toldNow,
   panelValue,
   saveOdds,
   syncPanel,
@@ -237,16 +237,21 @@ const ofTime = (t: Time, n: number): Record<'on' | 'thanks' | 'memory', Field> =
     }),
   };
 };
-const step = (text: string, i: number): Field =>
-  field<string>({
+const step = (text: string, i: number): Field => {
+  // What was asked last: with no answer, it may be its name by now.
+  let asked: string | null = null;
+  return field<string>({
     key: `step:${i}:${text}`,
     label: text,
     text: { max: LIMITS.step, needed: true },
     now: d => (d.steps.some(s => s.text === text) ? text : undefined),
     send: async (v, was, d) => {
       let there = false;
+      const before = asked;
+      asked = v;
       const x = await changeSteps(d, l => {
-        const n = l[i]?.text === was ? i : l.findIndex(s => s.text === was);
+        const at = (name: string): number => (l[i]?.text === name ? i : l.findIndex(s => s.text === name)),
+          n = at(was) < 0 && before !== null ? at(before) : at(was);
         there = n >= 0;
         return l.map((s, k) => (k === n ? { ...s, text: v } : s));
       });
@@ -256,6 +261,7 @@ const step = (text: string, i: number): Field =>
     },
     says: v => v,
   });
+};
 const note = (n: Note): Field =>
   field<string>({
     key: 'note:' + n.id,
@@ -299,7 +305,7 @@ const seen = (list: ListView, d: Dream): Field => {
     send: (v, was, now) =>
       watched(
         now,
-        oddsTold(now) && (v.audience !== 'private' || was.audience !== 'private'),
+        toldNow(now) && (v.audience !== 'private' || was.audience !== 'private'),
         () => update(now.id, { audience: v.audience, shares: v.shares }, now),
         { was: inWords(was), v: inWords(v, was), of: x => inWords(seenNow(x)) },
       ),

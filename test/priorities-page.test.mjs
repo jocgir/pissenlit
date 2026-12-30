@@ -626,6 +626,15 @@ test('shown in a locked category: no answer, and it cannot be read again: never 
   await at('c=garden', '#gPass');
   await page(`${inGarden} entry('Secret C').click(); await until(() => q('#oddsSeen'))`);
   assert.equal((await under())[0], "Personne d'autre ne voit ce rêve pour l'instant.", 'it was saved');
+  // Nor when another dream is on screen as the answer is lost.
+  await page(`${unfold} window.real = window.fetch; const gate = new Promise(r => (window.gate = r)); window.sent = false;
+    window.fetch = async (u, o) => { if (o?.method && o.method !== 'GET') { await real(u, o); window.sent = true; await gate; } throw new TypeError('x'); };
+    q('#oddsShown').click(); ${SAVE} await until(() => window.sent); const at = location.hash;
+    location.hash = 'c=' + encodeURIComponent([...document.querySelectorAll('a[href*="c=garden"]')].at(-1)?.getAttribute('href').split('c=')[1] ?? 'garden'); await until(() => entry('Secret A')); entry('Secret A').click(); await until(() => q('h1')?.textContent.includes('Secret A') && q('[data-field=odds]'));
+    window.gate(); await settled(); ${FOUND} location.hash = at; await until(() => q('h1')?.textContent.includes('Secret C'))`);
+  assert.match((await under())[0], /^Le serveur n'a pas répondu/);
+  await at('c=garden', '#gPass');
+  await page(`${inGarden} entry('Secret C').click(); await until(() => q('#oddsSeen'))`);
   await answer(0);
 });
 
@@ -636,6 +645,14 @@ test('shown: while who sees the dream changes, nor is it « nobody »', { skip }
   await at('d=' + id, '#oddsSeen');
   assert.equal((await under())[0], "Personne d'autre ne voit ce rêve pour l'instant.");
   await page(`${open} hold('/dreams/'); ${SAVE} await asked('/dreams/')`);
+  assert.equal((await under())[0], 'Enregistrement…');
+  await page("free('/dreams/'); await settled(); await until(() => !q('.inplace'))");
+  assert.deepEqual(await under(), [TO_FANNY, true]);
+  // Ticked after that panel was opened: it counts too.
+  await call('PUT', '/dreams/' + id, { audience: 'private', oddsShown: false });
+  await at('d=' + id, '#oddsSeen');
+  await page(`${open} q('[data-field=odds] [data-edit]').click(); await until(() => q('#oddsShown')); q('#oddsShown').click(); q('[data-field=odds] [data-save]').click();
+    await until(() => !q('[data-field=odds] .inplace')); await settled(); hold('/dreams/'); q('[data-field=seen] [data-save]').click(); await asked('/dreams/')`);
   assert.equal((await under())[0], 'Enregistrement…');
   await page("free('/dreams/'); await settled(); await until(() => !q('.inplace'))");
   assert.deepEqual(await under(), [TO_FANNY, true]);

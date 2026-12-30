@@ -23,6 +23,8 @@ export function oddsGiven(d: Dream): string {
 }
 /** Whether those who see one of mine see that too. */
 export const oddsTold = (d: Dream): boolean => !!d.own?.oddsShown && !!oddsOf(d);
+/** The same as its page has it now: `d` may have been read before the box was ticked there. */
+export const toldNow = (d: Dream): boolean => oddsTold(there?.d.id === d.id ? there.d : d);
 /** How many of these show it, wherever more people are about to see them. Plain text, empty when none does. `one`: the page is about that dream. */
 export const alsoSeen = (dreams: Dream[], one = false): string => {
   const n = dreams.filter(oddsTold).length;
@@ -187,16 +189,16 @@ export async function watched(
     throw e;
   } finally {
     if (!--turn.left && saving.get(d.id) === turn) saving.delete(d.id);
+    // Even with another page there: one of a locked category is drawn again from what is remembered of it.
+    if (is) unsure.delete(d.id);
+    const now = lost && readIn(isEntry(d.id) || there?.d.id !== d.id ? d : there.d);
+    if (now) unsure.set(d.id, now);
     // Drawn again since, maybe, from another reading of it.
     if (there?.d.id === d.id) {
       if (is?.own) {
         const { odds, oddsShown, audience, shares } = is.own;
         // Another object: what is open on the page keeps what it started from.
         there.d.own = { ...there.d.own!, odds, oddsShown, audience, shares };
-        unsure.delete(d.id);
-      } else if (lost) {
-        const now = readIn(there.d);
-        if (now) unsure.set(d.id, now);
       }
       say();
     }

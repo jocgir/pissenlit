@@ -594,6 +594,29 @@ test('a choice saved just as the page was left asks nothing; Undo of a step leav
   );
 });
 
+test('a step renamed, no answer, then its former name again: it has it back', { skip }, async () => {
+  await call('PUT', '/dreams/' + id, {
+    steps: [
+      { text: 'un', done: false },
+      { text: 'deux', done: false },
+    ],
+  });
+  await open();
+  await pen('step:0');
+  await put('step:0', 'uno');
+  await page(
+    "const f = window.fetch; window.fetch = async (u, o) => { await f(u, o); throw new TypeError('x'); }; q('.inplace [data-save]').click(); await until(() => q('.inplace .err')); window.fetch = f",
+  );
+  assert.equal((await now()).steps[0].text, 'uno');
+  await put('step:0', 'un');
+  await key('Enter');
+  await shut();
+  assert.deepEqual(
+    (await now()).steps.map(s => s.text),
+    ['un', 'deux'],
+  );
+});
+
 test('a word being composed as the page is left holds nothing back', { skip }, async () => {
   await pen('why');
   await page(
