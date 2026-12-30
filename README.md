@@ -17,7 +17,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Photos**: up to twelve of a dream, and twelve of its memory, in the order chosen, each with an optional credit (author,
   license, link). They take turns on the tiles, one at a time, unless less motion is asked for: a category's
   shows all those of its dreams and of their memories, and its drawing only when there is none.
-  On a dream's page they follow one another, more slowly, until the reader stops them or picks one.
+  On a dream's page they follow one another until the reader stops them or picks one. The settings make both faster, slower or
+  still, on this device.
 - **A journal** per dream, for its owner alone.
 - **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
   Photos app. The garden never asks the server for an image by its address.
