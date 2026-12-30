@@ -6,6 +6,7 @@ import { download } from './api.ts';
 import { device, isIpad } from './device.ts';
 import { addressIn } from '../../shared/address.ts';
 import { h, tx, type MessageKey } from './lang.ts';
+import { imageType, readGif } from '../../shared/image.ts';
 import { isHeic, readable } from './photo.ts';
 
 interface Zone {
@@ -13,12 +14,13 @@ interface Zone {
   input: string;
   /** The photos wait in the input until the form is sent: more of them add up, and one that does not open is said at once. */
   waits: boolean;
-  /** An image dragged from another site may come as an address only, which the server then reads. Never for the garden. */
+  /** An image from another site may come as an address only, which the server then reads. Never by itself for the garden. */
   web: () => boolean;
 }
 const zones = new WeakMap<Element, Zone>();
-/** Says, on a computer or an iPad only, that photos may be dropped or pasted. */
-export const dropHint = (): string => `<p class="hint ${isIpad() ? '' : 'computer'}">${h('drop.hint')}</p>`;
+/** Says, on a computer or an iPad only, that photos may be dropped or pasted; and everywhere, that a site may then be asked. */
+export const dropHint = (): string =>
+  `<p class="hint ${isIpad() ? '' : 'computer'}">${h('drop.hint')}</p><p class="hint asks">${h('paste.asks')}</p>`;
 /** « Paste a photo », beside a button that adds some: only where the browser can read a picture that was copied. */
 export const pastePhoto = (): string =>
   // Not everywhere, whatever the types say.
@@ -63,9 +65,12 @@ function give(el: HTMLElement, z: Zone, files: File[]): void {
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/** The address of the first image of what is dragged, when it came from a page: its HTML is read, never shown. */
+/** The first image of a page's HTML, which is read, never shown: its address, or the picture itself (data:, blob:); else ''. */
+const srcIn = (html: string): string => new DOMParser().parseFromString(html, 'text/html').querySelector('img')?.src ?? '';
+const HERE = /^(data:image\/|blob:)/;
+/** The address of the first image of what is dragged, when it came from a page. */
 function imageIn(d: DataTransfer): string | null {
-  const src = new DOMParser().parseFromString(d.getData('text/html'), 'text/html').querySelector('img')?.src ?? '';
+  const src = srcIn(d.getData('text/html'));
   return /^https?:/.test(src) ? src : null;
 }
 async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
@@ -78,12 +83,16 @@ async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
   }
 }
 /** Takes the photos of a drop or a paste; false when there is none in it. What it holds is read before anything is awaited. */
-function take(el: HTMLElement, z: Zone, d: DataTransfer): boolean {
+function take(el: HTMLElement, z: Zone, d: DataTransfer, pasted = false): boolean {
   const files = [...d.files],
     // Without a type, only its content says what it is.
     photos = files.filter(f => f.size && (!f.type || f.type.startsWith('image/'))),
-    url = photos.length ? null : imageIn(d);
-  if (photos.length) give(el, z, photos);
+    url = photos.length ? null : imageIn(d),
+    src = pasted ? srcIn(d.getData('text/html')) || (d.getData('text/uri-list') && addressIn(d.getData('text/uri-list'))) || '' : '';
+  if (photos.length) {
+    if (photos.length > 1 || !src) give(el, z, photos);
+    else void pastedOne(el, z, photos[0], src);
+  } else if (pasted && src) void onlyAddress(el, z, src);
   else if (url) void fromWeb(el, z, url);
   // Some apps, Photos among them, only promise a file, and not every browser waits for it.
   else if (d.types.includes('Files'))
@@ -92,18 +101,121 @@ function take(el: HTMLElement, z: Zone, d: DataTransfer): boolean {
   return true;
 }
 
-/** What was copied, one thing of it: its picture; or why there is none. Nothing is asked of any site. */
-async function pictureOf(item: ClipboardItem): Promise<Blob | MessageKey> {
-  const read = async (type: string): Promise<string> => (item.types.includes(type) ? (await item.getType(type)).text() : ''),
+/*
+ * A GIF copied from a site: the browser gives one still picture of it, most often with the address it came from. The original
+ * is asked for there, through the server, and taken only if it moves. The picture pasted is never lost: it goes in the
+ * original's place whatever happens, and at once when the form is sent or the page left before the answer.
+ */
+/** How long the answer is waited for: the server gives up on a site after ten seconds. */
+const WAIT = 12_000;
+/** Search engines show a small still picture of their own: that one is what was copied, and no other site is guessed. */
+const THUMB = /^https?:\/\/(encrypted-tbn\d*\.gstatic\.com|[^/]+\.mm\.bing\.net|(external-content|proxy)\.duckduckgo\.com)\//i;
+const saysGif = (src: string): boolean => /\.gif(v|$|[?#&/])|[=/]gif\b/i.test(src);
+/** The pictures still waiting for their original: what to do at once when this form is sent (or, without one, the page left). */
+const waiting = new Set<(form?: Node) => void>();
+const settle = (form?: Node): void => {
+  for (const now of [...waiting]) now(form);
+};
+// Before the form is read, or the page drawn again.
+addEventListener('submit', e => settle(e.target as Node), true);
+addEventListener('hashchange', () => settle(), true);
+
+/** Said beside what was added: no error, the picture is there. */
+const tell = (el: HTMLElement, say: MessageKey): void => {
+  if (el.closest('dialog')) warn(el, tx(say));
+  else toast(tx(say), 9000);
+};
+const kindOf = async (f: Blob): Promise<string | null> => imageType(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
+/** An image found where its address says: in what was copied, or through the server; null when there is none, or too late. */
+async function original(src: string): Promise<Blob | null> {
+  try {
+    if (HERE.test(src)) return await (await fetch(src)).blob();
+    return await Promise.race([download('/photo', { url: src }), new Promise<null>(r => setTimeout(() => r(null), WAIT))]);
+  } catch {
+    return null;
+  }
+}
+/** The original in the place of the still picture that was pasted, if it moves; and what to say otherwise. */
+async function moving(src: string): Promise<{ gif: File } | { say: MessageKey | null }> {
+  const b = await original(src);
+  if (b && (await kindOf(b)) === 'image/gif') {
+    const g = readGif(new Uint8Array(await b.arrayBuffer()));
+    if (g && g.frames > 1) return g.fits ? { gif: new File([b], 'photo.gif', { type: 'image/gif' }) } : { say: 'paste.gifHeavy' };
+    // One frame, as it is on its site: nothing is missing.
+    if (g) return { say: null };
+  }
+  return { say: saysGif(src) || THUMB.test(src) ? 'paste.gifStill' : null };
+}
+/** The same place, drawn again meanwhile on the same page. */
+const placeNow = (el: HTMLElement, z: Zone): HTMLElement | null =>
+  el.isConnected ? el : ($$('[data-drop]').find(e => zones.get(e)?.input === z.input) ?? null);
+
+/** One picture pasted, that says where it comes from. */
+async function pastedOne(el: HTMLElement, z: Zone, still: File, src: string): Promise<void> {
+  const local = HERE.test(src),
+    page = location.hash;
+  // In a locked category, asking tells the server which picture it is: never by itself, and not for nothing.
+  const ask =
+    still.type !== 'image/gif' && (local ? /^data:image\/gif/i.test(src) : z.web() || (saysGif(src) && confirm(tx('paste.askSite'))));
+  if (!ask) {
+    give(el, z, [still]);
+    if (still.type !== 'image/gif' && !local && (saysGif(src) || THUMB.test(src))) tell(el, 'paste.gifStill');
+    return;
+  }
+  let done = false;
+  const end = (f: File, say: MessageKey | null = null): void => {
+    if (done) return;
+    done = true;
+    waiting.delete(now);
+    const at = placeNow(el, z);
+    if (!at) return;
+    give(at, zones.get(at) ?? z, [f]);
+    if (say) tell(at, say);
+  };
+  const now = (form?: Node): void => {
+    const input = form && placeNow(el, z)?.querySelector(z.input);
+    if (!form || (input && form.contains(input))) end(still);
+  };
+  waiting.add(now);
+  if (!local) toast(tx('paste.asking'), WAIT);
+  const r = await moving(src);
+  if (done) return;
+  if (location.hash !== page) return now();
+  if (!local) toast('', 1);
+  if ('gif' in r) end(r.gif);
+  else end(still, r.say);
+}
+/** Only the address of an image came: the image there, when there is one. */
+async function onlyAddress(el: HTMLElement, z: Zone, src: string): Promise<void> {
+  const page = location.hash,
+    b = HERE.test(src) || z.web() || confirm(tx('paste.askSite')) ? await original(src) : null,
+    at = location.hash === page ? placeNow(el, z) : null;
+  if (!at || at.closest('[inert]')) return;
+  if (b && (await kindOf(b))) give(at, zones.get(at) ?? z, [new File([b], 'photo', { type: b.type })]);
+  else warn(at, tx('paste.photoAddress'));
+}
+
+/** What was copied, one thing of it: its picture, and where it comes from; or why there is none. */
+type Copied = { file?: File; src: string } | MessageKey;
+async function pictureOf(item: ClipboardItem): Promise<Copied> {
+  const read = async (type: string): Promise<string> =>
+      item.types.includes(type)
+        ? await item.getType(type).then(
+            b => b.text(),
+            () => '',
+          )
+        : '',
     images = item.types.filter(t => t.startsWith('image/')),
     // One that may move, else a photo rather than a drawing, when there are several.
     type = ['image/gif', 'image/jpeg', 'image/png'].find(t => images.includes(t)) ?? images[0];
   try {
-    if (type) return await item.getType(type);
-    // A page's words, with the picture itself in them or only where it is.
-    const src = new DOMParser().parseFromString(await read('text/html'), 'text/html').querySelector('img')?.src ?? '';
-    if (/^(data:image\/|blob:)/.test(src)) return await (await fetch(src)).blob();
-    return src || addressIn((await read('text/uri-list')) || (await read('text/plain'))) ? 'paste.photoAddress' : 'paste.photoNone';
+    const src = srcIn(await read('text/html')) || addressIn(await read('text/uri-list')) || '';
+    if (type) {
+      const b = await item.getType(type);
+      return b.size ? { file: new File([b], 'photo', { type: b.type }), src } : 'paste.photoNone';
+    }
+    const at = src || addressIn(await read('text/plain'));
+    return at ? { src: at } : 'paste.photoNone';
   } catch {
     return 'paste.photoRefused';
   }
@@ -112,13 +224,16 @@ async function pictureOf(item: ClipboardItem): Promise<Blob | MessageKey> {
 async function pasteInto(el: HTMLElement, z: Zone): Promise<void> {
   const found = await navigator.clipboard.read().then(
     items => Promise.all(items.map(pictureOf)),
-    (): MessageKey[] => ['paste.photoRefused'],
+    (): Copied[] => ['paste.photoRefused'],
   );
   // Left, closed or sent meanwhile.
   if (!el.isConnected || zoneAt(el) !== el) return;
-  const files = found.flatMap(x => (x instanceof Blob && x.size ? [new File([x], 'photo', { type: x.type })] : []));
-  if (files.length) give(el, z, files);
-  else warn(el, tx((found.find(x => typeof x === 'string' && x !== 'paste.photoNone') as MessageKey | undefined) ?? 'paste.photoNone'));
+  const some = found.filter(x => typeof x !== 'string'),
+    files = some.flatMap(x => x.file ?? []);
+  if (files.length === 1 && some.length === 1 && some[0].src) void pastedOne(el, z, files[0], some[0].src);
+  else if (files.length) give(el, z, files);
+  else if (some.length) void onlyAddress(el, z, some[0].src);
+  else warn(el, tx((found.find(x => x !== 'paste.photoNone') as MessageKey | undefined) ?? 'paste.photoNone'));
 }
 
 const zoneAt = (t: EventTarget | null): HTMLElement | null => {
@@ -178,9 +293,19 @@ export function startDrops(): void {
     const d = e.clipboardData,
       open = [...document.querySelectorAll('dialog[open]')].at(-1);
     if (!d || e.defaultPrevented) return;
+    // An address alone, pasted beside the fields: the image there.
+    const text = d.getData('text/plain').trim();
+    if (text && !d.files.length && !writable(e.target) && !/\s/.test(text) && addressIn(text)) {
+      const el = zoneAt((open ?? document).querySelector('[data-drop]') ?? open ?? null);
+      if (el) {
+        e.preventDefault();
+        void onlyAddress(el, zones.get(el)!, srcIn(d.getData('text/html')) || addressIn(text)!);
+      }
+      return;
+    }
     // Text copied with its picture (a spreadsheet, a document) is text for a text field.
     if (d.types.includes('text/plain') ? writable(e.target) || !d.files.length : writable(e.target) && !d.files.length) return;
     const el = zoneAt((open ?? document).querySelector('[data-drop]') ?? open ?? null);
-    if (el && take(el, zones.get(el)!, d)) e.preventDefault();
+    if (el && take(el, zones.get(el)!, d, true)) e.preventDefault();
   });
 }

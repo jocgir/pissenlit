@@ -520,9 +520,9 @@ export async function linkedPhoto(env: Env, token: string, id: string, photo: st
 }
 
 /** POST /api/read { url } */
-export async function readLink(env: Env, req: Request, b: Body): Promise<Response> {
+export async function readLink(env: Env, req: Request, b: Body, lang: Lang): Promise<Response> {
   await needAccount(env, req);
-  return json(await readPage(req, b.url));
+  return json(await readPage(b.url, lang));
 }
 /** POST /api/photo { url }: an image dragged from another site, for the page to make lighter. */
 export async function readPhoto(env: Env, req: Request, b: Body): Promise<Response> {
