@@ -44,10 +44,10 @@ const UNITS: AgoUnit[] = ['years', 'months'];
 /** « Since when? »: not specified, a year, about so many years, childhood, or a day. */
 export function sinceFields(s: Since): string {
   const y = thisYear(),
-    // What « about » starts with, and comes back to as long as it is not changed: an older one keeps its year alone.
-    was = s.kind === 'about' ? s : aboutSince(120, today()),
-    { n, unit } = agoOf(was, today()),
-    ago = new Intl.NumberFormat(locale(lang()), { maximumFractionDigits: 2, useGrouping: false }).format(n),
+    // « About » starts empty, or with what the dream says, and that is kept as long as it is not changed: an older one keeps
+    // its year alone.
+    { n, unit } = s.kind === 'about' ? agoOf(s, today()) : { n: null, unit: 'years' },
+    ago = n === null ? '' : new Intl.NumberFormat(locale(lang()), { maximumFractionDigits: 2, useGrouping: false }).format(n),
     kinds = [
       ['unknown', 'form.unknown'],
       ['year', 'form.year'],
@@ -57,7 +57,7 @@ export function sinceFields(s: Since): string {
     ] as const;
   return `<fieldset class="plain"><legend>${h('form.since')}</legend><div class="row radios">${kinds.map(([k, t]) => `<label class="chk"><input type="radio" name="since" id="s-${k}" value="${k}" ${on(s.kind === k)}><span>${h(t)}</span></label>`).join('')}</div>
   <div data-since="year"><input type="number" id="sYear" aria-label="${h('form.year')}" inputmode="numeric" min="1900" max="${y}" value="${s.kind === 'year' ? s.at : y}"></div>
-  <div data-since="about" class="row" data-was="${esc(JSON.stringify(was))}"><input type="text" id="sAgo" aria-label="${h('form.howLong')}" inputmode="decimal" autocomplete="off" maxlength="6" value="${ago}" data-was="${ago}"><select id="sUnit" aria-label="${h('form.unit')}" data-was="${unit}">${UNITS.map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}></option>`).join('')}</select></div>
+  <div data-since="about" class="row" data-was="${esc(JSON.stringify(s))}"><input type="text" id="sAgo" aria-label="${h('form.howLong')}" inputmode="decimal" autocomplete="off" maxlength="6" value="${ago}" data-was="${ago}"><select id="sUnit" aria-label="${h('form.unit')}" data-was="${unit}">${UNITS.map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}></option>`).join('')}</select></div>
   <div data-since="day"><input type="date" id="sDay" aria-label="${h('form.date')}" min="1900-01-01" max="${today()}" value="${s.kind === 'day' ? s.at : today()}"></div>
   <p class="hint" id="sSay" aria-live="polite"></p></fieldset>`;
 }
@@ -86,6 +86,31 @@ export function syncSince(): void {
   for (const o of $$<HTMLOptionElement>('#sUnit option')) o.textContent = tx(o.value === 'years' ? 'form.years' : 'form.months', { n });
   $<HTMLInputElement>('#sAgo').setCustomValidity(bad);
   $('#sSay').textContent = bad || sinceText(sinceValue());
+}
+
+/** « About… » is ready to type in: chosen with a finger or the mouse, its field takes the keyboard, and what it says is selected. */
+export function bindSince(): void {
+  const field = $<HTMLInputElement>('#sAgo'),
+    choice = $('#s-about');
+  let pointed = false,
+    entered = false;
+  // From key to key among the choices, the keyboard stays on them.
+  choice.closest('label')!.addEventListener('pointerdown', () => (pointed = true));
+  choice.addEventListener('keydown', () => (pointed = false));
+  // After « input », which shows the field.
+  choice.addEventListener('change', () => {
+    if (pointed) field.focus();
+    pointed = false;
+  });
+  field.addEventListener('focus', () => {
+    entered = true;
+    field.select();
+  });
+  // The click that enters the field would leave the cursor in the middle of the number.
+  field.addEventListener('click', () => {
+    if (entered && field.selectionStart === field.selectionEnd) field.select();
+    entered = false;
+  });
 }
 
 const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
@@ -201,6 +226,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     wirePickers();
   };
   sync();
+  bindSince();
   const before = input(done),
     draft = kept?.fields ?? readDraft(draftKey),
     /** What the form started on when this was begun. */
