@@ -523,3 +523,30 @@ test('right after a change of « since when », the next one is at once there to
   await is('R8');
   await call('POST', `/dreams/${D.R7}/restore`, {});
 });
+
+test('a list cut on its way is no list; a message sent as the page is left goes all the same', { skip }, async () => {
+  await open('c=travel', 'R1');
+  await later();
+  await page(
+    "window.net ??= fetch; window.fetch = (u, o) => String(u).endsWith('/api/list') ? Promise.resolve(new Response('{\"dreams\":[{')) : net(u, o)",
+  );
+  await press('ArrowRight');
+  await is('R2');
+  await sleep(300);
+  await press('ArrowRight');
+  await is('R3');
+  await mend();
+  await later();
+  await page("hold('/api/list')");
+  await press('ArrowRight');
+  await is('R4');
+  await page(
+    "(await until(() => q('#say textarea'))).focus(); type('#say textarea', 'à bientôt'); q('#say button').click(); await wait(100); q('[data-way=\"1\"]').click()",
+  );
+  await is('R5');
+  await page("free('/api/list'); await settled(); await wait(800)");
+  assert.deepEqual(
+    (await call('GET', `/dreams/${D.R4}/talk`)).messages.map(m => m.text),
+    ['à bientôt'],
+  );
+});

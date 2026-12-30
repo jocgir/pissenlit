@@ -8,7 +8,7 @@ import { $, $$, busy, esc, toast } from './dom.ts';
 import { dropDraft, keepDraft, readDraft } from './drafts.ts';
 import { inGarden } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
-import { arriving, seenTalk, type Place } from './store.ts';
+import { already, arriving, seenTalk, type Place } from './store.ts';
 import { namesOf } from './words.ts';
 
 /** The one on this page, so that it shows at once when the page is drawn again; forgotten when the page is left. */
@@ -143,11 +143,13 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
           field.readOnly = true;
           try {
             // The list is being read again: others than those said may read it. Then it is said, and sent only if asked once more.
-            const to = $('#sayTo', host).textContent;
+            const to = readers(by.d, by.list, talk.name);
             await arriving(p);
-            if (!host.isConnected) return;
-            if ($('#sayTo', host).textContent !== to) {
-              toast($('#sayTo', host).textContent, 8000);
+            const l = already(p),
+              now = l?.dreams.find(x => x.id === d.id);
+            if (l && now && readers(now, l, talk.name) !== to) {
+              readersNow(now, l);
+              toast(tx('inplace.waits', { why: readers(now, l, talk.name) }), 8000, true);
               return;
             }
             await change(
@@ -156,7 +158,8 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
                 return x;
               }),
             );
-            $<HTMLTextAreaElement>('#say textarea')?.focus();
+            // Left meanwhile, it went all the same.
+            if (host.isConnected) $<HTMLTextAreaElement>('#say textarea', host)?.focus();
           } finally {
             field.readOnly = false;
           }

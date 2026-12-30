@@ -73,6 +73,8 @@ async function ask(path: string, wanted: () => boolean): Promise<ListView> {
     let list: ListView;
     try {
       list = await api<ListView>('GET', path, undefined, { signal: AbortSignal.timeout(LONGEST) });
+      // Cut on its way, it reads as nothing.
+      if (!Array.isArray(list.dreams)) throw new Error(tx('common.serverDown'));
     } catch (e) {
       if ((e as Error).name === 'TimeoutError') throw new Error(tx('common.serverDown'));
       // No longer shared, or signed out: nothing is shown from the one before.
