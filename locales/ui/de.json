@@ -166,6 +166,8 @@
   "form.due": "Lockere Frist",
   "form.dueHint": "Vor dem 50. Geburtstag, nächsten Sommer…",
   "form.why": "Warum dieser Traum?",
+  "form.whyHint": "Wer diesen Traum sieht, kann diesen Text und die Schritte lesen. Was nur für dich ist, schreibst du besser ins Tagebuch.",
+  "form.whyHintNew": "Wer diesen Traum sieht, kann diesen Text und die Schritte lesen. Was nur für dich ist, schreibst du besser ins Tagebuch, sobald der Traum gepflanzt ist.",
   "form.link": "Link",
   "form.photo": "Foto",
   "form.audience": "Wer darf ihn sehen?",

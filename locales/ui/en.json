@@ -166,6 +166,8 @@
   "form.due": "Loose deadline",
   "form.dueHint": "Before I turn 50, next summer…",
   "form.why": "Why this dream?",
+  "form.whyHint": "Whoever sees this dream can read this text and the steps. For yourself alone, write in the journal instead.",
+  "form.whyHintNew": "Whoever sees this dream can read this text and the steps. For yourself alone, write in the journal instead, once the dream is planted.",
   "form.link": "Link",
   "form.photo": "Photo",
   "form.audience": "Who can see it?",
