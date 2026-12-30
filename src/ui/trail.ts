@@ -16,6 +16,8 @@ let trail: { place: string; from: string; ids: string[]; y: number } | null = nu
 let asked: { id: string; way: number } | null = null;
 /** The dream's page now there, and its sequence. */
 let here: { p: Place; d: Dream; list: ListView; ids: string[] } | null = null;
+/** Another page is asked for: this one, still there until that one is read, no longer takes the keys. */
+let leaving = false;
 /** What a key asks of that page. */
 let leave: (id: string | undefined, way: number) => boolean = () => false;
 /** What a screen reader is told of a dream that a key or a finger brought. */
@@ -41,7 +43,7 @@ onClose(() => {
 });
 addEventListener('hashchange', () => {
   told.textContent = '';
-  here = null;
+  leaving = true;
 });
 
 /** A list is shown: these are its dreams, in order. */
@@ -132,11 +134,11 @@ const TYPED =
   'input:not([type="checkbox"], [type="file"]), textarea, select, [contenteditable], [role="menu"], [role="combobox"], [data-grip], .moves';
 /** The strip's own arrows, when it has several photos to go through. */
 const STRIP = '#big:has([data-go])';
-/** Something is open over the page, or held. */
-const TAKES = 'dialog[open], .top [aria-expanded="true"], html[data-holding]';
+/** Something is open over the page, or held. In the header, by its button: a closed menu may keep a branch of its own open. */
+const TAKES = 'dialog[open], .top [aria-haspopup][aria-expanded="true"], html[data-holding]';
 addEventListener('keydown', e => {
   const arrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
-  if (!here || !(arrow || e.key === 'Home' || e.key === 'End') || !$('.ways')) return;
+  if (!here || leaving || !(arrow || e.key === 'Home' || e.key === 'End') || !$('.ways')) return;
   if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
   const on = e.target instanceof Element ? e.target : null;
   if (on?.closest(TYPED) || (arrow && on?.closest(STRIP)) || $(TAKES)) return;
@@ -175,6 +177,7 @@ export function bindSteps(p: Place, busy: () => string): void {
     page = $('.dream', main),
     came = asked;
   asked = null;
+  leaving = false;
   const button = (way: number): HTMLButtonElement | null => $(`[data-way="${way}"]`, main);
   if (!button(1)) return;
   /** False when the dream stays: there is none that way, or something would be lost. */

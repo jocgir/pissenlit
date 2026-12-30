@@ -109,6 +109,7 @@ const kept = () =>
 
 test('every dream, whatever its category, in the order chosen, which is remembered', { skip }, async () => {
   await visit(`${site}/?home`, '.to-all a');
+  await page("q('.bar').scrollIntoView()");
   await shot('home');
   assert.equal(await page('return q(\'[data-f=""]\').textContent'), 'Tous les états', 'not to be taken for all my dreams');
   await page("q('.to-all a').click(); await until(() => q('#by'))");
@@ -244,6 +245,24 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
   assert.ok(!(await kept()).includes(hidden) && !gone.test(await kept()));
   await page("type('#addNote textarea', '')");
   assert.deepEqual(await walk(), ['Zèbre', 'Étoile', 'Abeille', 'Montagne']);
+  // While the page asked for from there is still being read: neither its place, nor who is beside it.
+  for (const to of ['all', 'next']) {
+    await garden();
+    await page("await go('all', '#by'); entry('Zèbre').click()");
+    await is('Zèbre');
+    const r = await page(`const beside = q('[data-way="-1"]').dataset.to, n = Date.now; Date.now = () => n() + 30_000; hold('/api/list');
+      if ('${to}' === 'all') location.hash = 'all'; else q('[data-way="1"]').click();
+      await asked('/api/list'); const before = q('#where').firstChild.textContent; ${SHUT} const html = document.documentElement.outerHTML, now = q('#where').firstChild.textContent;
+      Date.now = n; free('/api/list'); return [before, now, html.includes(beside)]`);
+    assert.deepEqual(r, ['2 sur 6', '1 sur 4', false], to);
+    await (to === 'all' ? page("await until(() => q('#by'))") : is('Étoile'));
+    assert.doesNotMatch(await kept(), gone);
+  }
+  // Someone else's list says nothing of it: what is searched there stays, in the field and in the list.
+  await garden();
+  await page("await go('as=m-fanny&all', '#by'); type('#q', 'etoi'); " + SHUT);
+  assert.deepEqual([await sort('title'), await page("return q('#q').value")], [['Étoile'], 'etoi']);
+  await sort('oldest');
   // On one of them, that an arrow key brought: its door, and what was said to a screen reader is gone.
   await garden();
   await page("await go('all', '#by'); entry('Zèbre').click()");

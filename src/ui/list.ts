@@ -283,8 +283,10 @@ export async function viewList(p: Place): Promise<void> {
 export const forgetSearch = (): void => {
   query = filter = '';
 };
-// What was looked for may name one of its dreams.
-onClose(forgetSearch);
+// What was looked for may name one of its dreams; not in someone else's list, whose page stays as it is.
+onClose(() => {
+  if (!$('#q') || $('main[data-garden]')) forgetSearch();
+});
 
 export async function viewCategory(p: Place, c: string): Promise<void> {
   const o = await open(p);

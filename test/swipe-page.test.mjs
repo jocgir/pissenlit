@@ -393,6 +393,21 @@ test('the keys are left to what they are for: a field, a menu, a dialog, the pho
   await is('V3');
 });
 
+test('the language menu, opened then closed, gives the keys back', { skip }, async () => {
+  const { link } = await call('PUT', '/list/link', { on: true });
+  await cdp('Network.deleteCookies', { name: 'pl_session', url: site });
+  await visit(`${site}/?${Math.random()}#s=${link}`, '.list a');
+  await page("entry('V1').click()");
+  await is('V1');
+  await page("q('.lp-btn').click()");
+  await key('ArrowRight');
+  await sleep(200);
+  assert.equal(await title(), 'V1', 'open, they are its own');
+  await page("if (q('.lp-btn').getAttribute('aria-expanded') === 'true') q('.lp-btn').click()");
+  await key('ArrowRight');
+  await is('V2');
+});
+
 test('with less motion, nothing slides: the dream only changes', { skip }, async () => {
   await media(true);
   await from('c=travel', 'V1');
