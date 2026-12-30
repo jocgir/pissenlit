@@ -10,6 +10,7 @@ import { askDoor, startWith } from './garden/door.ts';
 import { catOf, ofCat, ring } from './garden/open.ts';
 import { describe, saveOrder, withGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
+import { free, moves, orderable, orderHint } from './order.ts';
 import { drawing, LOCK } from './scenes.ts';
 import { forgetList, load, MINE } from './store.ts';
 import { appName, nameIn } from './words.ts';
@@ -160,17 +161,23 @@ function askRemove(c: CategoryView, list: ListView, done: () => void): void {
   );
 }
 
-/** The categories in the settings. Every button is for a finger as well as the keyboard. */
+/** Says that a line can be picked up; the whole line can. */
+const GRIP =
+  '<svg class="grip" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2h.01M8 2h.01M2 8h.01M8 8h.01M2 14h.01M8 14h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
+/** The categories in the settings, put in order by drag and drop (order.ts). */
 export function manageCategories(host: HTMLElement, first: ListView): void {
   let list = first,
-    saving: Promise<void> = Promise.resolve();
+    saving: Promise<void> = Promise.resolve(),
+    /** The orders asked for, and the last one saved. */
+    asked = 0,
+    kept: string[] = [];
   const mine = (): CategoryView[] => list.categories.filter(c => !isCategory(c.id) && !isLocked(c.id));
   const read = async (): Promise<ListView> => withGarden(await load(MINE), true);
   /** Sends a change after the one before; refused, the page says so and shows what is saved. */
-  const send = (b: object | string[]): void => {
+  const send = (b: object): void => {
     saving = saving
       .then(async () => {
-        await (Array.isArray(b) ? saveOrder(b) : api('PUT', '/list', b));
+        await api('PUT', '/list', b);
         forgetList();
       })
       .catch(async e => {
@@ -178,9 +185,37 @@ export function manageCategories(host: HTMLElement, first: ListView): void {
         await reload().catch(() => {});
       });
   };
+  /** Saves the order on screen; refused, the one before comes back, even without a connection. */
+  const sendOrder = (): void => {
+    const n = ++asked,
+      ids = list.categories.map(c => c.id);
+    saving = saving.then(async () => {
+      // A later one says it all.
+      if (n !== asked) return;
+      try {
+        await saveOrder(ids);
+        kept = ids;
+        forgetList();
+      } catch (e) {
+        await free();
+        if (n !== asked) return;
+        oops(e);
+        const rank = (c: CategoryView): number => (kept.includes(c.id) ? kept.indexOf(c.id) : kept.length);
+        list.categories.sort((x, y) => rank(x) - rank(y));
+        draw();
+        await reload().catch(() => {});
+      }
+    });
+  };
   const reload = async (focus = ''): Promise<void> => {
     forgetList();
-    list = await read();
+    const n = asked,
+      now = await read();
+    await free();
+    // Put in another order meanwhile: that one is being saved, and stays on screen.
+    if (n !== asked) return;
+    list = now;
+    kept = list.categories.map(c => c.id);
     draw(focus);
   };
   /** Once what was sent is saved, before this or while the list was read, or it would show what was there before. */
@@ -191,28 +226,33 @@ export function manageCategories(host: HTMLElement, first: ListView): void {
       await sent;
       forgetList();
       now = await read();
+      await free();
     } while (sent !== saving);
     list = now;
+    kept = list.categories.map(c => c.id);
     draw(focus);
   };
-  const button = (what: string, c: CategoryView, label: string, says: string, off = false): string =>
-    `<button type="button" class="${label.length > 1 ? 'chip' : 'x'}" data-do="${what}" data-id="${esc(c.id)}" aria-label="${esc(says)}" ${off ? 'disabled' : ''}>${esc(label)}</button>`;
+  const button = (what: string, c: CategoryView, label: string, says: string): string =>
+    `<button type="button" class="${label.length > 1 ? 'chip' : 'x'}" data-do="${what}" data-id="${esc(c.id)}" aria-label="${esc(says)}">${esc(label)}</button>`;
   function draw(focus = ''): void {
     // Their names are on the page, and go when they close.
     if (list.categories.some(c => isLocked(c.id) && !c.locked)) host.closest('main')?.setAttribute('data-garden', '');
     const { hidden, garden } = list.own!,
       last = list.categories.length - 1,
       full = mine().length >= LIMITS.categories;
-    host.innerHTML = `<h2>${h('settings.categories')}</h2><p class="soft">${h('cat.hint')}</p><ol class="cats">${list.categories
+    host.innerHTML = `<h2>${h('settings.categories')}</h2><p class="soft">${h('cat.hint')}</p><p class="hint">${orderHint()}</p><ol class="cats" data-order>${list.categories
       .map((c, i) => {
         const name = nameIn(list, c.id),
           app = isCategory(c.id),
           locked = isLocked(c.id);
-        return `<li>${
+        return `<li data-id="${esc(c.id)}">${GRIP}${
           isCategory(c.id)
             ? `<label class="chk"><input type="checkbox" data-c="${c.id}" ${hidden.includes(c.id) ? '' : 'checked'}><span>${esc(name)}${c.name ? `<small>${h('cat.original', { name: appName(c.id) })}</small>` : ''}</span></label>`
-            : `<span class="own"><img src="${esc(drawing(c.drawing!))}" alt="" decoding="async"><b>${locked ? LOCK : ''}${esc(name)}</b></span>`
-        }<div class="row">${button('up', c, '↑', tx('cat.up', { name }), !i)}${button('down', c, '↓', tx('cat.down', { name }), i === last)}${button('edit', c, tx(app ? 'cat.rename' : 'dream.edit'), tx(app ? 'cat.renameOf' : 'cat.editOf', { name }))}${app || locked ? '' : button('remove', c, '×', tx('cat.removeOf', { name }))}</div></li>`;
+            : `<span class="own"><img src="${esc(drawing(c.drawing!))}" alt="" decoding="async" draggable="false"><b>${locked ? LOCK : ''}${esc(name)}</b></span>`
+        }${moves([
+          { what: 'up', id: c.id, label: '↑', says: tx('cat.up', { name }), off: !i },
+          { what: 'down', id: c.id, label: '↓', says: tx('cat.down', { name }), off: i === last },
+        ])}<div class="row">${button('edit', c, tx(app ? 'cat.rename' : 'dream.edit'), tx(app ? 'cat.renameOf' : 'cat.editOf', { name }))}${app || locked ? '' : button('remove', c, '×', tx('cat.removeOf', { name }))}</div></li>`;
       })
       .join(
         '',
@@ -229,6 +269,15 @@ export function manageCategories(host: HTMLElement, first: ListView): void {
         send({ hideGarden: garden!.hidden });
       };
     for (const b of $$<HTMLButtonElement>('[data-do]', host)) b.onclick = () => act(b.dataset.do!, b.dataset.id!);
+    orderable($('.cats', host), ({ was, at: to }) => {
+      list.categories.splice(to, 0, ...list.categories.splice(was, 1));
+      // It is already in its place: only the ends change.
+      $$('.cats > li', host).forEach((li, i) => {
+        $<HTMLButtonElement>('[data-do="up"]', li).disabled = !i;
+        $<HTMLButtonElement>('[data-do="down"]', li).disabled = i === last;
+      });
+      sendOrder();
+    });
     $('#newCat', host).onclick = () => ask(null, list, c => void again(at('edit', c.id)).catch(oops));
     if (focus)
       $$<HTMLButtonElement>(focus, host)
@@ -261,11 +310,12 @@ export function manageCategories(host: HTMLElement, first: ListView): void {
       list.categories.splice(to, 0, ...list.categories.splice(i, 1));
       draw(at(what, id));
       if (document.activeElement === document.body)
-        $$<HTMLButtonElement>(`[data-id="${CSS.escape(id)}"]`, host)
+        $$<HTMLButtonElement>(`button[data-id="${CSS.escape(id)}"]`, host)
           .find(b => !b.disabled)
           ?.focus();
-      send(list.categories.map(x => x.id));
+      sendOrder();
     }
   }
+  kept = list.categories.map(c => c.id);
   draw();
 }

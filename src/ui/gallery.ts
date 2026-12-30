@@ -3,12 +3,13 @@
 // Several photos follow one another by themselves, turning as the tiles do (rotate.ts), until the reader takes over.
 import type { Dream, Photo } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
-import { $, $$, busy, esc, val } from './dom.ts';
+import { $, $$, busy, esc, oops, val } from './dom.ts';
 import { keepTyped, typedOn } from './garden/extras.ts';
 import { load as loadPhoto } from './gif.ts';
 import { onClose } from './garden/open.ts';
 import { inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
+import { free, moves, orderable, orderHint } from './order.ts';
 import { slower } from './pace.ts';
 import { offline, reducedMotion, roll, still } from './rotate.ts';
 import { creditPhoto, dropPhoto, sortPhotos } from './store.ts';
@@ -322,42 +323,112 @@ function large(photos: Photo[], start: number, paused: boolean): void {
   });
 }
 
-/** What puts my photos in order: every button is for a finger as well as the keyboard. Nothing without a photo. */
+/** What each list to arrange shows now: the same again is not drawn again, so what was just dropped does not blink. */
+const arranged = new WeakMap<HTMLElement, string>();
+/** One order is saved after another. */
+let saving: Promise<void> = Promise.resolve();
+/** What puts my photos in order, by drag and drop (order.ts), and credits or removes them. Nothing without a photo. */
 export function arrange(host: HTMLElement, d: Dream, photos: Photo[], changed: (d: Dream) => void): void {
+  const now = JSON.stringify(photos);
+  if (arranged.get(host) === now) return;
+  arranged.set(host, now);
   host.innerHTML = photos.length
-    ? `<summary>${h('photos.arrange')}</summary><p class="hint">${h('photos.hint', { max: LIMITS.photos })}</p><ol data-still>${photos
+    ? `<summary>${h('photos.arrange')}</summary><p class="hint">${h('photos.hint', { max: LIMITS.photos })}${photos.length > 1 ? ` ${orderHint()}` : ''}</p><ol data-still ${photos.length > 1 ? 'data-order' : ''}>${photos
         .map(
-          (p, i) =>
-            `<li><div class="ph"><img src="${esc(p.url)}" alt="" decoding="async" loading="lazy"></div><div>${
-              i
-                ? `<button type="button" class="chip" data-do="main" data-i="${i}">${h('photos.makeMain')}</button>`
-                : `<span class="tag">${h('photos.main')}</span>`
-            }<div class="row"><button type="button" class="x" data-do="up" data-i="${i}" ${i ? '' : 'disabled'} aria-label="${h('photos.earlier', { n: i + 1 })}">↑</button><button type="button" class="x" data-do="down" data-i="${i}" ${i < photos.length - 1 ? '' : 'disabled'} aria-label="${h('photos.later', { n: i + 1 })}">↓</button><button type="button" class="chip" data-do="credit" data-i="${i}" aria-label="${h('photos.creditOf', { n: i + 1 })}">${credited(p) ? '✓ ' : ''}${h('photos.credit')}</button><button type="button" class="x" data-do="remove" data-i="${i}" aria-label="${h('photos.remove', { n: i + 1 })}">×</button></div></div></li>`,
+          p =>
+            `<li data-photo="${esc(p.id)}"><div class="ph"><img src="${esc(p.url)}" alt="" decoding="async" loading="lazy" draggable="false"><span class="tag">${h('photos.main')}</span></div>${
+              photos.length > 1
+                ? moves(
+                    [
+                      { what: 'main', label: '⇤' },
+                      { what: 'up', label: '←' },
+                      { what: 'down', label: '→' },
+                    ].map(b => ({ ...b, id: p.id, says: '', off: false })),
+                  )
+                : ''
+            }<div class="row"><button type="button" class="chip" data-do="credit">${credited(p) ? '✓ ' : ''}${h('photos.credit')}</button><button type="button" class="x" data-do="remove">×</button></div></li>`,
         )
         .join('')}</ol>`
     : '';
   host.hidden = !photos.length;
-  const ids = photos.map(p => p.id);
-  /** The focus follows the photo moved, on a button that still does something. */
-  const moved = async (from: number, to: number, what: string): Promise<void> => {
-    const order = ids.filter((_, i) => i !== from);
-    order.splice(to, 0, ids[from]);
-    changed(await sortPhotos(d.id, order));
-    const at = (w: string) => $<HTMLButtonElement>(`[data-do="${w}"][data-i="${to}"]`, host);
-    [at(what), at('down'), at('up')].find(b => b && !b.disabled)?.focus();
+  const list = $('ol', host);
+  if (!list) return;
+  const items = (): HTMLElement[] => $$('li', list),
+    by = new Map(photos.map(p => [p.id, p])),
+    inOrder = (): Photo[] => items().map(li => by.get(li.dataset.photo!)!);
+  /** What each button says and can do, by the place its photo has now. */
+  const number = (): void => {
+    const all = items();
+    all.forEach((li, i) => {
+      const says = {
+        main: tx('photos.mainOf', { n: i + 1 }),
+        up: tx('photos.earlier', { n: i + 1 }),
+        down: tx('photos.later', { n: i + 1 }),
+        credit: tx('photos.creditOf', { n: i + 1 }),
+        remove: tx('photos.remove', { n: i + 1 }),
+      };
+      for (const b of $$<HTMLButtonElement>('[data-do]', li)) {
+        const what = b.dataset.do as keyof typeof says;
+        b.setAttribute('aria-label', says[what]);
+        b.disabled = what === 'down' ? i === all.length - 1 : (what === 'main' || what === 'up') && !i;
+      }
+    });
   };
-  for (const b of $$<HTMLButtonElement>('[data-do]', host)) {
-    const i = Number(b.dataset.i),
-      p = photos[i];
+  number();
+  let asked = 0,
+    kept: Dream | null = null;
+  /** Saves the order on screen; refused, the last one saved comes back. */
+  const save = (): void => {
+    const n = ++asked,
+      order = inOrder();
+    number();
+    arranged.set(host, JSON.stringify(order));
+    saving = saving
+      .then(async () => {
+        // A later one says it all.
+        if (n !== asked) return;
+        let why: unknown;
+        try {
+          kept = await sortPhotos(
+            d.id,
+            order.map(p => p.id),
+          );
+        } catch (e) {
+          why = e;
+        }
+        await free();
+        if (n !== asked) return;
+        if (why) oops(why);
+        // Drawn again meanwhile, it shows what is saved.
+        if (why && !list.isConnected) return;
+        if (kept) changed(kept);
+        else arrange(host, d, photos, changed);
+      })
+      .catch(oops);
+  };
+  orderable(list, save);
+  for (const b of $$<HTMLButtonElement>('[data-do]', list)) {
+    const li = b.closest('li')!,
+      p = by.get(li.dataset.photo!)!;
     b.onclick = () => {
+      const all = items(),
+        i = all.indexOf(li);
       if (b.dataset.do === 'credit') askCredit(d, p, i + 1, changed);
-      else if (b.dataset.do !== 'remove' || confirm(tx('photos.removeAsk')))
-        void busy(b, async () => {
-          if (b.dataset.do === 'remove') {
+      else if (b.dataset.do === 'remove') {
+        if (confirm(tx('photos.removeAsk')))
+          void busy(b, async () => {
+            await saving;
             changed(await dropPhoto(d.id, p.id));
             ($('[data-do]:not(:disabled)', host) ?? $('#photo'))?.focus();
-          } else await moved(i, b.dataset.do === 'main' ? 0 : i + (b.dataset.do === 'up' ? -1 : 1), b.dataset.do!);
-        });
+          });
+      } else {
+        if (b.dataset.do === 'main') all[0].before(li);
+        else if (b.dataset.do === 'up') all[i - 1].before(li);
+        else all[i + 1].after(li);
+        save();
+        // The focus follows the photo, on a button that still does something.
+        [b, ...$$<HTMLButtonElement>('.moves button', li)].find(x => !x.disabled)?.focus();
+      }
     };
   }
 }
