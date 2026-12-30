@@ -184,7 +184,7 @@ test('closed while a photo is sent: the dream does not come back on screen', { s
   const r = await page(`
     await add('Envoyer', 'mot à cacher'); save(); await until(() => q('#photo')); hold('/photos/');
     ${choose('#photo', 2)} await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); q('#gPass').value = 'en train'; free('/photos/'); await wait(900);
-    if (q('#gPass').value !== 'en train') throw new Error('typed, and lost'); const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); hold('/photos/');
+    if (q('#gPass').value !== 'en train') throw new Error('typed, and lost'); const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); await settled(); hold('/photos/');
     { ${choose('#dPhoto', 1)} } q('dialog .btn:not([type=button])').click(); await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900); return [a, ${kept}]`);
   for (const s of r) assert.ok(!/Envoyer|mot à cacher|un mot|blob:/.test(s), s);
   assert.equal((await byTitle('Envoyer'))[0].content.memory, 'un mot');

@@ -2,7 +2,7 @@
 // says nothing. Those of someone's other locked categories are encrypted together, and written even when there is none.
 import { TOKEN_HEADER } from '../../../shared/garden.ts';
 import type { ErrorResponse } from '../../../shared/api.ts';
-import { ApiError } from '../api.ts';
+import { ApiError, written } from '../api.ts';
 import { tx } from '../lang.ts';
 import { tooOld } from '../version.ts';
 import type { Bytes } from './crypto.ts';
@@ -11,7 +11,9 @@ import type { Seen, Wire } from './vault.ts';
 /** A request that never answers would keep the garden from closing. */
 const LONGEST = 120_000;
 
-async function send(method: string, path: string, body?: BodyInit, token?: string, type?: string): Promise<Response> {
+const send = (method: string, path: string, body?: BodyInit, token?: string, type?: string): Promise<Response> =>
+  written(method, () => ask(method, path, body, token, type));
+async function ask(method: string, path: string, body?: BodyInit, token?: string, type?: string): Promise<Response> {
   const headers: Record<string, string> = {};
   if (token) headers[TOKEN_HEADER] = token;
   if (type) headers['content-type'] = type;

@@ -1110,6 +1110,12 @@ dialog[data-over] {
 .strip button.ph:focus-visible {
   outline-offset: -5px;
 }
+/* The arrows are the photos', not the dreams', while the focus is there. */
+#big:not([data-pointed]):has([data-go]):focus-within {
+  outline: 2px dashed currentColor;
+  outline-offset: 5px;
+  border-radius: 18px;
+}
 .steps-row {
   font-weight: 800;
 }

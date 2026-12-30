@@ -72,8 +72,10 @@ export const reducedMotion = (): MediaQueryList => matchMedia('(prefers-reduced-
 /** Not in every browser. */
 const connection = () => (navigator as Navigator & { connection?: Partial<EventTarget> & { saveData?: boolean } }).connection;
 
+/** The device asks for less data. */
+export const thrifty = (): boolean => !!connection()?.saveData;
 /** The device asks for less motion, or for less data. Read each time: either may change while the page is open. */
-export const calm = (): boolean => reducedMotion().matches || !!connection()?.saveData;
+export const calm = (): boolean => reducedMotion().matches || thrifty();
 /** Nothing moves by itself: the device asks for it, or the reader. */
 export const still = (): boolean => calm() || pace() === 'stopped';
 

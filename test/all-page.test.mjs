@@ -245,7 +245,8 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
   assert.ok(!(await kept()).includes(hidden) && !gone.test(await kept()));
   await page("type('#addNote textarea', '')");
   assert.deepEqual(await walk(), ['Zèbre', 'Étoile', 'Abeille', 'Montagne']);
-  // While the page asked for from there is still being read: neither its place, nor who is beside it.
+  // While the list is still being read, for the page asked for from there or behind the next dream, which is there at once: neither
+  // its place, nor who was beside it.
   for (const to of ['all', 'next']) {
     await garden();
     await page("await go('all', '#by'); entry('Zèbre').click()");
@@ -254,7 +255,7 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
       if ('${to}' === 'all') location.hash = 'all'; else q('[data-way="1"]').click();
       await asked('/api/list'); const before = q('#where').firstChild.textContent; ${SHUT} const html = document.documentElement.outerHTML, now = q('#where').firstChild.textContent;
       Date.now = n; free('/api/list'); return [before, now, html.includes(beside)]`);
-    assert.deepEqual(r, ['2 sur 6', '1 sur 4', false], to);
+    assert.deepEqual(r, to === 'all' ? ['2 sur 6', '1 sur 4', false] : ['3 sur 6', '2 sur 4', false], to);
     await (to === 'all' ? page("await until(() => q('#by'))") : is('Étoile'));
     assert.doesNotMatch(await kept(), gone);
   }

@@ -8,12 +8,13 @@ import { fly } from './dandelion.ts';
 import { readDraft } from './drafts.ts';
 import { allOf, facts, fieldsOf, type Fields } from './fields.ts';
 import { keepTyped, typedFiles, typedOn } from './garden/extras.ts';
-import { decryptOf, garden, holder, whoOf } from './garden/open.ts';
+import { refused, writes } from './api.ts';
+import { decryptOf, garden, holder, onClose, whoOf } from './garden/open.ts';
 import { dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
 import { discard } from './inbox.ts';
-import { bindInPlace, editable, letGo, unsaved } from './inplace.ts';
+import { bindInPlace, editable, editing, letGo, unsaved } from './inplace.ts';
 import { fatal, footer, top } from './layout.ts';
 import { noteReaders, outdated, readers, willRead } from './journal.ts';
 import { open, pageTitle } from './list.ts';
@@ -21,13 +22,26 @@ import { go, redraw } from './nav.ts';
 import { arrange, gallery } from './gallery.ts';
 import { orderHint } from './order.ts';
 import { filesOf, sendPhotos } from './photo.ts';
-import { reducedMotion, roll } from './rotate.ts';
-import { addNote, changeSteps, dropTime, forgetList, href, keepNote, removeNote, see, update, type Place } from './store.ts';
-import { bindTalk, talkPlace } from './talk.ts';
+import { reducedMotion, roll, thrifty } from './rotate.ts';
+import {
+  addNote,
+  already,
+  behind,
+  changeSteps,
+  dropTime,
+  forgetList,
+  href,
+  keepNote,
+  removeNote,
+  see,
+  update,
+  type Place,
+} from './store.ts';
+import { bindTalk, readersNow, talkPlace } from './talk.ts';
 import { oddsGiven, showOdds } from './odds.ts';
-import { inTurn, orderSteps, stepHandle } from './steps.ts';
+import { changing, inTurn, orderSteps, stepHandle } from './steps.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
-import { bindSteps, fromAll, skip, steps as ways } from './trail.ts';
+import { beside, bindSteps, fromAll, hush, keepWay, missed, place, skip, stepping, steps as ways } from './trail.ts';
 import { allTitle, categoryOf, cover, dueOf, LOCKED, longDate, picture, sinceDetail, sinceOf, whoSees } from './words.ts';
 
 /** The photos on their way: one lot after the other. */
@@ -122,10 +136,103 @@ const gardenSees = (d: Dream): string => {
   return name ? tx('garden.sees', { name }) : tx('garden.seesNobody');
 };
 
+/** What the page shows: its dream, and what it says of the list. Nothing of a locked category once it is closed. */
+let onPage: { d: Dream; around: string } | null = null;
+onClose(() => {
+  if (onPage && inGarden(onPage.d)) onPage = null;
+});
+/** Which page this is: counted each time one is asked for, a dream's or not. */
+let visit = 0;
+addEventListener('hashchange', () => {
+  visit++;
+  onPage = null;
+});
+/** What a dream's page says of its list: who it is shared with, and the category. */
+const aroundOf = (d: Dream, l: ListView): string => JSON.stringify([l.name, l.own, categoryOf(l, d)]);
+/** All that a dream says on its page: not where a photo is, which changes once it is decrypted, nor what only the lists show. */
+const told = (d: Dream): string =>
+  JSON.stringify({ ...d, unread: null, own: d.own && { ...d.own, updated: null, rank: null } }, function (this: object, k, v: unknown) {
+    return k === 'url' && 'author' in this ? null : v;
+  });
+/** Whether something is being typed, chosen or saved on this page, or read of it by the keyboard: it is not drawn again meanwhile. */
+function inUse(): boolean {
+  if (writes.going || changing() || editing() || lots) return true;
+  if ($('dialog[open], html[data-holding]') || getSelection()?.isCollapsed === false) return true;
+  const on = document.activeElement;
+  if (on?.closest('main') && !on.closest('.ways')) return true;
+  if ($$<HTMLTextAreaElement>('.add :is(input, textarea), #say textarea').some(e => !!e.value.trim())) return true;
+  return !!$('#arrange[open], #noteAlone:checked, #flip[data-on="1"]');
+}
+/** How often a page in use is looked at again. */
+const AGAIN = 1000;
+/**
+ * A page drawn from a list already there: that list is read again, and what changed is shown. No longer among the dreams, it goes
+ * at once, as if it was just asked for; what is being typed is never drawn over.
+ */
+async function check(p: Place, id: string, nav: string, bar: string): Promise<void> {
+  const mine = visit,
+    own = p.kind === 'mine',
+    /** The address changes a moment before its event. */
+    still = (): boolean => visit === mine && location.hash === href(p, 'd', id);
+  try {
+    if (!(await behind(p)) || !still()) return;
+  } catch (e) {
+    if (!still()) return;
+    // No answer: what was read of my own list is still good. Someone else's may no longer be shared: once, and without asking again.
+    if (own && (!refused(e) || inUse())) return;
+    hush();
+    document.title = tx('layout.appName');
+    if (p.kind === 'garden') void redraw();
+    else fatal((e as Error).message, nav);
+    return;
+  }
+  for (; still(); await new Promise(r => setTimeout(r, AGAIN))) {
+    const l = already(p),
+      d = l?.dreams.find(x => x.id === id);
+    // Changed from here meanwhile, in a way that the list is to be read again for: the page has the answer.
+    if (!l || !onPage || onPage.d.id !== id) return;
+    if (!d) {
+      if (own && inUse()) continue;
+      missed(p, id);
+      document.title = tx('layout.appName');
+      return void redraw();
+    }
+    if (told(d) === told(onPage.d) && aroundOf(d, l) === onPage.around) return place(l);
+    // Who reads a message is not in it: said now, even while it is being typed.
+    readersNow(d, l);
+    if (inUse()) continue;
+    keepWay();
+    draw(p, d, l, nav, bar);
+    return;
+  }
+}
+/** The first photos of the dreams before and after, before they are asked for; those of a locked category only in its own memory. */
+function ahead(): void {
+  const mine = visit;
+  // Not for those gone through quickly.
+  setTimeout(() => {
+    if (visit !== mine || thrifty()) return;
+    for (const d of beside()) {
+      const first = photosShown(d)[0];
+      if (!first) continue;
+      if (inGarden(d)) void decryptOf(d.id, [first]);
+      else new Image().src = first.url;
+    }
+  }, 100);
+}
+
 export async function viewDream(p: Place, id: string): Promise<void> {
-  const o = await open(p);
+  visit++;
+  // From one dream to the next, at once: from the list already there, which is read again behind.
+  const there = stepping(id) ? already(p) : null,
+    quick = there?.dreams.some(x => x.id === id) ? there : null,
+    o = await open(p, quick ? async () => quick : undefined);
   if (!o) return;
-  let d = o.list.dreams.find(x => x.id === id);
+  const then = (): void => {
+    if (quick) void check(p, id, o.nav, o.bar);
+    ahead();
+  };
+  const d = o.list.dreams.find(x => x.id === id);
   if (!d) {
     if (skip(p, id, o.list)) return;
     // The page of a dream of the garden, loaded again: it cannot tell. Hidden, the garden is not named.
@@ -133,18 +240,17 @@ export async function viewDream(p: Place, id: string): Promise<void> {
     fatal(tx('dream.gone'), o.nav);
     return;
   }
-  if (!inGarden(d)) return void draw(p, d, o.list, o.nav, o.bar);
+  if (!inGarden(d)) {
+    draw(p, d, o.list, o.nav, o.bar);
+    then();
+    return;
+  }
   const here = location.hash,
     credited = typedOn(d).cPhoto,
     of = d.times.find(t => t.photos.some(x => x.id === credited));
   if (of) choose(id, of.id);
-  const first = photosShown(d)[0];
-  if (first) await decryptOf(id, [first], true);
-  if (here !== location.hash) return;
-  d = dreamNow(id) ?? undefined;
-  // Closed, or changed, meanwhile.
-  if (!d) return void redraw();
   const askAgain = draw(p, d, o.list, o.nav, o.bar);
+  then();
   // The question that was open when the garden closed; not when it was answered just then, and its photos sent.
   const t = typedOn(d);
   if (t.done) {
@@ -185,11 +291,13 @@ let addsTo = '';
 function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (() => void) | undefined {
   // Closed while something was sent: nothing of it comes back on screen, the door is there.
   letGo();
+  onPage = null;
   if (inGarden(d) && !dreamNow(d.id)) {
     // Drawn again, the door would lose the passphrase being typed.
     if (!$('#gPass')) void redraw();
     return;
   }
+  onPage = { d, around: aroundOf(d, list) };
   const own = p.kind === 'mine',
     done = d.status === 'done',
     kind: PhotoKind = done ? 'memory' : 'dream',
@@ -239,15 +347,22 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   const shown = (x: Dream): Photo[] => ($('#flip')?.dataset.on === '1' ? x.photos : photosShown(x));
   show(d, shown(d));
   // Those that were still closed, once they open.
-  if (secret && [...d.photos, ...memories(d)].some(x => !x.url.startsWith('blob:')))
-    void decryptOf(d.id, [...d.photos, ...memories(d)]).then(() => {
+  const all = [...d.photos, ...memories(d)],
+    first = shown(d)[0];
+  if (secret && all.some(x => !x.url.startsWith('blob:'))) {
+    /** `whole`: all of them were tried, and not only the first one. */
+    const opened = (whole: boolean): void => {
       const x = dreamNow(d.id);
       if (!x || !$('#big')?.isConnected || $('main').dataset.of !== mark) return;
       const by = new Map([...x.photos, ...memories(x)].map(y => [y.id, y.url]));
       for (const y of [...d.photos, ...memories(d)]) y.url = by.get(y.id) ?? y.url;
       show(d, shown(d), true);
-      if (own) arrange($('#arrange'), d, shown(d), arranged);
-    });
+      if (whole && own) arrange($('#arrange'), d, shown(d), arranged);
+    };
+    // The first one does not wait for the others.
+    if (first && !first.url.startsWith('blob:')) void decryptOf(d.id, [first], true).then(ok => ok && all.length > 1 && opened(false));
+    void decryptOf(d.id, all).then(() => opened(true));
+  }
   if ($('#flip'))
     $('#flip').onclick = () => {
       const dream = $('#flip').dataset.on !== '1';
