@@ -367,6 +367,8 @@
   "garden.withdraw": "Ritira l'invito",
   "garden.mailGone": "Il suo indirizzo è stato cancellato. Ritira questo invito per farne un altro.",
   "garden.inviteAddress": "Se è stato mandato a un altro dei tuoi indirizzi, aggiungi quell'indirizzo al tuo account e apri di nuovo il link.",
+  "garden.inviteUnknown": "Questo invito ti è arrivato con un link: non possiamo confermare chi sia questa persona. Accetta solo se lo aspettavi.",
+  "garden.acceptDoubt": "Non sappiamo ancora se l'invito è stato accettato. Riprova e conserva la passkey «Pissenlit» se ne hai appena creata una.",
   "garden.passMine": "Frase segreta del tuo giardino",
   "garden.inviteFor": "L'invito per {name}",
   "garden.inviteGive": "Fai inquadrare questo codice QR a {name} o invia il link. L'invito vale una sola volta e dura {days, plural, one {# giorno} other {# giorni}}. Non verrà più mostrato.",

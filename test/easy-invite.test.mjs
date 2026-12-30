@@ -348,6 +348,20 @@ test('two acceptances at once: one is made, and only its envelope is kept', asyn
   }
 });
 
+test('accepted another way meanwhile: what comes with the code is refused, whatever it is, and nothing is added', async () => {
+  const code = await g.invite({ member: 'm-fanny' }),
+    v = await view(),
+    raw = await openInvite(v, code);
+  await guestKey(F, none, v, raw, passkey().named(), code);
+  const before = JSON.stringify(await view());
+  for (const way of [{ passphrase: FANNY }, passkey().named(), { mine: await herGarden() }])
+    await refused('garden.changed', guestKey(F, none, v, raw, way, code));
+  assert.equal(JSON.stringify(await view()), before);
+  // Without the code, it is a change of what opens it, as before.
+  await guestKey(F, none, await view(), raw, { passphrase: FANNY });
+  assert.ok((await view()).pass);
+});
+
 test('a new invitation is accepted with its code only, not by what opened the garden before', async () => {
   await given({ passphrase: FANNY });
   const kept = await view(),

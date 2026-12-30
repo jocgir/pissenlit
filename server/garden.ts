@@ -821,6 +821,8 @@ export async function accept(env: Env, req: Request, id: string, b: Body): Promi
   if (token !== u.token) fail(403, 'garden.locked');
   // Kept as it was read: one from before the proofs has none.
   const was = u.invite && new Uint8Array(u.invite);
+  // Meant for an invitation that another acceptance has used since: it is not one more way in.
+  if (!was && x.proof !== undefined) fail(409, 'garden.changed');
   if (was && was.length > KEY && hex(was.slice(KEY)) !== (await hashOf(x.proof))) fail(403, 'garden.locked');
   // The invitation as it was read, or none: whoever comes second, or after another invitation, changes nothing.
   const same = 'token=? AND gen=? AND ended IS NULL AND invite IS ? AND (invite IS NULL OR expires>?)',

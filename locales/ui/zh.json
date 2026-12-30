@@ -367,6 +367,8 @@
   "garden.withdraw": "撤回邀请",
   "garden.mailGone": "对方的地址已删除。请撤回此邀请，然后重新邀请。",
   "garden.inviteAddress": "如果它是发送到你的另一个地址的，请把该地址添加到你的账户，然后重新打开链接。",
+  "garden.inviteUnknown": "此邀请是通过链接发给你的：我们无法确认对方是谁。只有在你预期会收到它时才接受。",
+  "garden.acceptDoubt": "我们还不知道邀请是否已被接受。请重试；如果你刚创建了“Pissenlit”通行密钥，请保留它。",
   "garden.passMine": "你自己花园的密码短语",
   "garden.inviteFor": "给 {name} 的邀请",
   "garden.inviteGive": "请让 {name} 扫描此二维码，或把链接发给对方。邀请只能使用一次，有效期为 {days, plural, other {# 天}}。不会再次显示。",

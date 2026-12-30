@@ -367,6 +367,8 @@
   "garden.withdraw": "Einladung zurückziehen",
   "garden.mailGone": "Die Adresse ist gelöscht. Zieh diese Einladung zurück, um eine neue zu machen.",
   "garden.inviteAddress": "Wenn sie an eine andere deiner Adressen ging, füge diese Adresse deinem Konto hinzu und öffne den Link noch einmal.",
+  "garden.inviteUnknown": "Diese Einladung kam über einen Link: Wir können nicht bestätigen, wer diese Person ist. Nimm sie nur an, wenn du sie erwartet hast.",
+  "garden.acceptDoubt": "Wir wissen noch nicht, ob die Einladung angenommen wurde. Versuche es noch einmal und behalte den Passkey „Pissenlit“, falls du gerade einen erstellt hast.",
   "garden.passMine": "Passphrase deines eigenen Gartens",
   "garden.inviteFor": "Die Einladung für {name}",
   "garden.inviteGive": "Lass {name} diesen QR-Code scannen oder schick den Link. Die Einladung gilt einmal und {days, plural, one {# Tag} other {# Tage}} lang. Sie wird nicht noch einmal angezeigt.",

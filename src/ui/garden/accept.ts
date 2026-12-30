@@ -81,12 +81,18 @@ async function otherAccount(i: Invite): Promise<void> {
 
 /** An acceptance was sent, and nothing says whether it was received: asked before anything is tried again. */
 let doubt = false;
+/** One was, since the page was drawn: it may still be received. */
+let sent = false;
+const unknown = (): Error => new Error(tx('garden.acceptDoubt'));
 /** Whether it was, after all: its page is then the next one. */
 async function settled(i: Invite): Promise<boolean> {
   if (!doubt) return false;
-  const g = (await readGardens(wire, i.garden)).others.find(o => o.id === i.garden);
-  if (!g) throw new Error(tx('garden.inviteGone'));
+  const v = await readGardens(wire, i.garden).catch(() => {
+      throw unknown();
+    }),
+    g = v.others.find(o => o.id === i.garden);
   doubt = false;
+  if (!g) throw Object.assign(new Error(tx('garden.inviteGone')), { code: 'garden.gone' });
   if (g.invite) return false;
   done(g.id);
   return true;
@@ -108,7 +114,13 @@ async function accept(g: GuestView, i: Invite, way: Way): Promise<void> {
   } catch (e) {
     // Accepted, and not read yet: its door will.
     if (e instanceof Unread) return done(g.id);
-    doubt = unsure(e);
+    if (unsure(e)) {
+      doubt = sent = true;
+      throw unknown();
+    }
+    // Refused after one without an answer: that one may have come in since.
+    doubt = sent;
+    if (await settled(i)) return;
     return gone(e);
   } finally {
     raw.fill(0);
@@ -125,7 +137,7 @@ const besideApp = (): boolean =>
   !(navigator as { standalone?: boolean }).standalone;
 
 function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
-  doubt = false;
+  doubt = sent = false;
   const name = g.name,
     label = tx('garden.of', { name }),
     lose = `<p class="hint">${h('garden.keyLose', { name })}</p>`,
@@ -145,7 +157,7 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
   else ways = `<p class="mt">${h('garden.acceptPassHint')}</p>${byPass}<p class="hint">${h('garden.forgotGuest', { name })}</p>`;
   app.innerHTML = frame(
     esc(label),
-    `<div class="card mt" id="gWays"><p>${h('garden.invitedBy', { name })}</p>${ways}</div>${
+    `<div class="card mt" id="gWays"><p>${h('garden.invitedBy', { name })}</p>${g.byMail ? `<p class="mt">${h('garden.inviteUnknown')}</p>` : ''}${ways}</div>${
       // One sent to an address is opened by its link only.
       besideApp() && !g.byMail
         ? `<p class="hint mt">${h('garden.inviteSafari')}</p><button type="button" class="chip" id="gCopy">${h('garden.copy')}</button>`
@@ -178,8 +190,10 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
     try {
       await accept(g, i, { ...s, name: deviceName() });
     } catch (e) {
-      if (doubt) who = random(32);
-      throw leftOver(e);
+      // It may be the only one that opens it: nothing is said of erasing it.
+      if (!doubt) throw leftOver(e);
+      who = random(32);
+      throw e;
     } finally {
       s.prf.fill(0);
     }

@@ -367,6 +367,8 @@
   "garden.withdraw": "Retirar o convite",
   "garden.mailGone": "O endereço foi apagado. Retire este convite para fazer outro.",
   "garden.inviteAddress": "Se foi enviado para outro dos seus endereços, adicione esse endereço à sua conta e abra o link de novo.",
+  "garden.inviteUnknown": "Este convite chegou por um link: não podemos confirmar quem é esta pessoa. Aceite apenas se estava à espera dele.",
+  "garden.acceptDoubt": "Ainda não sabemos se o convite foi aceito. Tente de novo e guarde a chave de acesso “Pissenlit” se acabou de criar uma.",
   "garden.passMine": "Frase secreta do seu próprio jardim",
   "garden.inviteFor": "O convite para {name}",
   "garden.inviteGive": "Peça a {name} para escanear este código QR ou envie o link. O convite serve uma única vez e dura {days, plural, one {# dia} other {# dias}}. Ele não será mostrado de novo.",

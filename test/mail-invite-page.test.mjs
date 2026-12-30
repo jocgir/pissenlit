@@ -13,7 +13,8 @@ import { createGarden, guestKey, openInvite, readGardens } from '../src/ui/garde
 
 const PASS = 'quatre canards sous la pluie',
   FANNY = 'la rivière est douce en juin',
-  HERS = 'un sentier dans la brume du matin';
+  HERS = 'un sentier dans la brume du matin',
+  LANGS = ['de', 'en', 'es', 'fr', 'hi', 'ht', 'it', 'ja', 'ko', 'pt', 'ru', 'zh'];
 let app, site, g, hers;
 const wire = who => {
   const send = async (method, path, body, token) => {
@@ -181,6 +182,19 @@ test('someone in no group, by the link: accepts, reads, and has an app of their 
   assert.ok(!(await page(`return document.body.innerText`)).includes('Jules'));
   await visit(link, '#gAccept');
   await isSound('to accept');
+  assert.match(await page(`return q('#gWays').innerText`), /par un lien[\s\S]*confirmer qui est cette personne[\s\S]*si vous l'attendiez/);
+  try {
+    for (const [i, lang] of LANGS.entries()) {
+      await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: i % 2 ? 'dark' : 'light' }] });
+      await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+      await visit(link, '#gWays');
+      await isSound(`to accept, ${lang}`);
+    }
+  } finally {
+    await cdp('Emulation.setEmulatedMedia', { features: [] });
+    await cdp('Network.setCookie', { name: 'lang', value: 'fr', url: site });
+  }
+  await visit(link, '#gAccept');
   await page(`type('#gNew', ${JSON.stringify(FANNY)}); type('#gAgain', ${JSON.stringify(FANNY)}); q('#gAccept .btn').click(); ${READS}`);
   for (const at of ['', '#shared', '#share', '#settings', '#new']) {
     await visit(`${site}/${at}`, 'main');
@@ -189,6 +203,11 @@ test('someone in no group, by the link: accepts, reads, and has an app of their 
     await isSound(at);
   }
   await visit(`${site}/#shared`, 'a[href*="g="]');
+});
+
+test('invited by name, as a person of a group: nothing is said of who cannot be confirmed', { skip }, async () => {
+  await visit((await invite()).link, '#gWays');
+  assert.ok(!/confirmer qui/.test(await page(`return q('#gWays').innerText`)));
 });
 
 test('with another address than the one invited: said, with what to do', { skip }, async () => {
@@ -238,7 +257,14 @@ test('the answer to an acceptance is lost, and so is what would tell: asked befo
     await page(
       `lose.push('PUT '); down.push('GET /api/garden'); q('#gWithKey').click(); await until(() => q('#toast').classList.contains('on') && !q('#gWithKey').disabled)`,
     );
+    const doubt = /pas encore si[\s\S]*gardez la clé/;
+    assert.match(await page(`return q('#toast').textContent`), doubt);
     assert.equal((await view()).devices.length, 1, 'it was accepted');
+    // Still no answer to the question: the same words, and no other passkey is made.
+    await page(
+      `q('#toast').textContent = ''; down.push('GET /api/garden'); q('#gWithKey').click(); await until(() => q('#toast').textContent && !q('#gWithKey').disabled)`,
+    );
+    assert.match(await page(`return q('#toast').textContent`), doubt);
     const [kept] = await face.keys();
     await page(
       `q('#gWithKey').click(); await until(() => location.hash.startsWith('#g=') && (entry('Danser sous la pluie') || q('#gKey')?.checkVisibility()))`,
@@ -250,6 +276,30 @@ test('the answer to an acceptance is lost, and so is what would tell: asked befo
       'no other passkey took its place',
     );
     await page(`q('#gKey:enabled')?.click(); ${READS}`);
+  } finally {
+    await face.gone();
+    await back();
+  }
+});
+
+test('an acceptance that comes in late, after another try: the first passkey is the one, and none is said to be of no use', {
+  skip,
+}, async () => {
+  // The first PUT is held back; its page is told nothing. It goes just before the second one.
+  const back = await first(`{ const real = window.fetch; let held; window.fetch = async (u, o) => {
+      if (o?.method !== 'PUT' || !String(u).endsWith('/guest')) return real(u, o);
+      if (!held) { held = [u, { ...o, signal: undefined }]; throw new TypeError('cut'); }
+      await real(...held); return real(u, o); }; }`),
+    face = await faceId();
+  try {
+    await visit((await invite()).link, '#gWithKey');
+    await page(`q('#gWithKey').click(); await until(() => /pas encore/.test(q('#toast').textContent) && !q('#gWithKey').disabled)`);
+    await page(`q('#gWithKey').click(); await until(() => location.hash.startsWith('#g='))`);
+    assert.match(await page(`return q('#toast').textContent`), /accepté/);
+    const v = await view();
+    assert.equal(v.devices.length, 1);
+    const ids = (await face.keys()).map(k => Buffer.from(k.credentialId, 'base64').toString('base64url'));
+    assert.ok(ids.includes(v.devices[0].id), 'the one that opens it is still there');
   } finally {
     await face.gone();
     await back();

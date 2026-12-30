@@ -367,6 +367,8 @@
   "garden.withdraw": "Withdraw the invitation",
   "garden.mailGone": "Their address has been erased. Withdraw this invitation to make another one.",
   "garden.inviteAddress": "If it was sent to another of your addresses, add that address to your account, then open the link again.",
+  "garden.inviteUnknown": "This invitation came to you by a link: we cannot confirm who this person is. Accept only if you were expecting it.",
+  "garden.acceptDoubt": "We do not know yet whether the invitation was accepted. Try again, and keep the “Pissenlit” passkey if you have just made one.",
   "garden.passMine": "Passphrase of your own garden",
   "garden.inviteFor": "The invitation for {name}",
   "garden.inviteGive": "Have {name} scan this QR code, or send them the link. The invitation works once and lasts {days, plural, one {# day} other {# days}}. It will not be shown again.",
