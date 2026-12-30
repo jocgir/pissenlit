@@ -1224,6 +1224,9 @@ dialog[data-over] {
   color: var(--soft);
   font-size: 14px;
 }
+.time > .row:last-child:not(:first-child) {
+  margin-top: 0.5rem;
+}
 .time h3 {
   margin: 0;
   font-size: 17px;
