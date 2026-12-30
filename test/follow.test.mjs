@@ -184,9 +184,7 @@ test('a locked category: never; what leaves it is private, saved or not', { skip
   const menu = v =>
     `{ const m = q('#category'); m.value = '${v}'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); } `;
   // The question before it is moved out is answered yes by the test's Chrome.
-  await page(
-    `q('a[href^="#edit"]').click(); await until(() => q('#dreamForm')); ${menu('joy')} q('#dreamForm .btn:not([type=button])').click()`,
-  );
+  await page(`await toForm(); await until(() => q('#dreamForm')); ${menu('joy')} q('#dreamForm .btn:not([type=button])').click()`);
   for (let i = 0; i < 100 && !(await audience('Secret')); i++) await page('await wait(50)');
   assert.equal(await audience('Secret'), 'private');
   // Begun there and not saved yet: out of it, private until I say otherwise; and what I say then counts.

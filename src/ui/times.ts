@@ -4,19 +4,21 @@ import type { Dream, DreamInput, Photo, Time, TimeInput } from '../../shared/api
 import { LIMITS } from '../../shared/dream.ts';
 import { $, busy, esc, toast, val, warn } from './dom.ts';
 import type { Draft } from './drafts.ts';
+import { line, type Fields } from './fields.ts';
 import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
 import { keepTyped, typedBase, typedFiles, typedOn } from './garden/extras.ts';
 import { newId } from './garden/crypto.ts';
 import { Changed, inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
+import { editable } from './inplace.ts';
 import { go } from './nav.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { addTime, href, MINE, saveTime, update } from './store.ts';
 import { syncWhen, whenField, whenValue } from './when.ts';
 import { whenText } from './words.ts';
 
-const lines = (s: string): string => `<p class="text">${esc(s)}</p>`;
+const lines = (s: string): string => `<p class="text" data-says>${esc(s)}</p>`;
 /** The one whose photos the page shows, and gets those added: the one chosen, else the latest with photos, else the latest. */
 let chosen = { dream: '', time: '' };
 export const choose = (dream: string, time: string): void => void (chosen = { dream, time });
@@ -33,22 +35,28 @@ export const photosShown = (d: Dream): Photo[] => {
 export const timeName = (t: Time): string => whenText(t.on) || tx('time.noDate');
 
 /** « The memory », as long as there is one; else each time, the latest first. */
-export function timesSection(d: Dream, own: boolean): string {
+export function timesSection(d: Dream, fields?: Fields['times']): string {
   const [one, ...more] = d.times,
-    shown = timeShown(d);
+    own = !!fields,
+    shown = timeShown(d),
+    /** Thanks to whom, then the memory: for its owner, each where it is changed. */
+    words = (t: Time, i: number): string => {
+      const thanks = t.thanks ? `<p class="soft" data-says>${h('dream.thanks', { name: t.thanks })}</p>` : '',
+        memory = t.memory ? lines(t.memory) : '',
+        f = fields?.[i];
+      return f ? editable(f.thanks, thanks) + editable(f.memory, memory) : thanks + memory;
+    };
   if (!more.length)
-    return `<section><h2>${h('dream.memory')}</h2>${one?.memory ? lines(one.memory) : `<p class="soft">${h('dream.noMemory')}</p>`}</section>`;
+    return `<section><h2>${h('dream.memory')}</h2>${fields?.[0] ? line(fields[0].on, timeName(one)) + words(one, 0) : one?.memory ? lines(one.memory) : `<p class="soft">${h('dream.noMemory')}</p>`}</section>`;
   const button = (what: string, t: Time, label: string, says: string): string =>
     `<button type="button" class="${what === 'drop' ? 'x' : 'chip'}" data-time-${what}="${esc(t.id)}" aria-label="${esc(says)}">${label}</button>`;
   return `<section id="times"><h2>${h('time.count', { n: d.times.length })}</h2>${d.times
-    .map(t => {
+    .map((t, i) => {
       const when = timeName(t),
         n = t.photos.length;
-      return `<article class="note time" ${t === shown ? 'data-shown' : ''}><div class="row between"><h3>${esc(when)}</h3>${
-        own
-          ? `<div class="row">${button('edit', t, h('dream.edit'), tx('time.editOf', { when }))}${button('drop', t, '×', tx('time.removeOf', { when }))}</div>`
-          : ''
-      }</div>${t.thanks ? `<p class="soft">${h('dream.thanks', { name: t.thanks })}</p>` : ''}${t.memory ? lines(t.memory) : ''}${
+      return `<article class="note time" ${t === shown ? 'data-shown' : ''}><div class="row between">${fields ? editable(fields[i].on, `<h3 data-says>${esc(when)}</h3>`) : `<h3>${esc(when)}</h3>`}${
+        own ? button('drop', t, '×', tx('time.removeOf', { when })) : ''
+      }</div>${words(t, i)}${
         n || own
           ? `<div class="row">${n ? button('see', t, h('time.photos', { n }), tx('time.photosOf', { n, when })) : ''}${own ? button('add', t, h('dream.addPhoto'), tx('time.addPhoto', { when })) : ''}</div>`
           : ''
@@ -180,7 +188,7 @@ export function askTime(d: Dream, which: string | null, then: (d: Dream, time: s
     if (time === NEW_TIME) return finish(await addTime(d.id, { ...t, id: fresh }), fresh, files);
     const changed = Object.fromEntries((Object.keys(t) as (keyof Said)[]).filter(k => t[k] !== was?.[k]).map(k => [k, t[k]])) as TimeInput;
     try {
-      await finish(was && !Object.keys(changed).length ? d : await saveTime(d.id, time, changed, was!), time, files);
+      await finish(was && !Object.keys(changed).length ? d : await saveTime(d, time, changed, was!), time, files);
     } catch (x) {
       if (!(x instanceof Changed) || !x.theirs || !g.isConnected) throw x;
       // Said, with what is there now; sent once more, it goes over that, or beside the others if it was removed.

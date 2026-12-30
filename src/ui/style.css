@@ -1921,3 +1921,191 @@ main > p .lock {
 body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, dialog[open])) .pwa-update {
   display: none;
 }
+/* What its owner changes where it is read (inplace.ts): a pencil after the words, seen under the mouse, by the keyboard, and
+   always, but light, where there is no mouse. */
+.field {
+  position: relative;
+}
+.field > :is(h1, h3, p, span)[data-says],
+.field > p:has([data-says]) {
+  display: inline;
+}
+.field:has(> :is(.text, .url, p)) {
+  margin-top: 8px;
+}
+.pen {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -12px -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--soft);
+  vertical-align: middle;
+}
+.join {
+  white-space: nowrap;
+}
+.pen:hover {
+  background: var(--tint);
+}
+.field [data-says] {
+  cursor: text;
+}
+.field:has([role="group"], b, h3, .since) [data-says] {
+  cursor: pointer;
+}
+.more {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--soft);
+  font-weight: 700;
+  text-align: start;
+}
+.more:hover {
+  color: var(--link);
+}
+@media (hover: hover) and (pointer: fine) {
+  .field .pen {
+    opacity: 0;
+  }
+  .field:is(:hover, :focus-within, [data-open]) .pen {
+    opacity: 1;
+  }
+  .field:not([data-open]):hover > [data-says],
+  .field:not([data-open]):hover > p > [data-says] {
+    background: var(--tint);
+    box-shadow: 0 0 0 4px var(--tint);
+    border-radius: 4px;
+  }
+  .field:hover > .since[data-says] {
+    background: var(--sun);
+    border-radius: 18px;
+  }
+}
+.field > .since {
+  padding-inline-end: 52px;
+}
+.field > .since + .join {
+  position: absolute;
+  top: 8px;
+  inset-inline-end: 6px;
+}
+.field > .since + .join .pen {
+  margin: 0;
+  color: var(--night);
+}
+.field > .since + .join .pen:hover {
+  background: #0000001a;
+}
+.facts {
+  margin-top: 12px;
+}
+.facts .field,
+.dream section .field:has(> p > b) {
+  margin-top: 0;
+  padding: 8px 0;
+}
+.facts .field:has(> .more) {
+  padding: 0;
+}
+.facts b,
+.dream section p > b[data-says] {
+  margin-inline-start: 4px;
+}
+/* A text being typed is where it was read, at the same size; its buttons are over what follows, which does not move. */
+.field[data-open="text"] > :not(.inplace) {
+  display: none !important;
+}
+.field[data-open] {
+  z-index: 5;
+}
+.inplace {
+  color: var(--ink);
+}
+[data-open="text"] > .inplace {
+  position: relative;
+  width: 100%;
+}
+[data-open="text"] textarea {
+  display: block;
+  font: inherit;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  resize: none;
+  overflow: hidden;
+  background: var(--card);
+  box-shadow: 0 0 0 6px var(--card);
+  outline-offset: 6px;
+}
+[data-open="text"] .saves {
+  position: absolute;
+  top: calc(100% + 12px);
+  inset-inline-start: -6px;
+  max-width: calc(100% + 12px);
+}
+.inplace .saves {
+  font:
+    16px / 1.5 "Nunito Sans",
+    system-ui,
+    sans-serif;
+}
+[data-open="text"] .saves,
+[data-open="panel"] > .inplace {
+  z-index: 5;
+  padding: 10px;
+  border-radius: 18px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 1.5px var(--line),
+    0 8px 24px #0003;
+}
+[data-open="panel"] > .inplace {
+  position: absolute;
+  top: calc(100% + 4px);
+  inset-inline: 0;
+  padding: 14px;
+}
+.inplace fieldset.plain:first-child {
+  margin-top: 0;
+}
+[data-open="panel"] .saves {
+  margin-top: 12px;
+}
+.inplace [data-why]:not(:empty) {
+  margin-bottom: 10px;
+}
+.inplace .err {
+  margin: 0 0 4px;
+}
+.inplace[aria-busy="true"] {
+  opacity: 0.6;
+}
+.menu {
+  max-height: min(50vh, 420px);
+  overflow: auto;
+}
+.steps .chk > .field {
+  flex: 1;
+  margin: 0;
+}
+.steps .tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 46px;
+  margin: -4px -11px;
+  cursor: pointer;
+}
+.steps .tick:has(:checked) + .field [data-says] {
+  text-decoration: line-through;
+  color: var(--soft);
+}

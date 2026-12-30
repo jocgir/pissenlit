@@ -276,8 +276,8 @@ test('its own name leaves the settings when it closes; signing out everywhere cl
 
 test('deleted, then taken back; from the bin of the settings too', { skip }, async () => {
   const r = await page(`
-    await add('Jeter', ''); save(); await tap('a[href^="#edit"]'); await tap('#delete'); await until(() => q('#toast button') && q('#gNotes')); const gone = !entry('Jeter');
-    q('#toast button').click(); await until(() => entry('Jeter')); entry('Jeter').click(); await tap('a[href^="#edit"]'); await tap('#delete'); await until(() => q('#gNotes'));
+    await add('Jeter', ''); save(); await toForm(); await tap('#delete'); await until(() => q('#toast button') && q('#gNotes')); const gone = !entry('Jeter');
+    q('#toast button').click(); await until(() => entry('Jeter')); entry('Jeter').click(); await toForm(); await tap('#delete'); await until(() => q('#gNotes'));
     await go('settings', '[data-restore]'); const row = [...document.querySelectorAll('.bin')].find(b => b.textContent.includes('Jeter')); row.querySelector('button').click();
     await until(() => ![...document.querySelectorAll('.bin')].some(b => b.textContent.includes('Jeter'))); return gone`);
   assert.equal(r, true);
@@ -294,7 +294,7 @@ test('changed on two devices: another field goes with mine; the same one is aske
   );
   [e] = await byTitle('Bêta');
   assert.deepEqual([e.content.due, e.content.dueOn, e.content.text], ['demain', { kind: 'year', at: '2031' }, 'le leur']);
-  await page(`await tap('a[href^="#edit"]'); await until(() => q('#why')); type('#why', 'le mien')`);
+  await page(`await toForm(); await until(() => q('#why')); type('#why', 'le mien')`);
   g = await now();
   await g.save(e.id, e.version, { ...e.content, text: 'encore le leur' }, []);
   await page(`save(); await until(() => q('[data-both]')); hold('/changes'); q('[data-both]').click(); await asked('/changes')`);
@@ -472,7 +472,7 @@ test('the person invited finds it beside the lists shared with them, to read onl
     await visit('shared');
     const r =
       await page(`(await until(() => q('a[href^="#g="]'))).click(); await until(() => q('#gPass')); q('#gPass').value = 'la rivière est douce en juin'; q('#gOpen .btn').click();
-      (await until(() => entry('Alpha'))).click(); await until(() => q('.dream')); const text = q('main').textContent, can = !!q('#done, #photo, a[href^="#edit"], #addNote'), title = document.title;
+      (await until(() => entry('Alpha'))).click(); await until(() => q('.dream')); const text = q('main').textContent, can = !!q('#done, #photo, .pen, #addNote'), title = document.title;
       q('[data-shut]').click(); await until(() => q('#gPass')); return { text, can, title, after: ${kept} }`);
     assert.ok(r.text.includes('premier texte') && !r.text.includes('pour moi seulement'));
     assert.deepEqual([r.can, r.title], [false, 'Pissenlit']);

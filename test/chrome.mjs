@@ -70,7 +70,9 @@ const TOOLS = `(() => {
   window.type = (s, v) => { const e = q(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
   window.tap = async s => (await until(() => q(s))).click();
   window.entry = t => [...document.querySelectorAll('.list a')].find(b => b.querySelector('b').textContent === t);
-  window.edit = async t => { (await until(() => entry(t))).click(); await tap('a[href^="#edit"]'); await until(() => q('#why')); };
+  // The form of a dream, for the drafts begun there: nothing leads to it from its page.
+  window.toForm = async () => { await until(() => q('.dream')); location.hash = location.hash.replace(/#.*/, '#edit=' + new URLSearchParams(location.hash.slice(1)).get('d')); };
+  window.edit = async t => { (await until(() => entry(t))).click(); await toForm(); await until(() => q('#why')); };
   window.add = async (title, text) => { await tap('a[href="#new&c=garden"]'); await until(() => q('#why')); type('#title', title); type('#why', text); };
   window.go = async (h, s) => { location.hash = h; return until(() => q(s)); };
   // Whom to share with, by typing; and taken away, by the × of their chip.

@@ -329,6 +329,18 @@ export function addNote(id: string, text: string): Promise<Dream> {
     return { what: { ...c, notes: [note, ...c.notes.filter(n => n.id !== note.id)] }, shots: shotsOf(c) };
   });
 }
+/** `was`: its words as they were read here; what another device changed since is not written over. */
+export const editNote = (id: string, note: string, text: string, was: string): Promise<Dream> =>
+  doing(holder(id), async g => {
+    const e = await change(g, id, x => {
+      const { content: c } = x,
+        is = c.notes.find(n => n.id === note)?.text,
+        now = clip(text, LIMITS.note);
+      if (!now || is === undefined || (is !== was && is !== now)) throw new Changed(toDream(x, g));
+      return { what: { ...c, notes: c.notes.map(n => (n.id === note ? { ...n, text: now } : n)) }, shots: shotsOf(c) };
+    });
+    return toDream(e, g);
+  });
 export const removeNote = (id: string, note: string): Promise<Dream> =>
   edit(id, ({ content: c }) => ({ what: { ...c, notes: c.notes.filter(n => n.id !== note) }, shots: shotsOf(c) }));
 
@@ -594,6 +606,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
       }
       if (gone) {
         dropDraft(id);
+        dropDraft('page:' + id);
         dropDraft('talk:' + id);
         // This browser kept its photos: asked for again, they are no longer there.
         for (const url of urls.values()) void fetch(url, { credentials: 'same-origin', cache: 'reload' }).catch(() => {});

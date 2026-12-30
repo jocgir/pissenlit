@@ -93,7 +93,7 @@ export function syncSince(): void {
 
 export const bindSince = (): void => readyToType($('#s-about'), $<HTMLInputElement>('#sAgo'));
 
-const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
+export const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
   `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(checked === v)}><span>${title}<small>${hint}</small></span></label>`;
 /** Who can see a dream: like my list, with whom that is; `some`, the choice of certain people; or me alone. */
 export const audienceField = (list: ListView, audience: Audience, some = ''): string =>

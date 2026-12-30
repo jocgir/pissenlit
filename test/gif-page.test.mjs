@@ -234,7 +234,7 @@ test('in a locked category: encrypted whole, moving once opened, still when aske
 
 test('taken out of a locked category, it is the same, byte for byte', { skip }, async () => {
   await visit(`${site}/?out#c=garden`, '#gPass');
-  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); (await until(() => entry('Secret'))).click(); await tap('a[href^="#edit"]');
+  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); (await until(() => entry('Secret'))).click(); await toForm();
     await until(() => q('#category')); window.confirm = () => true; q('#category').value = 'travel'; for (const x of ['input', 'change']) q('#category').dispatchEvent(new Event(x, { bubbles: true })); save();
     await until(() => q('#big img[src*="/photos/"]'))`);
   const d = (await dreams()).find(x => x.title === 'Secret');

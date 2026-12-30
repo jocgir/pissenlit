@@ -350,7 +350,7 @@ test('in a locked category: made in the page, encrypted, moving once opened, gon
     return { types: [...new Set(made.map(m => m[1]))].sort(), open: made.filter(m => !ended.includes(m[0])).length, videos: document.querySelectorAll('video').length }`);
   assert.deepEqual(left, { types: ['image/jpeg', 'video/mp4'], open: 0, videos: 0 });
   await visit(`${site}/?out#c=garden`, '#gPass');
-  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); (await until(() => entry('Secret'))).click(); await tap('a[href^="#edit"]');
+  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); (await until(() => entry('Secret'))).click(); await toForm();
     await until(() => q('#category')); window.confirm = () => true; q('#category').value = 'travel'; for (const x of ['input', 'change']) q('#category').dispatchEvent(new Event(x, { bubbles: true })); save();
     await until(() => q('#big img[src*="/photos/"]'))`);
   const d = (await wire.call('GET', '/list')).dreams.find(x => x.title === 'Secret');

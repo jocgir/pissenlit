@@ -105,15 +105,13 @@ test('one is changed, one removed, and photos go to the one chosen', { skip }, a
   );
   // The form leaves the times alone.
   await page(
-    "await tap('a[href^=\"#edit\"]'); await until(() => q('#why')); if (q('#memory')) throw new Error('memory'); type('#why', 'pour voir'); save(); await until(() => q('#times'))",
+    "await toForm(); await until(() => q('#why')); if (q('#memory')) throw new Error('memory'); type('#why', 'pour voir'); save(); await until(() => q('#times'))",
   );
   await page("q('[data-time-drop=first]').click(); await until(() => !q('#times') && q('#undone'))");
   const d = await find('Dormir dehors');
   assert.deepEqual([d.why, d.first, said(d)], ['pour voir', two, [['~2022', null, 'deux, corrigé', 1]]]);
   // Alone, and in the place of the first: the form changes it, and knows which it is.
-  await page(
-    "await tap('a[href^=\"#edit\"]'); await until(() => q('#memory')); type('#memory', 'seul'); save(); await until(() => q('#again'))",
-  );
+  await page("await toForm(); await until(() => q('#memory')); type('#memory', 'seul'); save(); await until(() => q('#again'))");
   assert.deepEqual(said(await find('Dormir dehors')), [['~2022', null, 'seul', 1]]);
 });
 
@@ -163,7 +161,7 @@ test('into a locked category, in its backup, and out again: every time, with its
   assert.equal(c.first, e.content.times[0].id);
 
   await page(
-    `await tap('a[href^="#edit"]'); await until(() => q('#why')); ${pick('#category', 'joy')} save(); await until(() => location.hash.startsWith('#d=') && q('#times') && !q('main[data-garden]'))`,
+    `await toForm(); await until(() => q('#why')); ${pick('#category', 'joy')} save(); await until(() => location.hash.startsWith('#d=') && q('#times') && !q('main[data-garden]'))`,
   );
   const out = await find('Traverser le lac');
   assert.deepEqual(said(out), [
