@@ -94,7 +94,9 @@ setRouter(show);
 addEventListener('hashchange', () => void show());
 // Back on a page left open: another device may have changed the list. Never while something is being written.
 document.addEventListener('visibilitychange', () => {
-  const writing = [...document.querySelectorAll<HTMLInputElement>('main :is(input, textarea)')].some(e => e.value !== e.defaultValue);
+  const writing = [...document.querySelectorAll<HTMLInputElement>('main :is(input, textarea)')].some(
+    e => e.value !== e.defaultValue || (e.id === 'noteAlone' && e.checked),
+  );
   if (!document.hidden && stale() && !writing && !document.querySelector('dialog[open]') && /^#?((as|l|s|g|c|d)=.*)?$/.test(location.hash))
     void show();
 });

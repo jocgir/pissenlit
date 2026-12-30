@@ -3,14 +3,15 @@
 // - « list »: whoever the whole list is shared with, and whoever holds the secret link;
 // - « some »: only the groups, families and people chosen for that dream, never the secret link;
 // - « private », to sort (inbox) or deleted: its owner alone.
-// The journal is never sent to anyone but the owner (server/dreams.ts).
+// The journal is its owner's, unless a share says it is read too (« journal »), and then only the notes meant for that share
+// (dream_note_readers). Someone reached by several shares reads what any one of them gives. Never through the secret link.
 //
 // Pissenlit keeps only the ids it is shared with. Who is in a group or a family is read in Potluck's database at each
 // request, so someone who leaves loses access, and a newcomer gains it.
-import type { PartnerView, ShareGroup, ShareKind, ShareTarget, ShareView } from '../shared/api.ts';
+import type { JournalInput, JournalNote, Note, PartnerView, ShareGroup, ShareInput, ShareKind, ShareView } from '../shared/api.ts';
 import { LIMITS } from '../shared/dream.ts';
 import { MINE, locale, type Lang } from 'descaps-common';
-import { fail, inJson } from './util.ts';
+import { fail, inJson, parseList } from './util.ts';
 import type { Account } from './account.ts';
 import type { Env } from './types.ts';
 
@@ -23,6 +24,10 @@ export interface ShareRow {
   kind: ShareKind;
   target: string;
   group_id: string;
+}
+/** A share as asked for. `journal`: null for a journal kept private; `keep`: as it is now, never turned on by it. */
+interface ShareWanted extends ShareRow {
+  journal: JournalInput | null;
 }
 /** Where someone stands in Potluck: their groups, their member rows, and every id a share may name for them. */
 export interface Reach {
@@ -78,6 +83,7 @@ export async function memberOfMine(
   return { member: m, account: byEmail?.account_id ?? (m.email ? null : m.account_id), email: m.email?.toLowerCase() || null };
 }
 
+const SHOWN = 'd.inbox=0 AND d.deleted IS NULL';
 /** The SQL condition « someone with these targets sees dream d », and its values. The owner is not a case of it. */
 export function visible(targets: string[]): { where: string; binds: string[] } {
   const t = JSON.stringify(targets);
@@ -88,29 +94,71 @@ export function visible(targets: string[]): { where: string; binds: string[] } {
     binds: [t, t],
   };
 }
-const SHOWN = 'd.inbox=0 AND d.deleted IS NULL';
 /** The same for whoever holds the list's secret link: what follows the list, nothing else. */
 export const BY_LINK = `(${SHOWN} AND d.audience='list')`;
 
+/** The shares dream d follows: the list's (''), its own, or none. */
+const SCOPE = "CASE d.audience WHEN 'list' THEN '' WHEN 'some' THEN d.id END";
+/** From the shares that read note n of dream d now. The owner's page and the readers' both go by it. */
+const NOTE_SHARES = `FROM dream_note_readers r JOIN dream_shares s ON s.owner=d.owner AND s.dream_id=r.scope AND s.target=r.target
+  WHERE r.note_id=n.id AND r.scope=${SCOPE} AND s.journal=1 AND n.alone=0 AND ${SHOWN}`;
+
+/** My own notes, of the dreams d that `where` gives, by dream, the last one first; each with who reads it. */
+export async function ownNotes(env: Env, where: string, binds: string[]): Promise<Map<string, Note[]>> {
+  const rows =
+    await env.DB.prepare(`SELECT n.dream_id, n.id, n.text, n.created, n.alone, (SELECT json_group_array(s.target) ${NOTE_SHARES}) readers
+    FROM dream_notes n JOIN dreams d ON d.id=n.dream_id WHERE ${where} ORDER BY n.created DESC`)
+      .bind(...binds)
+      .all<{ dream_id: string; id: string; text: string; created: string; alone: number; readers: string }>();
+  const out = new Map<string, Note[]>();
+  for (const { dream_id, alone, readers, ...n } of rows.results)
+    out.set(dream_id, [...(out.get(dream_id) ?? []), { ...n, alone: !!alone, readers: parseList<string>(readers) }]);
+  return out;
+}
+/** The notes someone with these targets reads in an owner's dreams, by dream, the last one first. */
+export async function sharedNotes(env: Env, owner: string, targets: string[]): Promise<Map<string, JournalNote[]>> {
+  const { where, binds } = visible(targets);
+  const rows = await env.DB.prepare(`SELECT n.dream_id, n.text, n.created FROM dream_notes n JOIN dreams d ON d.id=n.dream_id
+    WHERE d.owner=? AND ${where} AND EXISTS (SELECT 1 ${NOTE_SHARES} AND s.target ${inJson}) ORDER BY n.created DESC`)
+    .bind(owner, ...binds, JSON.stringify(targets))
+    .all<JournalNote & { dream_id: string }>();
+  const out = new Map<string, JournalNote[]>();
+  for (const { dream_id, ...n } of rows.results) out.set(dream_id, [...(out.get(dream_id) ?? []), n]);
+  return out;
+}
+/** Opens a note to those of these shares that read the journal now: the ones its owner had on screen, never another. */
+export const readersStmt = (env: Env, dream: string, note: string, readers: string[]): D1PreparedStatement =>
+  env.DB.prepare(`INSERT OR IGNORE INTO dream_note_readers (note_id, scope, target) SELECT n.id, s.dream_id, s.target
+    FROM dream_notes n JOIN dreams d ON d.id=n.dream_id JOIN dream_shares s ON s.owner=d.owner AND s.dream_id=${SCOPE}
+    WHERE d.id=? AND n.id=? AND n.alone=0 AND ${SHOWN} AND s.journal=1 AND s.target ${inJson}`).bind(dream, note, JSON.stringify(readers));
+
+function journalWanted(x: unknown): JournalInput | null {
+  if (x === undefined || x === null) return null;
+  if (x === 'keep') return x;
+  const notes = (x as { notes?: unknown }).notes;
+  return Array.isArray(notes) && notes.every(n => typeof n === 'string') ? { notes } : fail(400, 'share.bad');
+}
 /**
  * The shares chosen, checked: each one of my groups, or a family or an active person of one. Anything in a group that is
  * not mine is refused; a family or a person no longer in Potluck is dropped.
  */
-export async function chosenShares(env: Env, me: Account, dreamId: string, raw: unknown): Promise<ShareRow[]> {
+export async function chosenShares(env: Env, me: Account, dreamId: string, raw: unknown): Promise<ShareWanted[]> {
   if (!Array.isArray(raw) || raw.length > LIMITS.shares) fail(400, 'share.bad');
-  const wanted = new Map<string, ShareKind>();
-  for (const x of raw as (Partial<ShareTarget> | null)[]) {
+  const wanted = new Map<string, ShareKind>(),
+    journal = new Map<string, JournalInput | null>();
+  for (const x of raw as (Partial<ShareInput> | null)[]) {
     if (!x || typeof x.id !== 'string' || !x.id || !KINDS.includes(x.kind as ShareKind)) return fail(400, 'share.bad');
     wanted.set(x.id, x.kind as ShareKind);
+    journal.set(x.id, journalWanted(x.journal));
   }
   if (!wanted.size) return [];
   const db = env.PL ?? fail(403, 'share.notMine'),
     mine = (await reach(env, me.id)).groups,
-    out: ShareRow[] = [];
+    out: ShareWanted[] = [];
   const ids = (k: ShareKind) => [...wanted].filter(([, kind]) => kind === k).map(([id]) => id);
   const add = (kind: ShareKind, target: string, group_id: string): void => {
     if (!mine.includes(group_id)) fail(403, 'share.notMine');
-    out.push({ dream_id: dreamId, kind, target, group_id });
+    out.push({ dream_id: dreamId, kind, target, group_id, journal: journal.get(target) ?? null });
   };
   for (const g of ids('group')) add('group', g, g);
   for (const [kind, sql] of [
@@ -124,24 +172,62 @@ export async function chosenShares(env: Env, me: Account, dreamId: string, raw: 
   }
   return out;
 }
-/** The statements that make the list's (dreamId '') or a dream's shares exactly these rows. */
-export const shareStmts = (env: Env, owner: string, dreamId: string, rows: ShareRow[]): D1PreparedStatement[] => [
-  env.DB.prepare('DELETE FROM dream_shares WHERE owner=? AND dream_id=?').bind(owner, dreamId),
-  ...rows.map(s =>
-    env.DB.prepare('INSERT OR IGNORE INTO dream_shares (owner, dream_id, kind, target, group_id) VALUES (?,?,?,?,?)').bind(
+/**
+ * The statements that make the list's (dreamId '') or a dream's shares exactly these rows. A journal no longer shared, or
+ * shared anew, takes back every note it had opened; then a new one opens those chosen, if they are of a dream it reaches.
+ */
+export function shareStmts(env: Env, owner: string, dreamId: string, rows: ShareWanted[]): D1PreparedStatement[] {
+  const targets = (l: ShareWanted[]): string => JSON.stringify(l.map(s => s.target)),
+    fresh = rows.filter(s => s.journal && s.journal !== 'keep');
+  return [
+    env.DB.prepare(`DELETE FROM dream_shares WHERE owner=? AND dream_id=? AND target NOT ${inJson}`).bind(owner, dreamId, targets(rows)),
+    env.DB.prepare(`UPDATE dream_shares SET journal=0 WHERE owner=? AND dream_id=? AND target NOT ${inJson}`).bind(
       owner,
       dreamId,
-      s.kind,
-      s.target,
-      s.group_id,
+      targets(rows.filter(s => s.journal === 'keep')),
     ),
-  ),
-];
+    env.DB.prepare(`DELETE FROM dream_note_readers WHERE scope=?2
+      AND note_id IN (SELECT n.id FROM dream_notes n JOIN dreams d ON d.id=n.dream_id WHERE d.owner=?1)
+      AND target NOT IN (SELECT target FROM dream_shares WHERE owner=?1 AND dream_id=?2 AND journal=1)`).bind(owner, dreamId),
+    ...rows.map(s =>
+      env.DB.prepare(`INSERT INTO dream_shares (owner, dream_id, kind, target, group_id) VALUES (?,?,?,?,?)
+        ON CONFLICT (owner, dream_id, target) DO UPDATE SET kind=excluded.kind, group_id=excluded.group_id`).bind(
+        owner,
+        dreamId,
+        s.kind,
+        s.target,
+        s.group_id,
+      ),
+    ),
+    ...(fresh.length
+      ? [
+          env.DB.prepare(`UPDATE dream_shares SET journal=1 WHERE owner=? AND dream_id=? AND target ${inJson}`).bind(
+            owner,
+            dreamId,
+            targets(fresh),
+          ),
+        ]
+      : []),
+    ...fresh.flatMap(s => {
+      const notes = (s.journal as { notes: string[] }).notes;
+      return notes.length
+        ? [
+            env.DB.prepare(`INSERT OR IGNORE INTO dream_note_readers (note_id, scope, target) SELECT n.id, ?2, ?3
+              FROM dream_notes n JOIN dreams d ON d.id=n.dream_id WHERE d.owner=?1 AND ${SCOPE}=?2 AND ${SHOWN} AND n.alone=0
+                AND n.id IN (SELECT value FROM json_each(?4))`).bind(owner, dreamId, s.target, JSON.stringify(notes)),
+          ]
+        : [];
+    }),
+  ];
+}
 
 /** An owner's shares with their names, by dream ('' for the list). One that no longer reaches anyone is left out. */
 export async function shareViews(env: Env, owner: string, lang: Lang): Promise<Map<string, ShareView[]>> {
-  const rows = (await env.DB.prepare('SELECT dream_id, kind, target, group_id FROM dream_shares WHERE owner=?').bind(owner).all<ShareRow>())
-    .results;
+  const rows = (
+    await env.DB.prepare('SELECT dream_id, kind, target, group_id, journal FROM dream_shares WHERE owner=?')
+      .bind(owner)
+      .all<ShareRow & { journal: number }>()
+  ).results;
   const out = new Map<string, ShareView[]>();
   if (!rows.length || !env.PL) return out;
   const names = new Map<string, string>(),
@@ -154,7 +240,8 @@ export async function shareViews(env: Env, owner: string, lang: Lang): Promise<M
   for (const r of rows) {
     const name = names.get(r.target),
       group = names.get(r.group_id);
-    if (name && group) out.set(r.dream_id, [...(out.get(r.dream_id) ?? []), { kind: r.kind, id: r.target, name, group }]);
+    if (name && group)
+      out.set(r.dream_id, [...(out.get(r.dream_id) ?? []), { kind: r.kind, id: r.target, name, group, journal: !!r.journal }]);
   }
   for (const l of out.values()) l.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || cmp(a.name, b.name));
   return out;

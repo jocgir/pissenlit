@@ -29,7 +29,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Les GIF animés**, jusqu'à 1 Mo, 1600 pixels de côté, 500 images et 40 millions de pixels en tout; d'un plus lourd, l'app
   propose de garder la première image. Ils sont envoyés tels quels, sans leurs commentaires ni leur XMP, et restent fixes
   là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé est ajouté par sa première image.
-- **Un journal** par rêve, pour son propriétaire seulement.
+- **Un journal** par rêve, pour son propriétaire seulement, sauf s'il le partage : par personne ou groupe, les notes à venir ou toutes; une note peut rester pour soi seul.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
   reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse. « Coller une photo » le fait
   sur un téléphone ou une tablette, lu au toucher seulement; si seule une adresse a été copiée, il le dit et ne va rien chercher.
@@ -54,7 +54,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 | pour certaines personnes | oui | non | oui | non |
 | privé, à trier ou supprimé | oui | non | non | non |
 
-Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement, rêve par rêve ou par cette case, qui ne change aucun rêve déjà là. Le serveur garde privé ce qui ne dit pas qui peut le voir; ce qui sort d'une catégorie verrouillée est privé, quoi que dise la case. Seul le propriétaire peut modifier. Le journal ne part jamais vers quelqu'un d'autre. La composition d'un groupe est lue à
+Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement, rêve par rêve ou par cette case, qui ne change aucun rêve déjà là. Le serveur garde privé ce qui ne dit pas qui peut le voir; ce qui sort d'une catégorie verrouillée est privé, quoi que dise la case. Seul le propriétaire peut modifier. Le journal ne part vers quelqu'un d'autre que si un partage qui lui montre le rêve le dit (`dream_shares.journal`), ce qu'aucun ne fait au départ, et seulement pour les notes que son propriétaire a ouvertes à ce partage (`dream_note_readers`) : écrites en le voyant à l'écran, ou choisies depuis. Un rêve rendu visible plus tard, ou à d'autres, n'en ouvre aucune de lui-même. Si plusieurs partages rejoignent la même personne, un seul qui donne la note suffit. Le lien secret n'en donne jamais. La composition d'un groupe est lue à
 chaque requête : qui le quitte perd l'accès. Les règles sont dans [server/access.ts](server/access.ts), testées dans
 [test/api.test.mjs](test/api.test.mjs).
 

@@ -31,10 +31,20 @@ export interface ShareTarget {
   kind: ShareKind;
   id: string;
 }
-/** A share with its name, for its owner. */
+/** A share with its name, for its owner. `journal`: whether it lets my journal be read too. */
 export interface ShareView extends ShareTarget {
   name: string;
   group: string;
+  journal: boolean;
+}
+/**
+ * What becomes of the journal for a share. `keep`: stays as it is on the server, so a page that is late never turns it on.
+ * `{ notes }`: turned on now, for the notes to come and those already written that were chosen (their ids).
+ */
+export type JournalInput = 'keep' | { notes: string[] };
+/** A share as it is sent. Without `journal`, the journal is private: a page from before says nothing of it. */
+export interface ShareInput extends ShareTarget {
+  journal?: JournalInput;
 }
 /** One of my groups, to share with. */
 export interface ShareGroup {
@@ -55,10 +65,24 @@ export interface Step {
   text: string;
   done: boolean;
 }
-export interface Note {
-  id: string;
+/** A note of someone else's journal, that they let me read. */
+export interface JournalNote {
   text: string;
   created: string;
+}
+/** A note of my own journal. */
+export interface Note extends JournalNote {
+  id: string;
+  /** Not in a garden: kept for me alone, whatever is shared; and the shares (their targets) that read it now. */
+  alone?: boolean;
+  readers?: string[];
+}
+/** POST /api/dreams/:id/notes (with its text) and PUT /api/dreams/:id/notes/:note. */
+export interface NoteReaders {
+  /** For me alone, whatever is shared. */
+  alone?: boolean;
+  /** The shares (their targets) I was told would read it: nobody else does, and nobody when it is not said. */
+  readers?: string[];
 }
 /** A photo's address, and its credit if it has one. */
 export interface Photo {
@@ -89,6 +113,8 @@ export interface Dream {
   photos: Photo[];
   memoryPhotos: Photo[];
   created: string;
+  /** For someone else: the notes of the journal its owner lets them read, if any. */
+  journal?: JournalNote[];
   /** What only its owner gets. */
   own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string };
 }
@@ -163,7 +189,7 @@ export interface DreamInput {
   steps?: Step[];
   /** Private when a new dream does not say. */
   audience?: Audience;
-  shares?: ShareTarget[];
+  shares?: ShareInput[];
   inbox?: boolean;
   /** For a new dream that comes out of the garden: when it was planted, and its journal. */
   created?: string;
