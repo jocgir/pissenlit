@@ -750,6 +750,7 @@
   "garden.linkCopy": "Copy the link",
   "garden.invitePrivate": "This link opens the garden: give it to {name} only, in a private message.",
   "garden.inviteTypedFor": "Give a code to type instead",
+  "garden.inviteTypedWhere": "Once signed in to their account in Pissenlit, this person opens “{shared}”, taps “{see}”, then “{typed}”. The code can also be pasted.",
   "garden.menuGuest": "One person only, who can read and change nothing.",
   "garden.menuDevice": "Without typing your passphrase, on the devices you choose.",
   "garden.menuPass": "Change it.",
