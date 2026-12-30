@@ -76,12 +76,16 @@ function imageIn(d: DataTransfer): string | null {
   return /^https?:/.test(src) ? src : null;
 }
 async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
+  const page = location.hash;
   try {
     if (!z.web()) throw new Error();
     const b = await download('/photo', { url });
-    if (el.isConnected) give(el, z, [new File([b], 'photo', { type: b.type })]);
+    const at = location.hash === page ? placeNow(el, z) : null;
+    if (at) give(at, zones.get(at) ?? z, [new File([b], 'photo', { type: b.type })]);
+    else notAdded(el, page);
   } catch {
-    if (el.isConnected) warn(el, tx(device() === 'computer' ? 'drop.webRefused' : 'paste.photoAddress'));
+    if (!el.isConnected) notAdded(el, page);
+    else warn(el, tx(device() === 'computer' ? 'drop.webRefused' : 'paste.photoAddress'));
   }
 }
 /** Takes the photos of a drop or a paste; false when there is none in it. What it holds is read before anything is awaited. */
@@ -151,6 +155,10 @@ async function moving(src: string): Promise<{ gif: File } | { say: MessageKey | 
 /** The same place, drawn again meanwhile on the same page. */
 const placeNow = (el: HTMLElement, z: Zone): HTMLElement | null =>
   el.isConnected ? el : ($$('[data-drop]').find(e => zones.get(e)?.input === z.input && zones.get(e)?.of === z.of) ?? null);
+/** Its place is gone while it was waited for (turned to something else, or closed): said, unless one closed its dialog or left. */
+function notAdded(el: HTMLElement, page: string): void {
+  if (location.hash === page && !el.closest('dialog')) toast(tx('paste.photoRefused'), 9000);
+}
 
 /** One picture pasted, that says where it comes from. */
 async function pastedOne(el: HTMLElement, z: Zone, still: File, src: string): Promise<void> {
@@ -170,7 +178,10 @@ async function pastedOne(el: HTMLElement, z: Zone, still: File, src: string): Pr
     done = true;
     waiting.delete(now);
     const at = placeNow(el, z);
-    if (!at) return;
+    if (!at) {
+      notAdded(el, page);
+      return;
+    }
     give(at, zones.get(at) ?? z, [f]);
     if (say) tell(at, say);
   };
@@ -192,8 +203,7 @@ async function onlyAddress(el: HTMLElement, z: Zone, src: string): Promise<void>
   const page = location.hash,
     b = HERE.test(src) || z.web() || confirm(tx('paste.askSite')) ? await original(src) : null,
     at = location.hash === page ? placeNow(el, z) : null;
-  // Turned to something else meanwhile: said, not added there.
-  if (!at && location.hash === page) toast(tx('paste.photoAddress'), 9000);
+  if (!at) notAdded(el, page);
   if (!at || at.closest('[inert]')) return;
   if (b && (await kindOf(b))) give(at, zones.get(at) ?? z, [new File([b], 'photo', { type: b.type })]);
   else warn(at, tx('paste.photoAddress'));

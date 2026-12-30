@@ -204,6 +204,6 @@ export function askTime(d: Dream, which: string | null, then: (d: Dream, time: s
       }
     });
   };
-  takePhotos(g, '#dPhoto', { waits: true, web: () => !secret });
+  takePhotos(g, '#dPhoto', { waits: true, web: () => !secret, of: JSON.stringify([d.id, which === NEW_TIME ? fresh : which]) });
   g.showModal();
 }
