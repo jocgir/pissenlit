@@ -144,9 +144,10 @@ test('a dream is checked and cleaned', async () => {
   assert.equal(d.url, 'https://exemple.ca/bottes');
   assert.deepEqual(d.steps, [{ text: 'Choisir', done: true }]);
   assert.notEqual(d.id, 'mine');
-  const { updated, ...own } = d.own;
+  const { updated, rank, ...own } = d.own;
+  assert.match(rank, /^20/);
   assert.ok(updated <= new Date().toISOString());
-  assert.deepEqual(own, { audience: 'list', inbox: false, shares: [], notes: [] });
+  assert.deepEqual(own, { audience: 'list', inbox: false, shares: [], notes: [], odds: null });
   D.boots = d.id;
   const add = async (key, title, more) => {
     D[key] = (await ok('POST', '/dreams', { title, category: 'travel', since: year, audience: 'list', ...more }, JULES)).id;

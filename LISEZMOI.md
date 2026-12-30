@@ -32,6 +32,15 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Tous mes rêves** sur une page, quelle que soit leur catégorie : du plus vieux, par échéance, du dernier ajouté, par titre ou
   par catégorie, un ordre que l'appareil retient. La recherche et l'état s'y appliquent, et on peut ne garder que certaines
   catégories. Une liste partagée a la même page, avec ce que la personne peut en voir.
+- **Mes priorités** : dans une catégorie, on met ses rêves en ordre par leur poignée, ou avec des boutons au clavier; sur « Tous
+  mes rêves », les priorités de chaque catégorie se suivent. Un nouveau rêve, un rêve déplacé ou repris de la corbeille va à la
+  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre et les
+  chances d'un rêve (ci-dessous) sont pour le propriétaire seul : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent
+  rien.
+- **Les chances d'un rêve de se réaliser**, si on le souhaite : un niveau de 1 à 5, sur sa page et dans le formulaire, dit avec
+  les mots et les images d'un thème choisi pour chaque rêve (Simple, Pissenlit, Météo, Ce qu'il faut). Changer de thème garde le
+  niveau. Il filtre l'accueil et « Tous mes rêves », et trie cette dernière page. Les réglages disent de quel thème part un rêve
+  sans réponse.
 - **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
   photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
   bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos et l'ordre des
@@ -56,10 +65,13 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule, sauf la discussion : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
-  descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
-  privés, et rend visibles ceux qu'on choisit. Une
+  descaps.ca, ou par un lien secret qu'on peut désactiver. On tape un nom pour les choisir, parmi ses groupes seulement, ou
+  l'adresse courriel de quelqu'un d'autre : il voit ce qu'on partage avec lui une fois l'invitation acceptée. Une
   case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
   « Voir comme… » montre ce qu'une personne voit vraiment.
+- **« Qui voit quoi »** : tous ses rêves avec qui voit chacun, à trouver par visibilité, par catégorie et par mots. On en coche plusieurs,
+  et un seul choix vaut pour tous : comme la liste, certaines personnes ou privé. Avant de changer, la page dit qui verra ces rêves et qui ne les
+  verra plus; ensuite, « Annuler » remet chacun comme il était. On y arrive de la page de partage et de la liste.
 - **Des catégories verrouillées** (facultatif) : toute catégorie peut se verrouiller. Ses rêves et son nom sont chiffrés sur
   l'appareil, derrière une seule porte pour toutes, le jardin; une fois ouvertes, ce sont des catégories comme les autres.
   Voir plus bas.
@@ -77,6 +89,34 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement, rêve par rêve ou par cette case, qui ne change aucun rêve déjà là. Le serveur garde privé ce qui ne dit pas qui peut le voir; ce qui sort d'une catégorie verrouillée est privé, quoi que dise la case. Seul le propriétaire peut modifier. Le journal ne part vers quelqu'un d'autre que si un partage qui lui montre le rêve le dit (`dream_shares.journal`), ce qu'aucun ne fait au départ, et seulement pour les notes que son propriétaire a ouvertes à ce partage (`dream_note_readers`) : écrites en le voyant à l'écran, ou choisies depuis. Un rêve rendu visible plus tard, ou à d'autres, n'en ouvre aucune de lui-même. Si plusieurs partages rejoignent la même personne, un seul qui donne la note suffit. Le lien secret n'en donne jamais. La composition d'un groupe est lue à
 chaque requête : qui le quitte perd l'accès. Les règles sont dans [server/access.ts](server/access.ts), testées dans
 [test/api.test.mjs](test/api.test.mjs).
+
+Changer plusieurs rêves à la fois (`PUT /api/list/audience`, [server/audience.ts](server/audience.ts), testé dans
+[test/audience.test.mjs](test/audience.test.mjs)) suit les mêmes règles :
+
+- Chaque rêve est nommé tel que la page l'a lu. Modifié ailleurs depuis, supprimé ou remis à trier, il reste comme il est, et la page le dit;
+  c'est vrai aussi pour « Annuler ».
+- Une seule personne avec qui on ne peut pas partager, et rien ne change. Rien ne change non plus si la liste est maintenant partagée avec
+  quelqu'un que la page n'avait pas nommé, ou par un lien secret dont elle ne parlait pas.
+- Le journal n'est ouvert à personne de plus. La même personne ou le même groupe continue de le lire quand le rêve quitte la liste pour eux;
+  par un autre partage (tout leur groupe, par exemple), non, et la page les nomme. « Annuler » le rend à ceux qui le lisaient, avec les mêmes
+  notes, et celles écrites depuis pour qui les lit encore.
+- Sans réponse du serveur, la page relit la liste avant de dire ce qui a été fait.
+- Les rêves à trier et ceux des catégories verrouillées n'y sont pas.
+
+### Quelqu'un hors de ses groupes
+
+On l'invite par son adresse (`POST /api/guests`, [server/guests.ts](server/guests.ts), testé dans
+[test/guests.test.mjs](test/guests.test.mjs)), à partir du champ où on tape un nom :
+
+- Le partage attend le compte qui a confirmé cette adresse. Il le trouve dans « Partagées avec moi », et ne voit rien avant d'avoir accepté.
+  Ensuite, il voit ce que verrait un membre d'un groupe, et rien d'autre; il n'entre dans aucun groupe.
+- Pissenlit n'envoie aucun courriel : on envoie le lien soi-même, et ce lien n'ouvre rien à lui seul.
+- Rien ne dit si une adresse a un compte. Seuls qui l'a tapée et qui l'a confirmée la voient.
+- Avant l'acceptation, l'invitation suit l'adresse; après, l'accès reste au compte, et l'adresse est effacée. Elle l'est aussi au bout de
+  30 jours sans réponse, avec l'invitation.
+- Une personne invitée peut refuser ou quitter, même quand elle n'a rien à voir pour l'instant. Un refus n'est pas annoncé : l'invitation reste
+  en attente pour qui l'a envoyée, sinon elle dirait que l'adresse a un compte. La même personne invitée deux fois est un seul invité; qui partage peut la retirer d'un partage, ou de tous. L'accès cesse tout de suite.
+- Au plus 20 invitations par jour, 20 en attente et 50 personnes.
 
 ### La discussion
 
@@ -132,7 +172,7 @@ pas une app à part :
   après une question claire.
 
 Il n'apparaît jamais dans le partage, « Voir comme… », le lien secret ni la copie en texte. Tout ce que contient un de ses
-rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos) est chiffré par le navigateur, avec
+rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos, priorité, chances) est chiffré par le navigateur, avec
 WebCrypto, avant d'être envoyé.
 
 - **Les clés.** Une clé de données au hasard chiffre les entrées, les photos et leur index (AES-256-GCM). Une clé maîtresse
@@ -178,7 +218,8 @@ WebCrypto, avant d'être envoyé.
     propriétaire ne perd rien.
   - Le propriétaire apprend qu'elle a accepté, jamais comment, ni si elle a un jardin. Le serveur, et la personne qui
     l'administre, peuvent le savoir.
-  - Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer l'accès le coupe tout de suite,
+  - Le journal, les priorités et les chances d'un rêve sont chiffrés à part, par la clé maîtresse : elle ne les reçoit pas. Elle
+    pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
     puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a été lu ou copié.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce

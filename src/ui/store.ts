@@ -1,9 +1,10 @@
 // The lists: mine, mine as someone sees it, one shared with me, one behind a secret link, a garden opened to me. All are
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
-import type { Dream, DreamInput, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
-import { isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind } from '../../shared/dream.ts';
+import type { Dream, DreamInput, GuestView, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
+import { GUEST, isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind, type PlaceInput } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
+import { tx } from './lang.ts';
 import { closedError, fresh, old, theirs } from './garden/open.ts';
 import * as garden from './garden/source.ts';
 
@@ -44,6 +45,8 @@ export async function load(p: Exclude<Place, { kind: 'garden' }>): Promise<ListV
   const id = p.kind === 'mine' ? '' : encodeURIComponent(p.id),
     path = { mine: '/list', as: '/list/as/' + id, list: '/shared/' + id, link: '/link/' + id }[p.kind];
   if (kept?.path === path && !past()) return kept.list;
+  // Whom it is shared with may have changed with it, on another device or by a guest who accepted.
+  if (p.kind === 'mine') groups = null;
   const list = await api<ListView>('GET', path);
   kept = { path, at: Date.now(), list };
   return list;
@@ -59,12 +62,15 @@ export async function see(p: Place): Promise<ListView> {
   const [list] = await Promise.all([load(p), fresh()]);
   return garden.withGarden(list);
 }
-/** My groups, to share with; asked once per visit. */
+/** My groups, to share with, then those I invited by an address, as if they were one more; asked again with my list. */
 export const shareGroups = (): Promise<ShareGroup[]> => {
-  groups ??= api<ShareGroup[]>('GET', '/share-options').catch(e => {
-    groups = null;
-    throw e;
-  });
+  groups ??= Promise.all([api<ShareGroup[]>('GET', '/share-options'), api<GuestView[]>('GET', '/guests')]).then(
+    ([l, members]) => [...l, { id: GUEST, name: tx('whom.guests'), families: [], members }],
+    e => {
+      groups = null;
+      throw e;
+    },
+  );
   return groups;
 };
 
@@ -114,6 +120,14 @@ export const changeSteps = async (d: Dream, make: (steps: Step[]) => Step[]): Pr
 /** Puts them in this order, those there are now, on this device or another. */
 export const sortSteps = async (id: string, order: Step[]): Promise<Dream> =>
   garden.isEntry(id) ? garden.changeSteps(id, l => stepsInOrder(l, order)) : put(await api<Dream>('PUT', at(id) + '/steps', { order }));
+/** Puts it beside another dream of its category, among my priorities; gives its new place. */
+export const place = async (id: string, where: PlaceInput): Promise<string> => {
+  if (garden.isEntry(id)) return garden.place(id, where);
+  const { rank } = await api<{ rank: string }>('PUT', at(id) + '/place', where),
+    d = kept?.path === '/list' && kept.list.dreams.find(x => x.id === id);
+  if (d) d.own!.rank = rank;
+  return rank;
+};
 export const addNote = async (id: string, text: string, who: NoteReaders): Promise<Dream> =>
   garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text, ...who }));
 /** Keeps a note for oneself alone, or lets those shares read it. */

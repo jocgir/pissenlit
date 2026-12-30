@@ -1,5 +1,5 @@
 // What the API sends and takes (functions/api/, src/ui/).
-import type { Audience, Category, Drawing, Due, Since, Status } from './dream.ts';
+import type { Audience, Category, Drawing, Due, Odds, OddsTheme, Since, Status } from './dream.ts';
 
 export interface Ok {
   ok: true;
@@ -26,7 +26,8 @@ export interface SessionView {
   groups: MyGroup[];
 }
 
-export type ShareKind = 'group' | 'family' | 'member';
+/** `guest`: someone invited by an address, in none of my groups. */
+export type ShareKind = 'group' | 'family' | 'member' | 'guest';
 export interface ShareTarget {
   kind: ShareKind;
   id: string;
@@ -36,6 +37,8 @@ export interface ShareView extends ShareTarget {
   name: string;
   group: string;
   journal: boolean;
+  /** A guest who has not accepted yet, and sees nothing until then: until when it waits. `name` is then the address. */
+  waiting?: string;
 }
 /**
  * What becomes of the journal for a share. `keep`: stays as it is on the server, so a page that is late never turns it on.
@@ -46,12 +49,31 @@ export type JournalInput = 'keep' | { notes: string[] };
 export interface ShareInput extends ShareTarget {
   journal?: JournalInput;
 }
+/** GET /api/guests: whom I invited by an address, by that address while it waits, then by the name they go by. */
+export interface GuestView {
+  id: string;
+  name: string;
+  waiting?: string;
+}
+/** GET /api/invitations: what waits for me, by which of my addresses, and the name I would be known by. */
+export interface GuestInvitation {
+  id: string;
+  /** Whose list it is. */
+  name: string;
+  email: string;
+}
+export interface InvitationsView {
+  invitations: GuestInvitation[];
+  me: string;
+  /** Where I accepted one, and see nothing for now. */
+  quiet: SharedList[];
+}
 /** One of my groups, to share with. */
 export interface ShareGroup {
   id: string;
   name: string;
   families: { id: string; name: string }[];
-  members: { id: string; name: string }[];
+  members: { id: string; name: string; waiting?: string }[];
 }
 /** GET /api/partners: whom the groups' organizers declared as my partner, one per person; never anyone else's couple. */
 export interface PartnerView {
@@ -160,8 +182,17 @@ export interface Dream {
   journal?: JournalNote[];
   /** Someone else's message there that I have not seen. */
   unread?: boolean;
-  /** What only its owner gets. `talk`: when it has messages. */
-  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string; talk?: TalkState };
+  /** What only its owner gets. `talk`: when it has messages; `rank`: its place among those of its category (rankOf). */
+  own?: {
+    audience: Audience;
+    shares: ShareView[];
+    inbox: boolean;
+    notes: Note[];
+    updated: string;
+    talk?: TalkState;
+    odds: Odds | null;
+    rank: string;
+  };
 }
 /** A category of a list. `name`: null for the app's own name; `drawing`: null for the app's categories. */
 export interface CategoryView {
@@ -185,9 +216,25 @@ export interface ListView {
     link: string | null;
     /** Whether the form of a new dream starts on « like my list »; the server itself never makes one visible for it. */
     follow: boolean;
+    /** The theme that says how likely a dream not answered yet is. */
+    oddsTheme: OddsTheme;
     /** My garden, if I have one: where its tile stands among the categories, and whether it is hidden while closed. */
     garden: { at: number; hidden: boolean } | null;
   };
+}
+/** PUT /api/list/audience: who sees these dreams of mine from now on, all at once. */
+export interface AudienceInput {
+  /** Each dream once, as it was read (`updated`). `shares`: for « some » only. */
+  sets: { audience: Audience; shares?: ShareInput[]; dreams: { id: string; updated: string }[] }[];
+  /** What the page said of my list (the targets it is shared with, whether it has a secret link), to make a dream follow it. */
+  list?: { shares: string[]; link: boolean };
+}
+/** Those changed, and their new `updated`: any other asked for was changed elsewhere meanwhile, and left alone. */
+export interface AudienceResult {
+  updated: string;
+  done: string[];
+  /** The own shares each of them had, to put back; none for one that was not « some ». */
+  was: Record<string, ShareInput[]>;
 }
 /** POST /api/dreams/:id/erase: what was read of it; changed since, it is not erased. */
 export interface EraseInput {
@@ -204,6 +251,8 @@ export interface SharedList {
   id: string;
   name: string;
   count: number;
+  /** The invitations by address I see it through, to leave it. */
+  guest?: string[];
   /** A message I have not seen, on one of its dreams. */
   unread?: boolean;
 }
@@ -242,6 +291,7 @@ export interface DreamInput {
   status?: Status;
   due?: string | null;
   dueOn?: Due | null;
+  odds?: Odds | null;
   doneOn?: string | null;
   thanks?: string | null;
   memory?: string | null;

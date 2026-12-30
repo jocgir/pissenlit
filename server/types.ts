@@ -47,6 +47,10 @@ export interface DreamRow {
   steps: string;
   audience: Audience;
   inbox: number;
+  /** For its owner alone, both: never in what someone else is sent (view, in dreams.ts). */
+  odds: number | null;
+  odds_theme: string | null;
+  rank: string | null;
   created: string;
   updated: string;
   deleted: string | null;
@@ -61,4 +65,5 @@ export interface ListRow {
   follow: number;
   names: string;
   category_order: string;
+  odds_theme: string | null;
 }

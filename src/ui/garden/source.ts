@@ -3,7 +3,22 @@
 import { imageType } from '../../../shared/image.ts';
 import { readyAnyhow } from '../photo.ts';
 import type { CategoryView, Deleted, Dream, DreamInput, EraseInput, ListView, Photo, Step, Time, TimeInput } from '../../../shared/api.ts';
-import { FIRST, GARDEN_ID, isLocked, latestFirst, LIMITS, sinceRank, type Drawing, type PhotoKind } from '../../../shared/dream.ts';
+import {
+  compareRanks,
+  FIRST,
+  GARDEN_ID,
+  isLocked,
+  latestFirst,
+  LIMITS,
+  placeBeside,
+  rankAt,
+  rankOf,
+  readOdds,
+  sinceRank,
+  type Drawing,
+  type PhotoKind,
+  type PlaceInput,
+} from '../../../shared/dream.ts';
 import { clip, safeUrl } from '../../../shared/text.ts';
 import { api, upload } from '../api.ts';
 import { dropDraft } from '../drafts.ts';
@@ -53,6 +68,8 @@ export const inGarden = (d: Pick<Dream, 'custom'>): boolean => isLocked(d.custom
  */
 export const together = (list: ListView): Dream[] => list.dreams.filter(d => !d.own?.inbox && (!inGarden(d) || !!garden()));
 
+/** Its place among the priorities. */
+export const placeOf = (id: string, { created, rank }: Content): string => rankOf({ id, created, rank });
 export function toDream({ id, content: c }: Entry, g: Garden): Dream {
   seen.add(id);
   const photos = (memory: boolean, time?: string): Photo[] =>
@@ -84,7 +101,19 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
     photos: photos(false),
     memoryPhotos: photos(true),
     created: c.created,
-    ...(g.owner ? { own: { audience: 'private', shares: [], inbox: false, notes: c.notes, updated: c.updated } } : {}),
+    ...(g.owner
+      ? {
+          own: {
+            audience: 'private',
+            shares: [],
+            inbox: false,
+            notes: c.notes,
+            updated: c.updated,
+            odds: c.odds ?? null,
+            rank: placeOf(id, c),
+          },
+        }
+      : {}),
   };
 }
 const oldest = (ds: Dream[]): Dream[] =>
@@ -220,6 +249,7 @@ function patched(c: Content, b: DreamInput): Content {
   if (b.again !== undefined) n.again = b.again;
   if (n.status !== 'done') n.again = undefined;
   if (b.doneOn !== undefined) n.doneOn = b.doneOn || null;
+  if (b.odds !== undefined) n.odds = readOdds(b.odds) ?? undefined;
   if (b.steps !== undefined) {
     if (b.steps.length > LIMITS.steps) throw tooLong();
     n.steps = b.steps.flatMap(s => (clip(s.text, LIMITS.step) ? [{ text: clip(s.text, LIMITS.step)!, done: s.done }] : []));
@@ -233,6 +263,7 @@ const replaced = (is: Dream, b: DreamInput): boolean => ofFirst(b) && b.first !=
 /** Whether another device changed the very fields that `b` changes, since `base` was read, or put another time in the first's place. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (ofFirst(b) && is.first !== base.first) ||
+  (b.odds !== undefined && J(is.own?.odds) !== J(base.own?.odds) && J(is.own?.odds) !== J(b.odds)) ||
   (['title', 'since', 'why', 'url', 'due', 'dueOn', 'thanks', 'memory', 'status', 'doneOn', 'again', 'steps'] as const).some(
     k => b[k] !== undefined && J(is[k]) !== J(base[k]) && J(is[k]) !== J(b[k]),
   );
@@ -269,7 +300,7 @@ export const create = (b: DreamInput): Promise<Dream> =>
     const key = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(J([salt, g.id, b])))));
     if (trying?.key !== key) trying = { key, id: newId(), created: new Date().toISOString() };
     const { id, created } = trying;
-    await g.save(id, 0, patched(clean({ created }), b), []);
+    await g.save(id, 0, patched(clean({ created, rank: endOf(g, id, created) }), b), []);
     const e = g.entries.get(id);
     if (!e || !isOpen(g)) throw new Unopened();
     trying = null;
@@ -396,7 +427,33 @@ export function sortPhotos(id: string, order: string[]): Promise<Dream> {
   return withShots(id, l => l.sort((a, b) => rank(a) - rank(b)));
 }
 export const remove = (id: string): Promise<void> => doing(holder(id), g => g.remove(id, g.entries.get(id)?.version ?? 0));
-export const restore = (id: string): Promise<void> => doing(holder(id), g => g.restore(id));
+export const restore = (id: string): Promise<void> =>
+  doing(holder(id), async g => {
+    await g.restore(id);
+    // It is back anyway; at the end if that goes through.
+    await change(g, id, ({ content: c }) => ({ what: { ...c, rank: endOf(g, id) }, shots: shotsOf(c) })).catch(() => {});
+  });
+/** After every other one of its category, among the priorities. */
+function endOf(g: Garden, id: string, now = new Date().toISOString()): string {
+  const others = [...g.entries.values()]
+    .filter(e => e.id !== id)
+    .map(e => placeOf(e.id, e.content))
+    .sort(compareRanks);
+  return rankAt(others, others.length, id, now);
+}
+/** Puts it beside another one of its category, among the priorities: only this entry is written. The server sees that it was, not where it went. */
+export const place = (id: string, where: PlaceInput): Promise<string> =>
+  doing(holder(id), async g => {
+    const e = await change(g, id, x => {
+      const others = [...g.entries.values()]
+          .filter(y => y.id !== id)
+          .map(y => ({ id: y.id, created: y.content.created, rank: y.content.rank })),
+        rank = placeBeside(others, where, id, new Date().toISOString());
+      if (!rank) throw new Changed(toDream(x, g));
+      return { what: { ...x.content, rank }, shots: shotsOf(x.content) };
+    });
+    return placeOf(id, e.content);
+  });
 /** What could not be saved over another device's change, beside it. Gives the new dream, and how many photos are gone. */
 /** `at`: its id, the same when it is tried again. */
 export const saveCopy = (base: Dream, b: DreamInput, at: string): Promise<{ dream: Dream; missing: number }> =>
@@ -404,7 +461,7 @@ export const saveCopy = (base: Dream, b: DreamInput, at: string): Promise<{ drea
     const { what, shots } = fromDream(base);
     // Tried before without an answer: it may be there.
     await g.load();
-    const missing = g.entries.has(at) ? 0 : (await g.saveCopy(patched(what, b), shots, at)).missing,
+    const missing = g.entries.has(at) ? 0 : (await g.saveCopy({ ...patched(what, b), rank: endOf(g, at) }, shots, at)).missing,
       e = g.entries.get(at);
     if (!e) throw new Unopened();
     return { dream: toDream(e, g), missing };
@@ -432,6 +489,7 @@ function fromDream(d: Dream): Next {
       photos: [],
       memoryPhotos: [],
       notes: d.own?.notes ?? [],
+      odds: d.own?.odds ?? undefined,
     }),
     shots: [
       ...d.photos.map(p => shot(p, false)),
@@ -493,7 +551,7 @@ async function comeIn(g: Garden, what: Content, shots: Shot[]): Promise<Entry> {
 }
 /** All that an entry says but its photos, in a form to compare: the ids of its times are not the same in clear, nor their order. */
 const words = (c: Content): string => {
-  const { times = [], first: _, ...x } = clean({ ...c, photos: [], memoryPhotos: [], timed: {}, credits: {} });
+  const { times = [], first: _, ...x } = clean({ ...c, photos: [], memoryPhotos: [], timed: {}, credits: {}, rank: undefined });
   return J({ ...x, updated: '', times: times.map(sayOf).sort() });
 };
 const sayOf = (t: Again | Time): string => J([t.on, t.thanks, t.memory]);
@@ -519,7 +577,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         )
       )
         throw new Error(tx('garden.badUrl'));
-      const what: Content = { ...patched(from.what, b), moved: id },
+      const what: Content = { ...patched(from.what, b), rank: endOf(g, id), moved: id },
         urls = new Map(photosIn(d).map(p => [p.id, p.url])),
         shots: Shot[] = [];
       for (const s of from.shots) {
@@ -563,7 +621,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     const shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
     // Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
-    const made = await comeIn(to, { ...patched(e.content, b), moved: `${id}/${e.version}` }, shots);
+    const made = await comeIn(to, { ...patched(e.content, b), rank: endOf(to, id), moved: `${id}/${e.version}` }, shots);
     try {
       await from.remove(id, e.version);
     } catch (x) {
@@ -627,6 +685,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       // One that never said when, from a backup say, has to say something.
       times: c.times.map(({ on, thanks, memory }) => ({ on: on || today(), thanks, memory })),
       again: !!c.again,
+      odds: c.odds ?? null,
       steps: c.steps,
       audience: 'private',
       created: c.created,

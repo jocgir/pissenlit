@@ -8,8 +8,8 @@
 // first. Those after it have no passphrase in theirs: their master key is encrypted by the root's.
 import { GARDEN, isGardenId, type GardenView, type PassSlot } from '../../../shared/garden.ts';
 import type { Drawing } from '../../../shared/dream.ts';
-import { mark, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
-import { same, shotsOf, type Shot } from './content.ts';
+import { b64, mark, newId, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
+import { type Content, same, shotsOf, unplaced, type Shot } from './content.ts';
 import type { Ring } from './ring.ts';
 import { masterOf, openEntries, type Entry, type Garden, type Index, type Secret } from './vault.ts';
 
@@ -202,6 +202,31 @@ async function openOne(file: Blob, masterFor: (head: Header) => Promise<CryptoKe
   };
 }
 
+/** What an entry says, but for where it stands and where it comes from; its photos by what they are of, without their ids. */
+const saying = (c: Content): Content => ({ ...unplaced(c), photos: [], memoryPhotos: [], timed: {}, credits: {}, origin: undefined });
+const about = (c: Content): string => JSON.stringify(shotsOf(c).map(({ is: _, ...of }) => of));
+/** Whether an entry put back before, from another backup of the same one, is this one: only its place changed in between. */
+async function again(g: Garden, b: Backup, e: Entry, from: string): Promise<boolean> {
+  for (const { content: c } of g.entries.values()) {
+    if (
+      !c.origin?.startsWith(from) ||
+      c.origin.includes('/without/') ||
+      !same(saying(c), saying(e.content)) ||
+      about(c) !== about(e.content)
+    )
+      continue;
+    try {
+      let n = 0;
+      while (n < c.photos.length && b64(await g.photo(c.photos[n])) === b64(await b.photo(e.content.photos[n]))) n++;
+      if (n === c.photos.length) return true;
+    } catch (x) {
+      // One of them does not open: not known to be the same.
+      if (!(x instanceof Unopened)) throw x;
+    }
+  }
+  return false;
+}
+
 /**
  * Puts back what a garden no longer has, and only adds: an entry changed since the backup stays as it is, and the one of the
  * backup comes beside it. Done again (or again after it stopped halfway), it adds nothing twice.
@@ -219,8 +244,14 @@ export async function restoreBackup(
   for (const [i, e] of b.entries.entries()) {
     const whole = e.content.origin ?? `${b.origin}/${e.id}/${e.version}/${b.mark(e.id)}`,
       own = b.origin === g.id ? g.entries.get(e.id) : undefined;
-    // A version's number is not enough: an older garden went on from there with other words.
-    if ((own?.version === e.version && same(own.content, e.content)) || origins.has(whole)) kept++;
+    // A version's number says little: an older garden went on from there with other words, and one only put elsewhere among the
+    // priorities is the same one.
+    if (
+      (own && same(unplaced(own.content), unplaced(e.content))) ||
+      origins.has(whole) ||
+      (await again(g, b, e, whole.split('/').slice(0, 2).join('/') + '/'))
+    )
+      kept++;
     else {
       const photos: Shot[] = [],
         missing: string[] = [];
@@ -236,7 +267,10 @@ export async function restoreBackup(
       const origin = missing.length ? `${whole}/without/${missing.join()}` : whole;
       if (origins.has(origin)) kept++;
       else {
-        await g.save(null, 0, { ...e.content, origin }, photos);
+        const { rank } = e.content,
+          // Beside the one it was, never at the very same place.
+          taken = !!rank && [...g.entries.values()].some(x => x.content.rank === rank);
+        await g.save(null, 0, { ...e.content, origin, ...(taken ? { rank: rank + newId().slice(0, 4) } : {}) }, photos);
         added++;
       }
     }

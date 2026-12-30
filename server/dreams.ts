@@ -1,12 +1,19 @@
 // The dreams and their list: reading them (one's own, a list shared with me, a secret link), and changing one's own.
 import type { Deleted, Dream, EraseInput, JournalNote, ListView, Note, ShareView, SharedList, Step } from '../shared/api.ts';
 import {
+  GUEST,
   AUDIENCES,
   CATEGORIES,
   GARDEN_ID,
   isCategory,
+  isOddsTheme,
+  ODDS_THEMES,
+  readOdds,
   isWhen,
+  lastRank,
   LIMITS,
+  placeBeside,
+  rankOf,
   readDue,
   readSince,
   sinceAt,
@@ -38,6 +45,7 @@ import {
   shareViews,
   visible,
 } from './access.ts';
+import { becameOf, guestLists, sweepGuests } from './guests.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { TooBig } from './web.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
@@ -61,7 +69,7 @@ import type { Body, DreamRow, Env, ListRow } from './types.ts';
 const YEAR = 31_536_000;
 
 const sinceOf = (d: DreamRow): Since => (d.since_known ? sinceFrom(d.since_kind, d.since_at) : UNKNOWN);
-/** A dream as anyone who sees it gets it: never its audience, or that others see it. Its journal is added apart (seen). */
+/** A dream as anyone who sees it gets it: never its audience, that others see it, its place or how likely it is. Its journal is added apart (seen). */
 function view(d: DreamRow, categories: Own[], photos?: Photos, times?: TimeRow[]): Dream {
   const c = categories.find(x => x.id === d.custom);
   return {
@@ -96,7 +104,15 @@ const ownView = (
   notes: Note[] = [],
 ): Dream => ({
   ...view(d, categories, photos, times),
-  own: { audience: d.audience, inbox: !!d.inbox, shares, notes, updated: d.updated },
+  own: {
+    audience: d.audience,
+    inbox: !!d.inbox,
+    shares,
+    notes,
+    updated: d.updated,
+    odds: readOdds({ level: d.odds, theme: d.odds_theme }),
+    rank: rankOf(d),
+  },
 });
 const oldest = (rows: DreamRow[]): DreamRow[] =>
   rows.sort((a, b) => sinceRank(sinceOf(a)).localeCompare(sinceRank(sinceOf(b))) || a.created.localeCompare(b.created));
@@ -129,6 +145,7 @@ async function answer(env: Env, me: Account, id: string, lang: Lang): Promise<Re
 export async function listView(env: Env, req: Request, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
+  await sweepGuests(env);
   const before = new Date(Date.now() - LIMITS.binDays * 86_400_000).toISOString(),
     old = 'SELECT id FROM dreams WHERE owner=? AND deleted<?';
   await env.DB.batch([
@@ -167,11 +184,12 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
       hidden: hidden.filter(isCategory),
       link: list.link,
       follow: !!list.follow,
+      oddsTheme: isOddsTheme(list.odds_theme) ? list.odds_theme : ODDS_THEMES[0],
       garden: garden && { at: gardenPlace(list, all), hidden: hidden.includes(GARDEN_ID) },
     },
   } satisfies ListView);
 }
-/** PUT /api/list { shares?, hidden?, order?, hideGarden?, follow? } */
+/** PUT /api/list { shares?, hidden?, order?, hideGarden?, follow?, oddsTheme? } */
 export async function saveList(env: Env, req: Request, b: Body): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
@@ -190,6 +208,14 @@ export async function saveList(env: Env, req: Request, b: Body): Promise<Respons
   // For the dreams to come only: no dream there is changes.
   if (typeof b.follow === 'boolean')
     stmts.push(env.DB.prepare('UPDATE dream_lists SET follow=? WHERE owner=?').bind(b.follow ? 1 : 0, me.id));
+  // For the dreams not answered yet.
+  if (b.oddsTheme !== undefined)
+    stmts.push(
+      env.DB.prepare('UPDATE dream_lists SET odds_theme=? WHERE owner=?').bind(
+        isOddsTheme(b.oddsTheme) ? b.oddsTheme : fail(400, 'dream.bad'),
+        me.id,
+      ),
+    );
   if (stmts.length) await env.DB.batch(stmts);
   return json({ ok: true });
 }
@@ -254,8 +280,15 @@ export async function sharedLists(env: Env, req: Request): Promise<Response> {
     WHERE d.owner<>? AND ${where} GROUP BY l.id ORDER BY l.name`)
     .bind(me.id, ...binds)
     .all<SharedList>();
-  const said = new Set((await unread(env, me, `d.owner<>? AND ${where}`, [me.id, ...binds])).map(x => x.list));
-  return json(rows.results.map(l => (said.has(l.id) ? { ...l, unread: true } : l)));
+  const said = new Set((await unread(env, me, `d.owner<>? AND ${where}`, [me.id, ...binds])).map(x => x.list)),
+    invited = await guestLists(env, me.id);
+  return json(
+    rows.results.map(l => ({
+      ...l,
+      ...(invited.has(l.id) ? { guest: invited.get(l.id) } : {}),
+      ...(said.has(l.id) ? { unread: true } : {}),
+    })),
+  );
 }
 /** GET /api/shared/:id: what I see of someone's list; 404 when it is nothing. */
 export async function sharedList(env: Env, req: Request, id: string): Promise<Response> {
@@ -306,6 +339,11 @@ async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow
   if (b.url !== undefined) c.url = clip(b.url, LIMITS.url) && (safeUrl(b.url) || fail(400, 'link.badUrl'));
   if (b.status !== undefined) c.status = oneOf<Status>(STATUSES, b.status);
   if (b.doneOn !== undefined) c.done_on = b.doneOn === null ? null : isWhen(b.doneOn) ? b.doneOn : fail(400, 'dream.bad');
+  if (b.odds !== undefined) {
+    const o = b.odds === null ? null : readOdds(b.odds) || fail(400, 'dream.bad');
+    c.odds = o?.level ?? null;
+    c.odds_theme = o?.theme ?? null;
+  }
   if (b.steps !== undefined) c.steps = steps(b.steps);
   if (b.audience !== undefined) c.audience = oneOf<Audience>(AUDIENCES, b.audience);
   if (typeof b.again === 'boolean') c.again = b.again ? 1 : 0;
@@ -337,7 +375,7 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
   const id = rid(),
     at = now(),
     // Private unless it is said otherwise, whatever `follow` says: that one is for the form. The table's own default is another one, from before.
-    c = { audience: 'private', ...(await columns(env, me, b)), id, owner: me.id, created: at, updated: at };
+    c = { audience: 'private', ...(await columns(env, me, b)), id, owner: me.id, created: at, updated: at, rank: lastRank(id, at) };
   if (b.created !== undefined) c.created = pastTime(b.created, at);
   const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares),
     notes = journal(b.notes, at),
@@ -377,9 +415,12 @@ export async function updateDream(env: Env, req: Request, id: string, b: Body, l
   // They are its first time's: only while it is the one meant.
   const first = b.doneOn !== undefined || b.thanks !== undefined || b.memory !== undefined;
   if (first) checkFirst(is, b.first);
-  const c = { ...(await columns(env, me, stays ? rest : b)), updated: now() },
+  const c: Partial<DreamRow> = { ...(await columns(env, me, stays ? rest : b)), updated: now() },
     // Said again within the batch: another device may change it in between.
     still = stillSo(env, is, first, !!c.status && c.status !== 'done');
+  // In another category, or sorted at last: after those already there.
+  if ((c.category && ((c.custom ?? null) !== is.custom || (!c.custom && c.category !== is.category))) || (is.inbox && c.inbox === 0))
+    c.rank = lastRank(id, now());
   const stmts = [
     still,
     env.DB.prepare(
@@ -444,7 +485,7 @@ export async function eraseDream(env: Env, req: Request, id: string, b: Body): P
 export async function restoreDream(env: Env, req: Request, id: string, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id, true);
-  await env.DB.prepare('UPDATE dreams SET deleted=NULL WHERE id=?').bind(id).run();
+  await env.DB.prepare('UPDATE dreams SET deleted=NULL, rank=? WHERE id=?').bind(lastRank(id, now()), id).run();
   return answer(env, me, id, lang);
 }
 /** GET /api/bin */
@@ -457,18 +498,22 @@ export async function binView(env: Env, req: Request): Promise<Response> {
 }
 
 /** Who reads a note, as its owner was told: nobody when the request says nothing of it. */
-function readersIn(b: Body): string[] {
+async function readersIn(env: Env, me: Account, b: Body): Promise<string[]> {
   if (b.alone === true || b.readers === undefined) return [];
-  return Array.isArray(b.readers) && b.readers.length <= LIMITS.shares && b.readers.every(x => typeof x === 'string')
-    ? b.readers
-    : fail(400, 'dream.bad');
+  const readers: string[] =
+    Array.isArray(b.readers) && b.readers.length <= LIMITS.shares && b.readers.every(x => typeof x === 'string')
+      ? b.readers
+      : fail(400, 'dream.bad');
+  if (!readers.some(x => x.startsWith(GUEST))) return readers;
+  const became = await becameOf(env, me.id);
+  return [...new Set(readers.map(x => became.get(x) ?? x))];
 }
 /** POST /api/dreams/:id/notes { text, alone?, readers? } */
 export async function addNote(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
   const text = clip(b.text, LIMITS.note) || fail(400, 'dream.bad'),
-    readers = readersIn(b),
+    readers = await readersIn(env, me, b),
     note = rid();
   const [r] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created, alone) SELECT ?,?,?,?,?
@@ -490,7 +535,7 @@ export async function saveNote(env: Env, req: Request, id: string, note: string,
   const me = await needAccount(env, req);
   await mine(env, me, id);
   if (typeof b.alone !== 'boolean') fail(400, 'dream.bad');
-  const readers = readersIn(b),
+  const readers = await readersIn(env, me, b),
     its = 'SELECT id FROM dream_notes WHERE id=? AND dream_id=?';
   await env.DB.batch([
     env.DB.prepare('UPDATE dream_notes SET alone=? WHERE id=? AND dream_id=?').bind(b.alone ? 1 : 0, note, id),
@@ -555,6 +600,27 @@ export async function sortSteps(env: Env, req: Request, id: string, b: Body, lan
     if (r.meta.changes) return answer(env, me, id, lang);
   }
   return fail(409, 'dream.bad');
+}
+/**
+ * PUT /api/dreams/:id/place { after } or { before }: its place among my priorities, beside another dream of its category. Those it
+ * does not name keep theirs, so a page that is late loses none.
+ */
+export async function placeDream(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const me = await needAccount(env, req),
+    { category, custom } = await mine(env, me, id),
+    where = typeof b.after === 'string' ? { after: b.after } : typeof b.before === 'string' ? { before: b.before } : fail(400, 'dream.bad'),
+    within = 'custom IS ? AND (custom IS NOT NULL OR category=?)';
+  const others = await env.DB.prepare(`SELECT id, created, rank FROM dreams
+      WHERE owner=? AND id<>? AND deleted IS NULL AND inbox=0 AND ${within}`)
+    .bind(me.id, id, custom, category)
+    .all<Pick<DreamRow, 'id' | 'created' | 'rank'>>();
+  const rank = placeBeside(others.results, where, id, now()) ?? fail(409, 'dream.changed');
+  // Not a change of the dream itself: `updated` stays.
+  const r = await env.DB.prepare(`UPDATE dreams SET rank=? WHERE id=? AND owner=? AND ${within}`)
+    .bind(rank, id, me.id, custom, category)
+    .run();
+  if (!r.meta.changes) fail(409, 'dream.changed');
+  return json({ rank });
 }
 /** PUT /api/dreams/:id/photos/:photo { author, license, source } */
 export async function putCredit(env: Env, req: Request, id: string, photo: string, b: Body, lang: Lang): Promise<Response> {

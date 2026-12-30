@@ -30,6 +30,14 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **All my dreams** on one page, whatever their category: from the oldest, by deadline, by the last added, by title or by
   category, an order the device remembers. The search and the status apply there, and one can keep some categories only. A list
   shared with someone has the same page, with what they may see of it.
+- **My priorities**: in a category, one puts one's dreams in order by their handle, or with buttons from the keyboard; on « All my
+  dreams », the priorities of each category follow one another. A new dream, one moved or brought back from the bin goes at the
+  end; one that came true leaves them, and finds its place again if it is « to do again ». Both this
+  order and how likely a dream is (below) are for the owner alone: neither « See as… », nor a share, nor the secret link, nor the text copy says
+  anything of them.
+- **How likely a dream is**, if one wishes: a level from 1 to 5, on its page and in the form, said in the words and the pictures
+  of a theme chosen for each dream (Plain, Dandelion, Weather, What it takes). Changing the theme keeps the level. It filters the
+  home page and « All my dreams », and sorts the latter. The settings say which theme a dream not answered yet starts with.
 - **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
   in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
   that list, where it was left. The keys are left to a field, a menu, a dialog, the photos and the order of the steps when they
@@ -52,9 +60,13 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
 - **Sharing**, read only but for the discussion: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
-  secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
+  secret link that can be ended. One types a name to choose them, among one's own groups only, or the email address of
+  someone else: they see what is shared with them once they accept the invitation.
   A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
   « See as… » shows what someone really sees.
+- **« Who sees what »**: all one's dreams with who sees each, found by visibility, by category and by words. Several are ticked, and one choice goes
+  for all of them: like the list, certain people, or private. Before anything changes, the page says who will see these dreams and who no longer
+  will; afterwards, « Undo » puts each back as it was. It is reached from the sharing page and from the list.
 - **Locked categories** (optional): any category can be locked. Its dreams and its name are encrypted on the device, behind
   one door for all of them, the garden; once open, they are categories like the others. See below.
 - A deleted dream can be brought back for 30 days; everything written can be downloaded as text.
@@ -71,6 +83,34 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal goes to someone else only when a share that shows them the dream says so (`dream_shares.journal`), which none does at first, and then only the notes its owner opened to that share (`dream_note_readers`): those written with it on screen, or chosen since. A dream made visible later, or to others, opens none by itself. When several shares reach the same person, one that gives a note is enough. The secret link never gives any. Who is in a group is read at each request:
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
+
+Changing several dreams at once (`PUT /api/list/audience`, [server/audience.ts](server/audience.ts), tested in
+[test/audience.test.mjs](test/audience.test.mjs)) follows the same rules:
+
+- Each dream is named as the page read it. Changed elsewhere since, deleted or put back to sort, it stays as it is, and the page says so;
+  this goes for « Undo » too.
+- With a single person one may not share with, nothing changes. Nor does anything if the list is now shared with someone the page had not
+  named, or by a secret link it did not mention.
+- The journal opens to nobody new. The same person or group goes on reading it when the dream leaves the list for them; by another share (their
+  whole group, say) they do not, and the page names them. « Undo » gives it back to those who read it, with the same notes, and those written
+  since for whoever still reads them.
+- Without an answer from the server, the page reads the list again before it says what was done.
+- The dreams to sort and those of locked categories are not there.
+
+### Someone outside one's groups
+
+They are invited by their address (`POST /api/guests`, [server/guests.ts](server/guests.ts), tested in
+[test/guests.test.mjs](test/guests.test.mjs)), from the field where one types a name:
+
+- The share waits for the account that has confirmed that address. It is found in « Shared with me », and shows nothing until accepted. They
+  then see what someone of a group would, and nothing else; they join no group.
+- Pissenlit sends no email: one sends the link oneself, and that link opens nothing by itself.
+- Nothing says whether an address has an account. Only whoever typed it and whoever confirmed it see it.
+- Until it is accepted, the invitation goes with the address; after that the access stays with the account, and the address is erased. So it
+  is after 30 days without an answer, with the invitation.
+- Someone invited can refuse or leave, even with nothing to see for now. A refusal is not told: the invitation goes on waiting for whoever sent
+  it, or it would say that the address has an account. The same person invited twice is one guest; whoever shares can remove them from one share, or from all. Access ends at once.
+- At most 20 invitations a day, 20 waiting and 50 people.
 
 ### The discussion
 
@@ -124,7 +164,7 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
   backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
 
 It never appears in the sharing, « See as… », the secret link or the text copy. Everything in one of its dreams (title,
-text, since when, status, steps, journal, memory, credits, photos) is encrypted by the browser, with WebCrypto, before it
+text, since when, status, steps, journal, memory, credits, photos, priority, likelihood) is encrypted by the browser, with WebCrypto, before it
 is sent.
 
 - **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key
@@ -173,7 +213,8 @@ is sent.
   - Their own garden opens what is shared with them, if they have one: the data key goes under their master key. Else Face
     ID is enough, or a passphrase. A lost key needs another invitation, and costs the owner nothing.
   - The owner is told that they accepted, never how, nor whether they have a garden. The server, and who administers it, can tell.
-  - The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at once,
+  - The journal, the priorities and how likely a dream is are encrypted apart, with the master key: they do not get them. They
+    could tell that an entry was written again, not why. Ending the access cuts them off at once,
     then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.

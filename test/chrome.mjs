@@ -73,6 +73,12 @@ const TOOLS = `(() => {
   window.edit = async t => { (await until(() => entry(t))).click(); await tap('a[href^="#edit"]'); await until(() => q('#why')); };
   window.add = async (title, text) => { await tap('a[href="#new&c=garden"]'); await until(() => q('#why')); type('#title', title); type('#why', text); };
   window.go = async (h, s) => { location.hash = h; return until(() => q(s)); };
+  // Whom to share with, by typing; and taken away, by the × of their chip.
+  window.chosen = s => [...document.querySelectorAll(s + ' .pick [data-id]')].map(b => b.dataset.id);
+  window.pick = (s, name) => {
+    const f = q(s + ' [data-typed]'), press = key => f.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    f.focus(); f.value = name; f.dispatchEvent(new Event('input', { bubbles: true })); press('Enter');
+  };
   window.save = () => q('#dreamForm .btn:not([type=button])').click();
   window.drafts = () => document.querySelectorAll('[data-resume]').length;
 })();`;

@@ -108,11 +108,11 @@ const kept = () =>
   );
 
 test('every dream, whatever its category, in the order chosen, which is remembered', { skip }, async () => {
-  await visit(`${site}/?home`, '.to-all a');
+  await visit(`${site}/?home`, '.to-all');
   await page("q('.bar').scrollIntoView()");
   await shot('home');
   assert.equal(await page('return q(\'[data-f=""]\').textContent'), 'Tous les états', 'not to be taken for all my dreams');
-  await page("q('.to-all a').click(); await until(() => q('#by'))");
+  await page("q('.to-all').click(); await until(() => q('#by'))");
   assert.deepEqual(await page("return [location.hash, q('h1').textContent, q('#count').textContent]"), [
     '#all',
     'Tous mes rêves',
@@ -176,7 +176,7 @@ test('the list of someone else, and « See as… »: what may be seen of it', { 
   assert.deepEqual(await shown(), ['Zèbre', 'Étoile', 'Montagne']);
   await as('fanny');
   await visit(`${site}/?theirs#shared`, '.people a');
-  await page("q('.people a').click(); (await until(() => q('.to-all a'))).click(); await until(() => q('#by'))");
+  await page("q('.people a').click(); (await until(() => q('.to-all'))).click(); await until(() => q('#by'))");
   assert.deepEqual(await shown(), ['Zèbre', 'Étoile', 'Montagne']);
   assert.match(await page("return q('h1').textContent"), /: tous ses rêves$/);
   await page("entry('Étoile').click()");
