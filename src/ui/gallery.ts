@@ -1,12 +1,14 @@
 // A dream's photos on its page: a strip to swipe or to go through with its buttons, each one opened large with its credit;
 // for its owner, the list where they are put in order, credited and removed. A photo is loaded once it is about to be seen.
+// Several photos follow one another by themselves, turning as the tiles do (rotate.ts), until the reader takes over.
 import type { Dream, Photo } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { $, $$, busy, esc, val } from './dom.ts';
 import { keepTyped, typedOn } from './garden/extras.ts';
+import { onClose } from './garden/open.ts';
 import { inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
-import { reducedMotion } from './rotate.ts';
+import { offline, reducedMotion, roll, still } from './rotate.ts';
 import { creditPhoto, dropPhoto, sortPhotos } from './store.ts';
 
 const count = (i: number, n: number): string => `${i + 1} / ${n}`;
@@ -21,12 +23,16 @@ const credit = (p: Photo): string =>
     .filter(Boolean)
     .join(' · ');
 
-/** Photos side by side, one seen at a time, from the one at `start`; `slide` draws one, `seen` is told which is there. */
-function strip(host: HTMLElement, photos: Photo[], start: number, slide: (p: Photo, i: number) => string, seen: (i: number) => void): void {
+/** What a strip tells: the photo now seen, that the reader is choosing one, and that it scrolls, from this photo to that one. */
+type Told = { seen: (i: number) => void; hand?: () => void; moving?: (from: number, to: number) => void };
+type Strip = { box: HTMLElement; at: () => number; go: (i: number, smooth?: boolean) => void };
+
+/** Photos side by side, one seen at a time, from the one at `start`; `slide` draws one, `more` goes by the count. */
+function strip(host: HTMLElement, photos: Photo[], start: number, slide: (p: Photo, i: number) => string, told: Told, more = ''): Strip {
   const n = photos.length;
   host.innerHTML = `<div class="strip" data-strip><ul>${photos.map((p, i) => `<li>${slide(p, i)}</li>`).join('')}</ul></div>${
     n > 1
-      ? `<div class="row between steps-row"><button type="button" class="x" data-go="-1" aria-label="${h('photos.prev')}">‹</button><span aria-live="polite" data-at></span><button type="button" class="x" data-go="1" aria-label="${h('photos.next')}">›</button></div>`
+      ? `<div class="row between steps-row"><button type="button" class="x" data-go="-1" aria-label="${h('photos.prev')}">‹</button><span class="row">${more}<span aria-live="polite" data-at></span></span><button type="button" class="x" data-go="1" aria-label="${h('photos.next')}">›</button></div>`
       : ''
   }`;
   const box = $('[data-strip]', host);
@@ -43,7 +49,7 @@ function strip(host: HTMLElement, photos: Photo[], start: number, slide: (p: Pho
       $<HTMLButtonElement>('[data-go="-1"]', host).disabled = i === 0;
       $<HTMLButtonElement>('[data-go="1"]', host).disabled = i === n - 1;
     }
-    seen(i);
+    told.seen(i);
   };
   const go = (i: number, smooth = true): void => {
     const to = Math.max(0, Math.min(n - 1, i));
@@ -51,33 +57,241 @@ function strip(host: HTMLElement, photos: Photo[], start: number, slide: (p: Pho
     // At once, for the buttons; the scroll then says the same.
     here(to);
   };
+  /** The reader's choice, from the photo seen when it was made. */
+  const by = (way: number): void => {
+    const to = at + way;
+    told.hand?.();
+    go(to);
+  };
   let settle: ReturnType<typeof setTimeout> | undefined;
   box.onscroll = () => {
+    const x = box.scrollLeft / (box.clientWidth || 1);
+    told.moving?.(Math.floor(x), Math.ceil(x));
     clearTimeout(settle);
-    settle = setTimeout(() => here(Math.round(box.scrollLeft / (box.clientWidth || 1))), 90);
+    settle = setTimeout(() => {
+      const i = Math.round(box.scrollLeft / (box.clientWidth || 1));
+      if (i !== at) told.hand?.();
+      here(i);
+    }, 90);
   };
-  for (const b of $$('[data-go]', host)) b.onclick = () => go(at + Number(b.dataset.go));
+  for (const b of $$('[data-go]', host)) b.onclick = () => by(Number(b.dataset.go));
   // Large, from anywhere in the dialog: the focus starts on its « close » button.
   (host.closest('dialog') ?? host).onkeydown = e => {
     if (n < 2 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
     e.preventDefault();
-    go(at + (e.key === 'ArrowLeft' ? -1 : 1));
+    by(e.key === 'ArrowLeft' ? -1 : 1);
   };
   go(start, false);
+  return { box, at: () => at, go };
 }
 
+/** How long each photo stays before the next one comes: longer than the tiles, since it is what one came to see. */
+export const HOLD = 6000;
+/** How often the page looks at whether to go on. */
+export const TICK = 250;
+const PAUSE = '<path d="M8 5v14M16 5v14"/>',
+  PLAY = '<path d="M8 5l11 7-11 7z" fill="currentColor"/>';
+
+type Options = {
+  /** While something else is going on in the page, the photos wait. */
+  busy?: () => boolean;
+  /** Whether a photo is still closed, or did not open: it is not turned to. */
+  closed?: (p: Photo) => boolean;
+  /** Drawn again for the same photos: from the one that was seen, and still if it was. */
+  stay?: boolean;
+};
+/** Where each frame is: the photo seen, and whether they follow one another. */
+const places = new WeakMap<HTMLElement, { id: string; on: boolean }>();
+/** Takes the photos of the page away at once. */
+let empty: (() => void) | null = null;
+// Their addresses are no longer good; neither what is shown nor what was loaded for later waits for that.
+onClose(() => empty?.());
+
 /** The photos of a dream's page, in `host`; a touch opens one large. */
-export function gallery(host: HTMLElement, photos: Photo[]): void {
-  const n = photos.length;
-  strip(
+export function gallery(host: HTMLElement, photos: Photo[], { busy: other, closed, stay }: Options = {}): void {
+  const n = photos.length,
+    was = stay ? places.get(host) : undefined,
+    start = Math.max(
+      0,
+      photos.findIndex(p => p.id === was?.id),
+    ),
+    /** Those that can be drawn at once, and those that do not load. */
+    good = new Set<number>(),
+    failed = new Set<number>(),
+    asked = new Set<number>();
+  let on = was?.on ?? true,
+    left = HOLD,
+    timer: ReturnType<typeof setTimeout> | undefined,
+    turning: { from: number; to: number; imgs: HTMLImageElement[] } | null = null;
+  const frame = (i: number): HTMLElement => $(`[data-open="${i}"]`, host);
+  const images: HTMLImageElement[] = [];
+
+  /** Asks for a photo, once. */
+  const load = (i: number): void => {
+    const img = images[i];
+    if (!img || asked.has(i)) return;
+    asked.add(i);
+    img.src = photos[i].url;
+    img.decode().then(
+      () => {
+        good.add(i);
+        const mark = box.isConnected && $(`[data-show="${i}"]`, host);
+        if (mark && !closed?.(photos[i])) mark.innerHTML = `<img src="${esc(photos[i].url)}" alt="">`;
+      },
+      () => {
+        // Offline, it is not the photo's fault: it may be asked for again.
+        if (offline()) asked.delete(i);
+        else failed.add(i);
+      },
+    );
+  };
+  /** The one that comes after, going round: not one that does not load. */
+  const nextOf = (i: number): number | undefined =>
+    photos.map((_, x) => (i + x) % n).find((x, k) => k > 0 && !failed.has(x) && !closed?.(photos[x]));
+  /** Ends the turn, over or not: each photo in its own place, and the next one seen. */
+  const land = (): void => {
+    // Drawn again meanwhile, the frame has other photos.
+    if (!turning || !box.isConnected) return;
+    const { from, to, imgs } = turning;
+    turning = null;
+    for (const img of imgs) for (const a of img.getAnimations()) a.cancel();
+    frame(from).classList.remove('turning');
+    frame(from).replaceChildren(imgs[0]);
+    frame(to).replaceChildren(imgs[1]);
+    go(to, false);
+  };
+  const say = (): void => {
+    places.set(host, { id: photos[at()]?.id, on });
+    const b = $('[data-play]', host);
+    if (!b) return;
+    // Nothing to stop where nothing moves by itself.
+    b.hidden = still();
+    b.setAttribute('aria-label', tx(on ? 'photos.pause' : 'photos.play'));
+    b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">${on ? PAUSE : PLAY}</svg>`;
+    // A screen reader is not told of what comes by itself.
+    $('[data-at]', host).setAttribute('aria-live', on && !still() ? 'off' : 'polite');
+  };
+  const hand = (): void => {
+    land();
+    on = false;
+    say();
+  };
+
+  let at = (): number => start,
+    go: Strip['go'] = () => {},
+    box = host;
+  const seen = (i: number): void => {
+    left = HOLD;
+    if (!images.length) images.push(...$$<HTMLImageElement>('[data-open] img', host));
+    load(i);
+    const next = nextOf(i);
+    if (next !== undefined) load(next);
+    $$('[data-show]', host).forEach((b, x) => {
+      if (x === i) b.setAttribute('aria-current', 'true');
+      else b.removeAttribute('aria-current');
+    });
+    $$('.credits p', host).forEach((p, x) => {
+      p.classList.toggle('on', x === i);
+    });
+    places.set(host, { id: photos[i].id, on });
+  };
+  const s = strip(
     host,
     photos,
-    0,
-    (p, i) =>
-      `<button type="button" class="ph" data-open="${i}" aria-label="${h('photos.open', { n: i + 1, total: n })}"><img src="${esc(p.url)}" alt="" decoding="async" ${i ? 'loading="lazy"' : ''}></button>`,
-    () => {},
+    start,
+    (_, i) =>
+      `<button type="button" class="ph" data-open="${i}" aria-label="${h('photos.open', { n: i + 1, total: n })}"><img alt="" decoding="sync"></button>`,
+    {
+      seen,
+      hand,
+      moving: (a, b) => {
+        // Only a finger or a wheel scrolls while a photo turns.
+        land();
+        left = HOLD;
+        load(a);
+        load(b);
+      },
+    },
+    n > 1 ? '<button type="button" class="x play" data-play></button>' : '',
   );
-  for (const b of $$('[data-open]', host)) b.onclick = () => large(photos, Number(b.dataset.open));
+  ({ at, go, box } = s);
+  // On the whole strip: a photo that turns is put back in its place under the finger.
+  box.onclick = () => large(photos, at());
+  const leave = (): void => {
+    clearTimeout(timer);
+    turning = null;
+    for (const img of [...images, ...$$<HTMLImageElement>('img', host)]) img.removeAttribute('src');
+    host.replaceChildren();
+    empty = null;
+  };
+  // The garden may also close behind the page of an ordinary dream, which keeps its photos.
+  empty = host.closest('[data-garden]') ? leave : null;
+  if (n < 2) return;
+
+  host.insertAdjacentHTML(
+    'beforeend',
+    `${photos.some(credited) ? `<div class="credits">${photos.map(p => `<p>${credit(p)}</p>`).join('')}</div>` : ''}<div class="marks">${photos
+      .map((_, i) => `<button type="button" data-show="${i}" aria-label="${h('photos.show', { n: i + 1, total: n })}">${i + 1}</button>`)
+      .join('')}</div>`,
+  );
+  for (const b of $$('[data-show]', host))
+    b.onclick = () => {
+      hand();
+      go(Number(b.dataset.show));
+    };
+  $('[data-play]', host).onclick = () => {
+    const play = !on;
+    hand();
+    on = play;
+    // Asked for: it is seen to start.
+    left = 2 * TICK;
+    say();
+  };
+  box.onpointerdown = () => {
+    land();
+    left = HOLD;
+  };
+  seen(start);
+  say();
+
+  /** Whether the reader looks elsewhere, or has asked for less motion. A mouse that only rests on the photo stops nothing. */
+  const waits = (): boolean => {
+    const { top, bottom } = box.getBoundingClientRect();
+    return (
+      document.hidden ||
+      still() ||
+      offline() ||
+      bottom <= 0 ||
+      top >= innerHeight ||
+      !!document.querySelector('dialog[open]') ||
+      !!host.querySelector(':focus-visible:not([data-play])') ||
+      !!other?.()
+    );
+  };
+  let calm = still();
+  const step = (): void => {
+    if (!box.isConnected) return;
+    timer = setTimeout(step, TICK);
+    if (still() !== calm) {
+      calm = !calm;
+      say();
+    }
+    if (waits()) {
+      land();
+      left = HOLD;
+      return;
+    }
+    if (!on || turning) return;
+    left -= TICK;
+    const from = at(),
+      to = nextOf(from);
+    if (to === undefined) return;
+    load(to);
+    if ((left > 0 && !failed.has(from)) || !good.has(to)) return;
+    turning = { from, to, imgs: [images[from], images[to]] };
+    roll(frame(from), images[to], land);
+  };
+  timer = setTimeout(step, TICK);
 }
 
 /** The photos over the whole page, each with its credit. */
@@ -92,15 +306,11 @@ function large(photos: Photo[], start: number): void {
   addEventListener('hashchange', () => g.close(), { once: true });
   // Before the strip, which measures itself.
   g.showModal();
-  strip(
-    $('div', g),
-    photos,
-    start,
-    (p, i) => `<img src="${esc(p.url)}" alt="" decoding="async" ${i === start ? '' : 'loading="lazy"'}>`,
-    i => {
+  strip($('div', g), photos, start, (p, i) => `<img src="${esc(p.url)}" alt="" decoding="async" ${i === start ? '' : 'loading="lazy"'}>`, {
+    seen: i => {
       $('.credit', g).innerHTML = credit(photos[i]);
     },
-  );
+  });
 }
 
 /** What puts my photos in order: every button is for a finger as well as the keyboard. Nothing without a photo. */

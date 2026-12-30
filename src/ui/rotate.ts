@@ -72,9 +72,9 @@ export const reducedMotion = (): MediaQueryList => matchMedia('(prefers-reduced-
 const connection = () => (navigator as Navigator & { connection?: Partial<EventTarget> & { saveData?: boolean } }).connection;
 
 /** The reader asked for less motion, or for less data. Read each time: either may change while the page is open. */
-const still = (): boolean => reducedMotion().matches || !!connection()?.saveData;
+export const still = (): boolean => reducedMotion().matches || !!connection()?.saveData;
 
-const offline = (): boolean => !navigator.onLine;
+export const offline = (): boolean => !navigator.onLine;
 
 /**
  * Turns the photo in `ph` to `img` as a die would, a quarter turn to a side at random. Each of the two faces has the
