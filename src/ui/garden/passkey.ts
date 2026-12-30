@@ -23,6 +23,8 @@ export class NoPrf extends Error {
 export class Already extends Error {}
 /** Cancelled, too late, or no passkey here: browsers do not say which. */
 export class NotGiven extends Error {}
+/** The question was taken back (`stopAsking`, or the browser): nobody refused anything. */
+export class Aborted extends NotGiven {}
 
 const LONGEST = 90_000;
 
@@ -49,7 +51,8 @@ const failed = (e: unknown): never => {
   const name = (e as Error)?.name;
   if (name === 'InvalidStateError') throw new Already();
   if (name === 'NotSupportedError' || name === 'SecurityError' || name === 'ConstraintError') throw new NoPrf();
-  if (name === 'NotAllowedError' || name === 'AbortError') throw new NotGiven();
+  if (name === 'AbortError') throw new Aborted();
+  if (name === 'NotAllowedError') throw new NotGiven();
   throw e;
 };
 /** In some password manager's copies: said only when the passkey itself says so (« backup eligible » and « backup state »). */
@@ -82,6 +85,15 @@ function secretOf(c: PublicKeyCredential, data: ArrayBuffer): Bytes | null {
   return verified ? bytesOf(c.getClientExtensionResults().prf?.results?.first) : null;
 }
 
+/** The question the device is asked, which can be taken back. */
+let pending: AbortController | null = null;
+/** Takes it back: the page or the door that asked is left, the garden is open, or something else is asked. */
+export function stopAsking(): void {
+  pending?.abort();
+  pending = null;
+}
+addEventListener('hashchange', stopAsking);
+
 /**
  * Makes a passkey on this device. `prf`: null when the secret is only given at the next question (`ask`), as some do.
  * `who`: a passkey made with the same one takes the place of the first, so it is another for each that may be of use.
@@ -93,6 +105,7 @@ export async function make(
   label: string,
   have: string[],
 ): Promise<Omit<DeviceSecret, 'prf'> & { prf: Bytes | null }> {
+  stopAsking();
   const c = (await navigator.credentials
     .create({
       publicKey: {
@@ -119,10 +132,17 @@ export async function make(
   void firstTime(device);
   return { device, prf, synced: isSynced(data) };
 }
-/** Asks one of these passkeys for its secret. To be called from a click. */
-export async function ask(garden: string, devices: string[]): Promise<DeviceSecret> {
-  const c = (await navigator.credentials
-    .get({
+/**
+ * Asks one of these passkeys for its secret. To be called from a click. One question at a time: it takes back the one before.
+ * `stays`: it is not taken back, since something under way waits for it (a passkey just made, a change of what opens a garden).
+ */
+export async function ask(garden: string, devices: string[], stays = false): Promise<DeviceSecret> {
+  stopAsking();
+  const asking = new AbortController(),
+    { signal } = asking;
+  if (!stays) pending = asking;
+  const answer = navigator.credentials.get({
+      signal,
       publicKey: {
         rpId: location.hostname,
         challenge: random(32),
@@ -132,8 +152,16 @@ export async function ask(garden: string, devices: string[]): Promise<DeviceSecr
         timeout: LONGEST,
         extensions: { prf: { eval: { first: prfInput(garden) } } },
       },
-    })
-    .catch(failed)) as PublicKeyCredential;
+    }) as Promise<PublicKeyCredential>,
+    // Some browsers and password managers go on whatever the signal says: the page does not wait for them.
+    left = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(new Aborted())));
+  // What they give too late is wiped, and of no use.
+  void answer
+    .then(c => signal.aborted && secretOf(c, (c.response as AuthenticatorAssertionResponse).authenticatorData)?.fill(0))
+    .catch(() => {});
+  const c = await Promise.race([answer.catch(failed), left]).finally(() => {
+    if (pending === asking) pending = null;
+  });
   const { authenticatorData: data, userHandle } = c.response as AuthenticatorAssertionResponse,
     prf = secretOf(c, data);
   if (!prf) throw new NoPrf();

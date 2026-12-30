@@ -35,6 +35,7 @@ import {
 } from './open.ts';
 import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
+import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
 import { acceptLoss, messagesOf } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
@@ -104,6 +105,8 @@ export function askCode(host: HTMLElement, code: string, button: MessageKey, the
 type Then = () => void | Promise<void>;
 /** The page asked for, behind the door it was given. */
 const through = async (g: Garden, who: string, then: Then): Promise<void> => {
+  // Opened by the passphrase while the device asks.
+  stopAsking();
   await opened(g, who);
   await then();
 };
@@ -180,6 +183,7 @@ export async function askDoor(): Promise<boolean> {
   addEventListener('hashchange', leave);
   const done = new Promise<boolean>(r => {
     g.onclose = () => {
+      stopAsking();
       removeEventListener('hashchange', leave);
       g.remove();
       r(!!mine());
@@ -338,6 +342,7 @@ function drawClosed(v: GardenView, all: GardensView, then: Then): void {
   wireOff(v.id);
   wireOpen(v, then);
   $('#gForgot').onclick = () => {
+    stopAsking();
     $('.card').innerHTML =
       `<h2>${h('garden.forgot')}</h2><p class="soft mt">${h('garden.forgotHint')}</p>${passForm('gReset', newPassFields(), h('garden.open'), { before: `<label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" ${APART} required autocapitalize="characters" spellcheck="false">` })}${v.devices.length ? `<p class="hint">${h('garden.deviceStay')}</p>` : ''}<p class="hint mt2">${h('garden.forgotAll')} ${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="chip" id="gOff">${h('garden.off')}</button>`;
     $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, v.id);

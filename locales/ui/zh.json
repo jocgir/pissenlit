@@ -658,7 +658,7 @@
   "garden.deviceNotMade": "未启用任何内容：请求已取消或超时。",
   "garden.deviceAlready": "此设备已能用列表中的某个通行密钥打开花园，可能是从其他设备同步来的。",
   "garden.deviceNoPrf": "此设备或浏览器无法以这种方式打开花园：它不提供所需的密钥。您的密码短语仍然有效。",
-  "garden.deviceWhyPrf": "通行密钥无法在此浏览器中打开花园：它在这里不提供所需的密钥。",
+  "garden.deviceWhyPrf": "通行密钥无法在此浏览器中打开花园：它没有提供解锁所需的信息。",
   "garden.deviceWhyNot": "上次在此浏览器中请求通行密钥时，花园没有打开。",
   "garden.deviceNoPrfMade": "此设备或浏览器无法以这种方式打开花园：它不提供所需的密钥。未启用任何内容。",
   "garden.deviceNone": "此设备或浏览器不提供这种打开方式。",

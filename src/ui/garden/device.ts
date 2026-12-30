@@ -5,6 +5,7 @@ import { longDate } from '../words.ts';
 import { GARDEN, type DeviceSlot } from '../../../shared/garden.ts';
 import { known } from '../session.ts';
 import {
+  Aborted,
   Already,
   ask,
   datedName,
@@ -50,9 +51,25 @@ export const words = <T>(p: Promise<T>, opening = false, alone = false): Promise
     throw said(e, opening, alone);
   });
 
-/** An answer that comes once signed out says nothing to the next account. */
-const keepLast = (l: Last): void => {
-  if (known()) setLast(l);
+/** Keeps how it goes for the account that asks now: an answer that comes once it is signed out says nothing to the next one. */
+const keeper = (): ((l: Last) => void) => {
+  const who = known()?.email;
+  return l => {
+    const s = known();
+    if (s?.signedIn && s.email === who) setLast(l);
+  };
+};
+/** Whether the page stays on screen from now until this is called: a locked screen or another app ends a question by itself. */
+const staysSeen = (): (() => boolean) => {
+  let yes = !document.hidden;
+  const gone = (): void => {
+    yes = false;
+  };
+  document.addEventListener('visibilitychange', gone);
+  return () => {
+    document.removeEventListener('visibilitychange', gone);
+    return yes;
+  };
 };
 
 /** Said before one is made: which one it is, and that the account's own stays. */
@@ -74,13 +91,14 @@ export async function newPasskey(
   have: string[],
   again: (second: () => Promise<DeviceSecret>) => void,
 ): Promise<DeviceSecret | null> {
-  const { prf, ...made } = await make(garden, who, title, have);
+  const keepLast = keeper(),
+    { prf, ...made } = await make(garden, who, title, have);
   if (prf) {
     keepLast('yes');
     return { ...made, prf };
   }
   const second = async (): Promise<DeviceSecret> => {
-    const s = await ask(garden, [made.device]).catch(e => {
+    const s = await ask(garden, [made.device], true).catch(e => {
       throw e instanceof NoPrf ? new NoPrf(true) : e;
     });
     keepLast('yes');
@@ -127,15 +145,18 @@ export async function wireDevice(
 ): Promise<void> {
   const box = $('#gKeyBox');
   if (!box) return;
-  const key = $<HTMLButtonElement>('#gKey'),
+  const here = location.hash,
+    keepLast = keeper(),
+    key = $<HTMLButtonElement>('#gKey'),
     first = !('quiet' in box.dataset);
   /**
    * It did not open: the passphrase comes first from now on, on this very page too. Only the button moves, never the form, so
    * that what is typed there stays. `told`: a message says what happened, and why is not read aloud on top of it.
    */
   const second = (last: Last, told: boolean): void => {
+    // An only way in is never second, and what it gives says nothing of the others.
+    if (alone || !box.isConnected || location.hash !== here) return;
     keepLast(last);
-    if (alone || !box.isConnected) return;
     const why = $('#gKeyWhy');
     if (!('quiet' in box.dataset)) {
       box.dataset.quiet = '';
@@ -153,14 +174,19 @@ export async function wireDevice(
     attempt(
       key,
       async () => {
+        const seen = staysSeen();
         const s = await ask(
           garden,
           devices.map(d => d.id),
         ).catch(e => {
-          // Anything else says nothing of the passkey.
-          if (e instanceof NoPrf || e instanceof NotGiven) second(e instanceof NoPrf ? 'cannot' : 'no', asked);
+          const stayed = seen();
+          if (e instanceof Aborted) return;
+          // Anything else says nothing of the passkey, nor does a refusal that nobody made.
+          if (e instanceof NoPrf) second('cannot', asked);
+          else if (e instanceof NotGiven && stayed) second('no', asked);
           if (asked) throw said(e, true, alone);
         });
+        seen();
         if (!s) return;
         try {
           const enter = await open(s).catch(e => {
@@ -183,7 +209,7 @@ export async function wireDevice(
   key.onclick = () => void go(true);
   const can = await possible();
   box.hidden = !can;
-  if (!box.isConnected) return;
+  if (!box.isConnected || location.hash !== here) return;
   if (!alone) {
     if (can) $('#gKeyWhy').hidden = false;
     // Without the button, the passphrase is the only way.

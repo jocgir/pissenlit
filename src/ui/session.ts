@@ -16,6 +16,8 @@ import { forgetList } from './store.ts';
 import { h, tx, lang, choose, useLang } from './lang.ts';
 
 let session: SessionView | null = null;
+/** Who was signed in last on this page: another account starts from nothing. */
+let last: string | null = null;
 /** Pissenlit's sign-in page, coming back to this page once signed in. */
 export const loginUrl = (_?: SessionView | null): string => {
   const here = location.hash.slice(1);
@@ -47,8 +49,9 @@ export async function getSession(): Promise<SessionView | 'down' | 'away'> {
   }
   // Signed in: without a lang cookie, the language chosen on the account (on another device) wins over the browser's.
   if (s.signedIn && choose(s.lang) !== lang()) await useLang(choose(s.lang));
-  // Signed out elsewhere, in another app or by the server: the next account starts from nothing.
-  if (!s.signedIn) setLast(null);
+  // Signed out elsewhere, in another app or by the server, or someone else since.
+  if (!s.signedIn || (last !== null && last !== s.email)) setLast(null);
+  if (s.signedIn) last = s.email;
   session = s;
   // An old account without a confirmed address: first, add one (the account page says why).
   if (s.signedIn && s.needsEmail && !/^#(account|signin)\b/.test(location.hash)) {

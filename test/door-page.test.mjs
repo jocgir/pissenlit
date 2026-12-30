@@ -51,6 +51,12 @@ const authenticator = async hasPrf =>
 /** False: it is asked, and says no, as when its question is cancelled. By a cookie, for the pages to come too. */
 const recognises = yes =>
   yes ? cdp('Network.deleteCookies', { name: 'refuses', url: site }) : cdp('Network.setCookie', { name: 'refuses', value: '1', url: site });
+/** The passkeys of the device, and the one that opens the garden of all these tests. */
+const keys = async () => (await cdp('WebAuthn.getCredentials', { authenticatorId: face })).credentials.map(c => c.credentialId);
+const julesKey = async () => {
+  const [slot] = (await readGardens(wireOf('jules'))).mine.devices;
+  return (await keys()).find(id => Buffer.from(id, 'base64').toString('base64url') === slot.id);
+};
 /** The finger of a phone, or the mouse of a computer. */
 const phone = enabled => cdp('Emulation.setTouchEmulationEnabled', { enabled, maxTouchPoints: enabled ? 5 : 1 });
 /** What is known in this browser of how it went. */
@@ -77,7 +83,7 @@ before(async () => {
   if (skip) return;
   await buildUi();
   app = await startApp(
-    ['jules', 'fanny', 'max'],
+    ['jules', 'fanny', 'max', 'lea'],
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
       ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);
@@ -251,8 +257,8 @@ test('a guest whose passkey is the only way in: its button first, and asked by i
   await recognises(false);
   const r =
     await page(`q('[data-shut]').click(); ${DOOR} q('#toast').textContent = ''; q('#gKey').click(); await until(() => q('#toast').textContent);
-    return [q('#gKey').className, !!q('#gPass'), !!q('#gKeyWhy')]`);
-  assert.deepEqual(r, ['btn', false, false]);
+    return [q('#gKey').className, !!q('#gPass'), !!q('#gKeyWhy'), localStorage.getItem('${KEY}')]`);
+  assert.deepEqual(r, ['btn', false, false, 'yes'], 'its refusal says nothing of the other gardens');
 });
 
 test('the door in every language, light and dark, on a phone: whole, and its link large enough for a finger', { skip }, async () => {
@@ -331,11 +337,121 @@ test('a passkey made where the secret comes as a list: turned on at once, and it
   assert.equal((await readGardens(wireOf('fanny'))).mine.id, hers.id);
 });
 
+/**
+ * A device that answers when the test says so, and that never listens to the page, as some password managers do: `no()`, or
+ * `give()` the true answer, its secret as a list to see what becomes of it. `signals`: those of its questions.
+ */
+const held = `{ const real = navigator.credentials.get.bind(navigator.credentials); window.signals = [];
+  navigator.credentials.get = o => { signals.push(o.signal); return new Promise((ok, no) => { window.no = (name = 'NotAllowedError') => no(new DOMException('no', name));
+    window.give = async () => { const c = await real({ publicKey: o.publicKey }), was = c.getClientExtensionResults(), first = [...new Uint8Array(was.prf.results.first)];
+      window.given = first; c.getClientExtensionResults = () => ({ prf: { results: { first } } }); ok(c); await wait(300); }; }); }; }`;
+const ASKED = `await until(() => window.signals?.length);`;
+const STATE = `return [localStorage.getItem('${KEY}'), 'quiet' in q('#gKeyBox').dataset, q('#gKey').disabled];`;
+
+test('a refusal that nobody made counts for nothing: the screen locked, or the question ended by the browser', { skip }, async () => {
+  await keep('yes');
+  const seen = yes =>
+    `Object.defineProperty(document, 'hidden', { value: ${!yes}, configurable: true }); document.dispatchEvent(new Event('visibilitychange'));`;
+  assert.deepEqual(await touchTile(`${ASKED} ${seen(false)} no(); await wait(100); ${seen(true)} ${STATE}`, held), ['yes', false, false]);
+  // Out of sight for a moment only.
+  assert.deepEqual(await touchTile(`${ASKED} ${seen(false)} ${seen(true)} no(); await wait(100); ${STATE}`, held), ['yes', false, false]);
+  assert.deepEqual(await touchTile(`${ASKED} no('AbortError'); await wait(100); ${STATE}`, held), ['yes', false, false]);
+  // In sight all along, it is one.
+  assert.deepEqual(await touchTile(`${ASKED} no(); await wait(100); ${STATE}`, held), ['no', true, false]);
+});
+
+test('the question is taken back once the page, the door or the dialog is left, and a late secret is wiped', { skip }, async () => {
+  const late = `const was = signals[0].aborted; await give(); return [was, given.every(n => n === 0), !!q('[data-shut]'), localStorage.getItem('${KEY}')];`;
+  await keep('yes');
+  assert.deepEqual(await touchTile(`${ASKED} await go('settings', '#cats'); ${late}`, held), [true, true, false, 'yes']);
+  assert.deepEqual(await touchTile(`${ASKED} q('#gForgot').click(); ${late}`, held), [true, true, false, 'yes']);
+  await visit(`${site}/#new&c=joy`, '#category');
+  assert.deepEqual(
+    await page(`${held} const m = q('#category'); m.value = 'garden'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true }));
+      ${ASKED} q('dialog [data-no]').click(); await until(() => !q('dialog')); ${late}`),
+    [true, true, false, 'yes'],
+  );
+  // Opened by the passphrase meanwhile: it stays the one that is open, and nothing is said.
+  assert.deepEqual(await touchTile(`${ASKED} ${byHand} ${late}`, held), [true, true, true, 'yes']);
+  assert.equal(await page(`return q('#toast').classList.contains('on')`), false);
+  // Refused once left: nothing either.
+  assert.deepEqual(
+    await touchTile(`${ASKED} await go('settings', '#cats'); no(); await wait(100); return localStorage.getItem('${KEY}')`, held),
+    'yes',
+  );
+});
+
+test('one question at a time: the door drawn again takes back the first one', { skip }, async () => {
+  await keep('yes');
+  const r = await touchTile(
+    `${ASKED} const first = q('#gKeyBox'); dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })); await until(() => q('#gKeyBox') && q('#gKeyBox') !== first && !q('#gKeyBox').hidden);
+      if (signals.length < 2) q('#gKey').click(); await until(() => signals.length === 2); return signals.map(x => x.aborted)`,
+    held,
+  );
+  assert.deepEqual(r, [true, false]);
+});
+
+test('taken back for good in the browser itself: the device can be asked again at once', { skip }, async () => {
+  const touches = enabled => cdp('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId: face, enabled });
+  await keep('yes');
+  await touches(false);
+  try {
+    await touchTile(`await until(() => asks === 1); await wait(100); ${byHand} q('[data-shut]').click(); ${DOOR}`);
+  } finally {
+    await touches(true);
+  }
+  assert.deepEqual(await page(`q('#gKey').click(); ${OPEN}`), [2, 'yes']);
+});
+
+test('the end of the making of a passkey is not taken back when the page is left', { skip }, async () => {
+  await visit(`${site}/#garden&step=device-add`, '#gOpen');
+  const r =
+    await page(`${byHand} await until(() => q('#gPresent')); type('#gNow', ${JSON.stringify(PASS)}); q('#gPresent .btn').click(); await until(() => q('#gDeviceName'));
+    navigator.credentials.create = async () => ({ rawId: new Uint8Array(16).buffer, response: { getAuthenticatorData: () => new Uint8Array(37).buffer }, getClientExtensionResults: () => ({ prf: { enabled: true } }) });
+    ${held} q('#gDevice .btn').click(); ${ASKED} await go('settings', '#cats'); const left = signals[0].aborted; no(); await wait(100); return left`);
+  assert.equal(r, false);
+});
+
+test('a true secret from an answer that verified nobody opens nothing', { skip }, async () => {
+  const unverified = `{ const real = navigator.credentials.get.bind(navigator.credentials); navigator.credentials.get = async o => { const c = await real(o), data = new Uint8Array(c.response.authenticatorData).slice();
+    window.flags = data[32]; data[32] &= ~4; return { rawId: c.rawId, response: { authenticatorData: data.buffer, userHandle: c.response.userHandle }, getClientExtensionResults: () => c.getClientExtensionResults() }; }; }`;
+  const r = await touchTile(
+    `${DOOR} ${unverified} q('#gKey').click(); await until(() => q('#toast').textContent && !q('#gKey').disabled); window.was = flags & 4; ${LOOK}`,
+  );
+  assert.deepEqual([r.kept, r.open, await page('return was')], ['cannot', false, 4]);
+});
+
+test('an answer that comes once signed out, or an account that changed: nothing is known for the next one', { skip }, async () => {
+  await createGarden(wireOf('lea'), none, PASS, newCode());
+  // Chrome's device holds three passkeys: those of the tests before make room.
+  for (const c of await keys())
+    if (c !== (await julesKey())) await cdp('WebAuthn.removeCredential', { authenticatorId: face, credentialId: c });
+  await as('lea');
+  await visit(`${site}/#garden&step=device-add`, '#gOpen');
+  const r =
+    await page(`${byHand} await until(() => q('#gPresent')); type('#gNow', ${JSON.stringify(PASS)}); q('#gPresent .btn').click(); await until(() => q('#gDeviceName'));
+    const real = navigator.credentials.create.bind(navigator.credentials); let answer; const wait1 = new Promise(r => (answer = r)); window.made = false;
+    navigator.credentials.create = async o => { const c = await real(o); made = true; await wait1; return c; };
+    q('#gDevice .btn').click(); await until(() => made); q('[data-signout]').click(); await until(() => q('a[href^="#signin"]')); await settled(); answer(); await wait(300); return localStorage.getItem('${KEY}')`);
+  assert.equal(r, null);
+  // Someone else since, on a page that was not loaded again: seen when the session is next read.
+  await as('jules');
+  await visit(`${site}/#manage=PG`, '#gm-name');
+  await keep('no');
+  const read =
+    email => `{ const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (!String(u).endsWith('/session')) return r;
+      window.reads = (window.reads ?? 0) + 1; return new Response(JSON.stringify({ ...(await r.json()), email: '${email}' })); }; }
+    type('#gm-name', 'Famille Tremblay '); q('[data-gm=rename]').requestSubmit(); await settled(); await go('', '.tiles'); await until(() => window.reads); return localStorage.getItem('${KEY}')`;
+  assert.equal(await page(read('jules@exemple.test')), 'no', 'the same one');
+  await visit(`${site}/#manage=PG`, '#gm-name');
+  assert.equal(await page(read('fanny@exemple.test')), null);
+  assert.ok(!(await page('return JSON.stringify({ ...localStorage })')).includes('exemple'));
+});
+
 // The last one: it takes the device's passkey elsewhere.
 test('a browser that has the passkey, but not its secret: asked once at most, then never again by itself', { skip }, async () => {
-  const [slot] = (await readGardens(wireOf('jules'))).mine.devices,
-    all = (await cdp('WebAuthn.getCredentials', { authenticatorId: face })).credentials,
-    key = all.find(c => Buffer.from(c.credentialId, 'base64').toString('base64url') === slot.id);
+  const id = await julesKey(),
+    key = (await cdp('WebAuthn.getCredentials', { authenticatorId: face })).credentials.find(c => c.credentialId === id);
   await cdp('WebAuthn.removeVirtualAuthenticator', { authenticatorId: face });
   face = await authenticator(false);
   const { credentialId, isResidentCredential, rpId, privateKey, userHandle, signCount } = key;
@@ -346,7 +462,7 @@ test('a browser that has the passkey, but not its secret: asked once at most, th
   // As it was on a computer before: asked by itself.
   await keep('yes');
   const r = await touchTile(`await until(() => q('#gKeyBox') && 'quiet' in q('#gKeyBox').dataset); ${PRESENT} ${LOOK}`);
-  assert.deepEqual({ ...r, why: /secret/.test(r.why) }, { ...first, asks: 1, why: true, kept: 'cannot' });
+  assert.deepEqual({ ...r, why: /unlock/.test(r.why) }, { ...first, asks: 1, why: true, kept: 'cannot' });
   for (const on of [false, true]) {
     await phone(on);
     assert.deepEqual(await touchTile(`${DOOR} ${PRESENT} ${LOOK}`), { ...r, asks: 0 });
