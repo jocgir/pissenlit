@@ -194,6 +194,30 @@ test('closed while it is asked again: what was typed comes back, for one more ti
   assert.deepEqual([content.memory, content.times.map(t => [t.on, t.memory])], ['un', [['2023', 'mots en cours']]]);
 });
 
+test('« write over it » asked for another field: the time replaced meanwhile is still not written over', { skip }, async () => {
+  const first = {
+    title: 'Pendant',
+    text: '',
+    since: UNKNOWN,
+    status: 'done',
+    doneOn: '2020-05-04',
+    memory: 'un',
+    created: '2026-01-02T03:04:05.000Z',
+  };
+  await (await now()).save(null, 0, first, []);
+  await open('c=garden');
+  await page(enter);
+  await page("await edit('Pendant'); type('#memory', 'un, corrigé'); type('#title', 'Pendant, ici')");
+  let e = await entryOf('Pendant');
+  await (await now()).save(e.id, e.version, { ...e.content, title: 'Pendant, ailleurs' }, []);
+  await page("save(); await until(() => q('dialog [data-over]'))");
+  e = await entryOf('Pendant, ailleurs');
+  await (await now()).save(e.id, e.version, { ...e.content, doneOn: '2022', memory: 'deux', first: 'abcdefghijklmnop' }, []);
+  await page("q('dialog [data-over]').click(); await settled()");
+  const { content } = await entryOf('Pendant, ailleurs');
+  assert.deepEqual([content.memory, content.doneOn], ['deux', '2022']);
+});
+
 test('a form begun for a time since removed does not give its words to the one in its place', { skip }, async () => {
   const { id } = await plant('Brouillon');
   await open('edit=' + id, '#memory');
@@ -235,30 +259,6 @@ test('in a locked category, a time changed here and replaced elsewhere: both may
   assert.equal(over, false);
   const all = [...(await now()).entries.values()].filter(x => x.content.title === 'Ailleurs').map(x => x.content.memory);
   assert.deepEqual(all.sort(), ['deux', 'un, corrigé']);
-});
-
-test('« write over it » asked for another field: the time replaced meanwhile is still not written over', { skip }, async () => {
-  const first = {
-    title: 'Pendant',
-    text: '',
-    since: UNKNOWN,
-    status: 'done',
-    doneOn: '2020-05-04',
-    memory: 'un',
-    created: '2026-01-02T03:04:05.000Z',
-  };
-  await (await now()).save(null, 0, first, []);
-  await open('c=garden');
-  await page(enter);
-  await page("await edit('Pendant'); type('#memory', 'un, corrigé'); type('#title', 'Pendant, ici')");
-  let e = await entryOf('Pendant');
-  await (await now()).save(e.id, e.version, { ...e.content, title: 'Pendant, ailleurs' }, []);
-  await page("save(); await until(() => q('dialog [data-over]'))");
-  e = await entryOf('Pendant, ailleurs');
-  await (await now()).save(e.id, e.version, { ...e.content, doneOn: '2022', memory: 'deux', first: 'abcdefghijklmnop' }, []);
-  await page("q('dialog [data-over]').click(); await settled()");
-  const { content } = await entryOf('Pendant, ailleurs');
-  assert.deepEqual([content.memory, content.doneOn], ['deux', '2022']);
 });
 
 test('« I would like to do it again »: it stays among the dreams to come, and in a locked category too', { skip }, async () => {
