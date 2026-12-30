@@ -19,6 +19,9 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   shows all those of its dreams and of their memories, and its drawing only when there is none.
   On a dream's page they follow one another until the reader stops them or picks one. The settings make both faster, slower or
   still, on this device.
+- **From one dream to the next**: two buttons, or a finger that slides anywhere but on the photos, in the order of the list one
+  came from (a category, a search, the whole list). It stops at both ends, and « back » returns to that list, where it was left. A locked
+  category's dreams follow one another only among themselves.
 - **A journal** per dream, for its owner alone.
 - **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
   Photos app. The garden never asks the server for an image by its address. « Paste a photo » does it

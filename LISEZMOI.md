@@ -20,6 +20,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement
   quand il n'y en a aucune. Sur la page d'un rêve, elles se suivent jusqu'à ce qu'on les arrête ou qu'on en
   choisisse une. Les réglages rendent les deux plus rapides, plus lentes ou immobiles, sur cet appareil.
+- **D'un rêve à l'autre** : deux boutons, ou un doigt qui glisse ailleurs que sur les photos, dans l'ordre de la liste d'où l'on
+  vient (une catégorie, une recherche, toute la liste). La suite s'arrête aux deux bouts, et « Retour » ramène à cette liste, là où on l'a
+  quittée. Les rêves d'une catégorie verrouillée ne se suivent qu'entre eux.
 - **Un journal** par rêve, pour son propriétaire seulement.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
   reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse. « Coller une photo » le fait

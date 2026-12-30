@@ -511,6 +511,30 @@ textarea {
   font-size: 14px;
   margin: 6px 0 0;
 }
+/* From one dream to the next. */
+.ways {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 10px 0 14px;
+  color: var(--soft);
+  font-weight: 700;
+  text-align: center;
+}
+main:has(.ways) {
+  /* A finger that slides sideways is this page's; up, down and the zoom stay the browser's. */
+  touch-action: pan-y pinch-zoom;
+  overflow-x: clip;
+}
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* What only a computer does: a mouse, and windows to drag from. */
 .computer {
   display: none;
