@@ -132,11 +132,12 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
       shares: shares.get('') ?? [],
       hidden: hidden.filter(isCategory),
       link: list.link,
+      follow: !!list.follow,
       garden: garden && { at: gardenPlace(list, all), hidden: hidden.includes(GARDEN_ID) },
     },
   } satisfies ListView);
 }
-/** PUT /api/list { shares?, hidden?, order?, hideGarden? } */
+/** PUT /api/list { shares?, hidden?, order?, hideGarden?, follow? } */
 export async function saveList(env: Env, req: Request, b: Body): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
@@ -152,6 +153,9 @@ export async function saveList(env: Env, req: Request, b: Body): Promise<Respons
   }
   if (Array.isArray(b.order))
     stmts.push(env.DB.prepare('UPDATE dream_lists SET category_order=? WHERE owner=?').bind(await orderIn(env, list, b.order), me.id));
+  // For the dreams to come only: no dream there is changes.
+  if (typeof b.follow === 'boolean')
+    stmts.push(env.DB.prepare('UPDATE dream_lists SET follow=? WHERE owner=?').bind(b.follow ? 1 : 0, me.id));
   if (stmts.length) await env.DB.batch(stmts);
   return json({ ok: true });
 }
@@ -272,7 +276,7 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
   await myList(env, me);
   const id = rid(),
     at = now(),
-    // Private unless it is said otherwise; the table's own default is another one, from before.
+    // Private unless it is said otherwise, whatever `follow` says: that one is for the form. The table's own default is another one, from before.
     c = { audience: 'private', ...(await columns(env, me, b)), id, owner: me.id, created: at, updated: at };
   if (b.created !== undefined) c.created = pastTime(b.created, at);
   const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares),

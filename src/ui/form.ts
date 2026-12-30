@@ -1,7 +1,7 @@
 // A dream's form: a new one (#new[&c=category]) or one of mine (#edit=id). What is typed is kept in this browser until it
 // is saved or cancelled; saving a dream sends only what changed, so another device's changes are left alone. In the garden, or
 // about to go there, what is typed is kept in the open garden's memory only (garden/open.ts).
-import type { Dream, DreamInput } from '../../shared/api.ts';
+import type { Dream, DreamInput, ListView } from '../../shared/api.ts';
 import {
   aboutSince,
   agoOf,
@@ -34,7 +34,7 @@ import { go, redraw } from './nav.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { pickerValue, sharePicker, wirePickers } from './share.ts';
 import { create, href, MINE, shareGroups, update } from './store.ts';
-import { listNames, sinceText, today } from './words.ts';
+import { firstAudience, listSeers, sinceText, today } from './words.ts';
 
 const thisYear = (): number => new Date().getFullYear();
 const checked = (name: string): string => $<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? '';
@@ -88,6 +88,13 @@ export function syncSince(): void {
   $('#sSay').textContent = bad || sinceText(sinceValue());
 }
 
+const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
+  `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(checked === v)}><span>${title}<small>${hint}</small></span></label>`;
+/** Who can see a dream: like my list, with whom that is; `some`, the choice of certain people; or me alone. */
+export const audienceField = (list: ListView, audience: Audience, some = ''): string =>
+  `<fieldset class="plain" id="audience"><legend>${h('form.audience')}</legend>${radio('list', audience, h('form.asList'), esc(listSeers(list) || tx('form.nobodyYet')))}${some}${radio('private', audience, h('form.private'), h('form.privateHint'))}</fieldset>`;
+export const audienceValue = (): Audience => checked('audience') as Audience;
+
 const read = (): Draft =>
   Object.fromEntries(
     $$<HTMLInputElement>('#dreamForm :is(input, select, textarea)')
@@ -103,7 +110,7 @@ function write(d: Draft): void {
 }
 /** What the form holds, as the API takes it. */
 function input(isDone: boolean): DreamInput {
-  const audience = checked('audience') as Audience,
+  const audience = audienceValue(),
     // The garden is shared as a whole, and what comes out of it is private.
     apart = $('#audience').hidden;
   return {
@@ -149,11 +156,9 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // As it was when it was begun: only what is changed here is sent.
     e: Partial<Dream> = (secret && kept?.base) || d || {},
     done = e.status === 'done',
-    audience = e.own?.audience ?? 'private',
     inCategory = d ? placeIn(o.list.categories, d) : (o.list.categories.find(c => c.id === category)?.id ?? 'travel'),
+    audience = d ? (e.own?.audience ?? 'private') : firstAudience(o.list),
     back = d ? href(MINE, 'd', d.id) : href(MINE);
-  const radio = (v: Audience, title: string, hint: string): string =>
-    `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(audience === v)}><span>${title}<small>${hint}</small></span></label>`;
   pageTitle(tx(d ? 'form.edit' : 'form.new'));
   app.innerHTML = `${top(o.nav)}<main class="wrap narrow"><h1>${h(d ? 'form.edit' : 'form.new')}</h1><form id="dreamForm">
   <label class="f" for="title">${h('form.title')}</label><input type="text" id="title" required maxlength="${LIMITS.title}" value="${esc(e.title)}" placeholder="${h('form.titleHint')}">
@@ -173,7 +178,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>${dropHint()}`}
   <p class="notice mt" id="apart" hidden></p>
-  <fieldset class="plain" id="audience"><legend>${h('form.audience')}</legend>${radio('list', h('form.asList'), esc(listNames(o.list)))}${groups.length ? radio('some', h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>${radio('private', h('form.private'), h('form.privateHint'))}</fieldset>
+  ${audienceField(o.list, audience, `${groups.length ? radio('some', audience, h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>`)}
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
   const f = $<HTMLFormElement>('#dreamForm'),
@@ -190,16 +195,22 @@ export async function viewForm(id: string | null, category: string | null): Prom
     $('main').toggleAttribute('data-garden', apart);
     f.autocomplete = apart ? 'off' : 'on';
     f.spellcheck = !apart;
+    // Written in the garden, a new dream that leaves it before it is saved does not become visible for that.
+    if (into && !d && mine()) $<HTMLInputElement>('#a-private').checked = true;
     $('#some').hidden = checked('audience') !== 'some';
     wirePickers();
   };
   sync();
   const before = input(done),
-    draft = kept?.fields ?? readDraft(draftKey);
+    draft = kept?.fields ?? readDraft(draftKey),
+    /** What the form started on when this was begun. */
+    first = typeof draft?.first === 'string' ? draft.first : audience;
   if (draft) {
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
     write(draft);
+    // It said « like my list » by itself, and new dreams no longer do.
+    if (!d && first === 'list' && audience === 'private' && audienceValue() === 'list') $<HTMLInputElement>('#a-private').checked = true;
     // The one chosen then is gone.
     if (!val('#category')) $<HTMLSelectElement>('#category').value = inCategory;
     sync();
@@ -219,7 +230,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // « New category… » only asks for one: the menu goes back at once (category.ts).
     if (menu.value === NEW) return;
     sync();
-    const fields = { ...read(), v: '2' };
+    const fields = { ...read(), v: '2', first };
     if (!secret && !isLocked(menu.value) && (own || !readDraft(draftKey))) {
       own = true;
       dropSecret(draftKey);

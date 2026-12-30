@@ -446,6 +446,28 @@ test('changing one thing leaves the rest; a dream done needs its day', async () 
   await ok('PUT', p, { audience: 'list' }, JULES);
 });
 
+test('new dreams may start on « like my list »: a choice kept with the list, which the server applies to nothing', async () => {
+  const follows = async who => (await ok('GET', '/list', null, who)).own.follow;
+  const all = async () => (await ok('GET', '/list', null, JULES)).dreams.map(d => [d.id, d.own.audience, d.own.updated]);
+  assert.deepEqual([await follows(JULES), await follows(FANNY)], [false, false], 'off until it is asked for');
+  const before = await all(),
+    fanny = await seen(FANNY);
+  await ok('PUT', '/list', { follow: true }, JULES);
+  await ok('PUT', '/list', { follow: 'no' }, JULES);
+  assert.deepEqual([await follows(JULES), await follows(FANNY)], [true, false], 'each for their own list');
+  assert.deepEqual([await all(), await seen(FANNY)], [before, fanny], 'no dream there is changes');
+  // A page from before, or anything that does not say: private.
+  const d = await ok('POST', '/dreams', { title: 'Sans rien dire', category: 'joy', since: year }, JULES),
+    find = await ok('POST', '/dreams', { title: 'Trouvé', category: 'joy', since: year, inbox: true, audience: 'list' }, JULES);
+  assert.equal(d.own.audience, 'private');
+  assert.deepEqual(await seen(FANNY), fanny, 'nor one to sort, until it is');
+  own(`DELETE FROM dreams WHERE id IN ('${d.id}','${find.id}')`);
+  // Only their owner is told.
+  assert.equal((await ok('GET', '/list/as/m-fan', null, JULES)).own, undefined);
+  await ok('PUT', '/list', { follow: false }, JULES);
+  assert.equal(await follows(JULES), false);
+});
+
 test('a new dream is private unless it says otherwise; private ones are made visible by choice, several at once', async () => {
   const add = async (title, more) => ok('POST', '/dreams', { title, category: 'joy', since: year, ...more }, JULES);
   const before = await seen(FANNY),

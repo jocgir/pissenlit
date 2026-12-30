@@ -11,7 +11,7 @@ import { go, redraw } from './nav.ts';
 import { personMenu, wirePerson } from './person.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, href, load, MINE, shareGroups } from './store.ts';
-import { listNames, whoSees } from './words.ts';
+import { listNames, listSeers, whoSees } from './words.ts';
 
 const key = (t: ShareTarget): string => t.kind + ':' + t.id;
 const box = (kind: ShareKind, id: string, on: boolean): string =>
@@ -57,6 +57,44 @@ const openTo = (list: ListView): string => {
   if (!shares.length && !link) return tx('share.openLater');
   return [shares.length && tx('share.openTo', { names: listNames(list) }), link && tx('who.listLink')].filter(Boolean).join('. ');
 };
+/** Who will see the dreams to come. */
+const followTo = (list: ListView): string => {
+  const names = listSeers(list);
+  return names ? tx('share.followTo', { names }) : tx('share.followLater');
+};
+/** Whether my new dreams follow my list; turned on, those already there are shown the way, none ticked. */
+const follow = (list: ListView): string =>
+  `<div id="follow"><label class="chk"><input type="checkbox" ${list.own!.follow ? 'checked' : ''}><span>${h('share.follow')}<small data-to>${esc(followTo(list))}</small></span></label><p class="hint">${h('share.followHint')}</p><div role="status"></div></div>`;
+function bindFollow(privates: number): void {
+  const c = $<HTMLInputElement>('#follow input'),
+    said = $('#follow [role=status]');
+  let saving = Promise.resolve();
+  c.onchange = () => {
+    const on = c.checked;
+    said.innerHTML = '';
+    saving = saving.then(() =>
+      busy(null, async () => {
+        try {
+          forgetList();
+          await api('PUT', '/list', { follow: on });
+        } catch (e) {
+          c.checked = !on;
+          throw e;
+        } finally {
+          forgetList();
+        }
+        if (!on || !c.checked || !privates || !said.isConnected) return;
+        said.innerHTML = `<p>${h('share.followKept')}</p><button type="button" class="chip">${h('share.choose')}</button>`;
+        $('button', said).onclick = () => {
+          const d = $<HTMLDetailsElement>('#privates details');
+          d.open = true;
+          d.scrollIntoView({ block: 'center' });
+          $('summary', d).focus();
+        };
+      }),
+    );
+  };
+}
 /** The private dreams, said before anything is shared: how many, and those to make visible, none ticked. */
 function privateOnes(list: ListView, dreams: Dream[], total: number): string {
   if (!dreams.length) return '';
@@ -104,7 +142,7 @@ export async function viewShare(): Promise<void> {
     some = dreams.filter(d => d.own!.audience === 'some');
   pageTitle(tx('share.title'));
   app.innerHTML = `${top(navLinks(known(), 'share'))}<main class="wrap"><h1>${h('share.title')}</h1><p class="intro">${h('share.intro')}</p>${privateOnes(o.list, privates, dreams.length)}<div class="two">
-  <section class="card"><h2>${h('share.with')}</h2>${groups.length ? `<div id="with">${sharePicker(groups, shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}</section>
+  <section class="card"><h2>${h('share.with')}</h2>${groups.length ? `<div id="with">${sharePicker(groups, shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}${follow(o.list)}</section>
   <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${
     link
       ? `<p class="url"><b>${esc(address)}</b></p><div class="row"><button type="button" class="btn" id="copyLink">${h('share.copyLink')}</button><button type="button" class="btn ghost" id="endLink">${h('share.endLink')}</button></div><p class="hint">${h('share.endLinkHint')}</p>`
@@ -118,6 +156,7 @@ export async function viewShare(): Promise<void> {
   ${some.length ? `<h2 class="mt2">${h('share.exceptions')}</h2>${cards(some, MINE, d => whoSees(d, o.list))}` : ''}</main>${footer()}`;
   wirePickers();
   bindPrivates();
+  bindFollow(privates.length);
   if ($('#with')) {
     // One save at a time, in order: the last one sent is what is on screen.
     let saving = Promise.resolve();
@@ -136,7 +175,9 @@ export async function viewShare(): Promise<void> {
               .join(' '),
             5000,
           );
-          if ($('#openTo')) $('#openTo').textContent = openTo(await load(MINE));
+          const now = await load(MINE);
+          if ($('#openTo')) $('#openTo').textContent = openTo(now);
+          if ($('#follow')) $('#follow [data-to]').textContent = followTo(now);
         }),
       );
     };

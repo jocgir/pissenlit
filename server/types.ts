@@ -52,6 +52,8 @@ export interface ListRow {
   name: string;
   link: string | null;
   hidden: string;
+  /** 1 when the form of a new dream starts on « like my list ». */
+  follow: number;
   names: string;
   category_order: string;
 }

@@ -26,6 +26,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   in the system's Share menu.
 - **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
   secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
+  A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
   « See as… » shows what someone really sees.
 - **Locked categories** (optional): any category can be locked. Its dreams and its name are encrypted on the device, behind
   one door for all of them, the garden; once open, they are categories like the others. See below.
@@ -40,7 +41,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 | for certain people | yes | no | yes | no |
 | private, to sort, or deleted | yes | no | no | no |
 
-A new dream is private until its owner says otherwise. Only the owner changes anything. The journal never leaves for anyone else. Who is in a group is read at each request:
+A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal never leaves for anyone else. Who is in a group is read at each request:
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
 

@@ -1,6 +1,6 @@
 // A dream in words and pictures: since when, its dates, whom it is shared with, the picture that stands for it.
 import type { Dream, ListView, Photo } from '../../shared/api.ts';
-import { aboutLong, isCategory, placeIn, yearsSince, type Category, type Since } from '../../shared/dream.ts';
+import { aboutLong, isCategory, placeIn, yearsSince, type Audience, type Category, type Since } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { esc } from './dom.ts';
 import { lang, tx } from './lang.ts';
@@ -62,17 +62,24 @@ export const cover = (d: Dream): string => pictures(d)[0];
 export const picture = (src: string, later = false): string =>
   `<img src="${esc(src)}" alt="" decoding="async"${later ? ' loading="lazy"' : ''}>`;
 
-const names = (l: { name: string }[]): string =>
+export const namesOf = (l: { name: string }[]): string =>
   new Intl.ListFormat(locale(lang()), { type: 'conjunction' }).format([...new Set(l.map(s => s.name))]);
 /** Who sees one of my dreams, in a sentence. Plain text. */
 export function whoSees(d: Dream, list: ListView): string {
   const own = d.own!;
   if (own.inbox) return tx('who.inbox');
   if (own.audience === 'private') return tx('who.private');
-  if (own.audience === 'some') return own.shares.length ? tx('who.some', { names: names(own.shares) }) : tx('who.someNobody');
+  if (own.audience === 'some') return own.shares.length ? tx('who.some', { names: namesOf(own.shares) }) : tx('who.someNobody');
   const l = list.own!;
-  return (l.shares.length ? tx('who.list', { names: names(l.shares) }) : tx('who.listNobody')) + (l.link ? '. ' + tx('who.listLink') : '');
+  return (
+    (l.shares.length ? tx('who.list', { names: namesOf(l.shares) }) : tx('who.listNobody')) + (l.link ? '. ' + tx('who.listLink') : '')
+  );
 }
-export const listNames = (list: ListView): string => (list.own?.shares.length ? names(list.own.shares) : tx('form.nobodyYet'));
+export const listNames = (list: ListView): string => (list.own?.shares.length ? namesOf(list.own.shares) : tx('form.nobodyYet'));
+/** Everyone who sees what follows my list, the secret link's included; empty when nobody does yet. */
+export const listSeers = (list: ListView): string =>
+  namesOf([...(list.own?.shares ?? []), ...(list.own?.link ? [{ name: tx('who.anyLink') }] : [])]);
+/** Who sees a new dream unless its owner says otherwise. */
+export const firstAudience = (list: ListView): Audience => (list.own?.follow ? 'list' : 'private');
 /** Text to compare in a search: no accents, no capitals. */
 export const flat = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
