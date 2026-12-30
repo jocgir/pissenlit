@@ -1,34 +1,41 @@
-// What is done with an open garden: its passphrase, its recovery code and its backups, common to every locked category; and, for
-// each, the one person it is open to, its bin, and what makes it an ordinary one again. A guest finds only their own passphrase here.
+// What is done with an open garden: a menu, and a step for each thing (steps.ts). The passphrase, the recovery code, the devices
+// and the backups are common to every locked category; each has the one person it is open to, its bin, and what makes it an
+// ordinary one again. A guest finds only what is theirs.
 import type { PartnerView } from '../../../shared/api.ts';
 import { api } from '../api.ts';
-import { $, $$, app, copy, esc, oops, toast, val } from '../dom.ts';
-import { h, tx } from '../lang.ts';
-import { known } from '../session.ts';
+import { $, $$, copy, esc, oops, toast, val } from '../dom.ts';
+import { h, tx, type MessageKey } from '../lang.ts';
+import { fatal } from '../layout.ts';
+import { known, navLinks } from '../session.ts';
 import { longDate, today } from '../words.ts';
 import { GARDEN, type GardenGuest, type GuestView, type Whom } from '../../../shared/garden.ts';
 import { go, redraw } from '../nav.ts';
 import { makeBackup, NotBackup, openBackupWith, restoreAll } from './backup.ts';
 import { sure, unlockCategory } from './convert.ts';
 import { newCode } from './crypto.ts';
-import { drawDevices, words } from './device.ts';
+import { drawDevices, nameDevice, words } from './device.ts';
 import { ask } from './passkey.ts';
 import { inviteLink } from '../invite.ts';
 import { qrPicture } from './qr.ts';
+import { revealBox } from './reveal.ts';
 import {
   changeGuestPassphrase,
   changeGuestWay,
   changeKeys,
   type GuestSecret,
   masterOf,
+  openTheirs,
   readGardens,
   type Garden,
+  type Secret,
   Unread,
   unsure,
+  type Wire,
 } from './vault.ts';
-import { APART, askCode, askDoor, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
+import { APART, askCode, askDoor, codeBox, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
-import { attempt, catOf, mine, nameOf, opened, ring, setGuest, whoOf } from './open.ts';
+import { attempt, catOf, garden, mine, nameOf, opened, ring, setGuest, whoOf } from './open.ts';
+import { askPresent, at, card, type Choice, commit, drawStep, menu, page, stepOf, titled, tried, underWay } from './steps.ts';
 import { seen, wire } from './wire.ts';
 
 const button = (f: string): HTMLButtonElement => $<HTMLButtonElement>(`#${f} .btn`);
@@ -38,110 +45,244 @@ const submit = (id: string, fn: () => void): void => {
     fn();
   };
 };
-const card = (title: string, inner: string, id = ''): string =>
-  `<section class="card mt" ${id && `id="${id}"`}><h2>${title}</h2>${inner}</section>`;
+const soft = (text: string): string => `<p class="soft">${text}</p>`;
+/** Draws the step again after something that took time, if it is still there. */
+const again = (host: HTMLElement): void => {
+  if (host.isConnected) void redraw();
+};
+
+// ---- Steps that the garden's page and a guest's have in common ----
 
 const delayName = (m: number): string =>
   m === UNTIL_LEFT ? tx('garden.delayLeft') : m === 60 ? tx('garden.hour') : tx('garden.minutes', { n: m });
 const delayHint = (): 'garden.delayLeftHint' | 'garden.delaySame' => (delay() === UNTIL_LEFT ? 'garden.delayLeftHint' : 'garden.delaySame');
-/** Draws the page again after something that took time, if it is still there. */
-const refresh = (): void => {
-  if ($('#gDelay')) void redraw();
-};
-/** `back`: the page it comes from, or null for the list. */
-const page = (title: string, back: string, inner: string): void => {
-  app.innerHTML = frame(title, `<p><a href="${back}">‹ ${h('garden.back')}</a></p>${inner}`, true);
-};
-const closing = (): string =>
-  card(
+const delayChoice = (): Choice => [at('delay'), h('garden.delay'), esc(delayName(delay()))];
+function drawDelay(): void {
+  page(
     h('garden.delay'),
-    `<p class="soft mt">${h('garden.delayHint')}</p><label class="f" for="gDelay">${h('garden.delayAfter')}</label><select id="gDelay">${DELAYS.map(m => `<option value="${m}" ${m === delay() ? 'selected' : ''}>${esc(delayName(m))}</option>`).join('')}</select><p class="hint" id="gHidden">${h(delayHint())}</p>`,
+    at(),
+    card(
+      `${soft(h('garden.delayHint'))}<label class="f" for="gDelay">${h('garden.delayAfter')}</label><select id="gDelay">${DELAYS.map(m => `<option value="${m}" ${m === delay() ? 'selected' : ''}>${esc(delayName(m))}</option>`).join('')}</select><p class="hint" id="gHidden" aria-live="polite">${h(delayHint())}</p>`,
+    ),
   );
-const wireClosing = (): void => {
   $<HTMLSelectElement>('#gDelay').onchange = e => {
     setDelay(Number((e.target as HTMLSelectElement).value));
     $('#gHidden').textContent = tx(delayHint());
   };
-};
-const pass = (who?: string): string =>
-  card(h('garden.pass'), passForm('gPassForm', passField('gNow', 'garden.passNow') + newPassFields(), h('garden.passChange'), { who }));
-const DEVICES = '<section class="card mt" id="gDevices"></section>';
-
-/** For a guest: only what is theirs. `who`: whose garden it is. */
-export function drawTheirKeys(g: Garden, who: string): void {
-  const title = tx('garden.of', { name: who });
-  page(esc(title), '#g=' + g.id, `${closing()}<div id="gKeys"><p class="soft mt">…</p></div>`);
-  wireClosing();
-  void theirKeys(g, title, $('#gKeys')).catch(oops);
 }
-async function theirKeys(g: Garden, title: string, host: HTMLElement): Promise<void> {
-  const all = await readGardens(wire),
-    v = all.others.find(o => o.id === g.id);
-  if (!host.isConnected) return;
-  if (!v) return void redraw();
-  if (v.mine) {
-    host.innerHTML = card(h('garden.opens'), `<p class="soft mt">${h('garden.opensMine')}</p>`);
+/** The last step to a passphrase: a new one, typed twice, and nothing else to fill. */
+function drawNew(o: {
+  title?: string;
+  who: string;
+  of?: string;
+  why?: string;
+  label?: MessageKey;
+  go: string;
+  change: (w: Wire, next: string) => Promise<unknown>;
+  done: MessageKey;
+  lost?: MessageKey;
+  unopened?: MessageKey;
+}): void {
+  page(
+    o.title ?? h('garden.passNew'),
+    at(),
+    card(`${o.why ? soft(o.why) : ''}${passForm('gChange', newPassFields(o.label), o.go, { who: o.who })}`),
+    { of: o.of, begun: true },
+  );
+  submit('gChange', () => {
+    void commit($('#gChange'), button('gChange'), async w => o.change(w, newPass('gChange')), {
+      done: o.done,
+      lost: o.lost ?? 'garden.lostPass',
+      unopened: o.unopened ?? 'garden.wrong',
+    });
+  });
+}
+/** The three steps of a device: those turned on, the passphrase, then the passkey and its name. */
+const deviceSteps = (g: Garden, whose: string, alone: boolean, who: string, of: string, forgot: string): Record<string, () => void> => {
+  const name = (have: string[]): void => {
+    page(h('garden.deviceOpen'), at('device'), card('', '', 'gDevices'), { of, begun: true });
+    nameDevice(g, whose, $('#gDevices'), have, () => location.replace(at('device')));
+  };
+  return {
+    device: () => {
+      page(h('garden.deviceOpen'), at(), card('', '', 'gDevices'), { of });
+      void drawDevices(g, whose, $('#gDevices'), alone, at('device-add'));
+    },
+    ...(alone
+      ? {}
+      : {
+          'device-add': () => {
+            let have: string[] = [];
+            // Before the device's own question: deriving the key takes longer than a click allows.
+            askPresent(h('garden.deviceOpen'), {
+              who,
+              of,
+              back: at('device'),
+              forgot,
+              check: async typed => (have = await g.holdKey(typed)),
+              left: () => g.dropKey(),
+              // The garden holds the key itself.
+              keep: false,
+              next: 'device-name',
+              draw: () => name(have),
+            });
+          },
+        }),
+  };
+};
+
+// ---- For a guest: only what is theirs ----
+
+/** `who`: whose garden it is. */
+export function drawTheirKeys(g: Garden, who: string): void {
+  if (stepOf() === 'delay') {
+    drawDelay();
     return;
   }
-  const alone = !v.pass,
-    now = alone ? '' : passField('gHere', 'garden.passNow');
-  host.innerHTML = `${
-    all.mine
-      ? `<details class="quiet card mt" id="gMoveBox"><summary>${h('garden.move')}</summary><p class="soft mt">${h('garden.moveHint')}</p>${alone ? `<form id="gMove"><div class="row mt"><button class="btn">${h('garden.moveGo')}</button></div></form>` : passForm('gMove', now, h('garden.moveGo'), { who: title })}</details>`
-      : ''
-  }${DEVICES}${alone ? card(h('garden.pass'), `<p class="soft mt">${h('garden.passAddHint')}</p>${passForm('gPassAdd', newPassFields('garden.passYours'), h('garden.passAdd'), { who: title })}`) : pass(title)}`;
-  void drawDevices(g, v.name, $('#gDevices'), alone);
-  /** As it is once the form is sent: a new invitation may have taken the place of what opened it. */
+  const title = tx('garden.of', { name: who });
+  page(esc(title), '#g=' + g.id, '<p class="soft mt" id="gWait">…</p>');
+  const wait = $('#gWait');
+  void readGardens(wire).then(
+    all => {
+      if (!wait.isConnected) return;
+      const v = all.others.find(o => o.id === g.id);
+      if (v) theirSteps(g, v, title, !!all.mine);
+      else fatal(tx('garden.gone'), navLinks(known()));
+    },
+    e => {
+      if (wait.isConnected) wait.textContent = (e as Error).message;
+    },
+  );
+}
+/** `own`: there is a garden of mine, which could open this one too. */
+function theirSteps(g: Garden, v: GuestView, title: string, own: boolean): void {
+  const alone = !v.pass && !v.mine,
+    of = esc(title),
+    forgot = `<p class="hint">${h('garden.forgotGuest', { name: v.name })}</p>`,
+    // Opened and read whole, which is what tells the right passphrase.
+    check = async (typed: string): Promise<void> => (await openTheirs(wire, seen, await still(), typed)).close();
+  /** As it is once something is confirmed: a new invitation may have taken the place of what opened it. */
   const still = async (): Promise<GuestView> => {
     const is = (await readGardens(wire)).others.find(o => o.id === g.id);
     if (!is || is.invite) throw new Error(tx('garden.gone'));
     return is;
   };
-  /** What opens it today: the passphrase just typed, or the passkey, asked. */
-  const present = async (): Promise<GuestSecret> =>
-    alone
-      ? words(
-          ask(
-            v.id,
-            v.devices.map(d => d.id),
-          ),
-          true,
-          true,
-        )
-      : { passphrase: val('#gHere') };
-  if (all.mine)
-    submit('gMove', () =>
-      attempt(
-        button('gMove'),
-        async () => {
-          if (!(await askDoor()) || !host.isConnected) return;
-          const now = await present(),
-            is = await still(),
-            own = mine();
-          if (!own) return;
-          const next = await changeGuestWay(wire, seen, is, now, { mine: own }).catch(read);
-          if (mine() !== own) return next?.close();
-          if (next) await opened(next, v.name);
-          if (host.isConnected) await redraw();
-          toast(tx('garden.moved'));
-        },
-        alone ? 'garden.deviceNotOnly' : 'garden.wrong',
+  /** Without a passphrase, the passkey opens it: the device asks. */
+  const byKey = (): Promise<GuestSecret> =>
+    words(
+      ask(
+        v.id,
+        v.devices.map(d => d.id),
       ),
+      true,
+      true,
     );
-  if (!alone) return wirePass(g);
-  submit('gPassAdd', () =>
-    attempt(
-      button('gPassAdd'),
-      async () => {
-        const passphrase = newPass('gPassAdd');
-        const now = await present();
-        (await changeGuestWay(wire, seen, await still(), now, { passphrase }).catch(read))?.close();
-        if (host.isConnected) await redraw();
-        toast(tx('garden.passAdded'));
-      },
-      'garden.deviceNotOnly',
-    ),
-  );
+  const drawMove = (present: () => Promise<GuestSecret>): void => {
+    page(
+      h('garden.move'),
+      at(),
+      card(
+        `${soft(h('garden.moveHint'))}<form id="gMove"><div class="row mt"><button class="btn">${h('garden.moveGo')}</button></div></form>`,
+      ),
+      { of, begun: true },
+    );
+    submit('gMove', () => {
+      const f = $('#gMove');
+      // My own door comes over the page, whose fields are gone by then.
+      void attempt(button('gMove'), async () => {
+        if (!(await askDoor()) || !f.isConnected) return;
+        const mineNow = mine();
+        if (!mineNow) return;
+        await commit(
+          f,
+          null,
+          async w => {
+            const now = await present(),
+              next = await changeGuestWay(w, seen, await still(), now, { mine: mineNow }).catch(read);
+            if (mine() !== mineNow) next?.close();
+            else if (next) await opened(next, v.name);
+          },
+          { done: 'garden.moved', lost: 'garden.lostWayMaybe', unopened: alone ? 'garden.deviceNotOnly' : 'garden.wrong' },
+        );
+      });
+    });
+  };
+  drawStep({
+    '': () =>
+      page(
+        of,
+        '#g=' + g.id,
+        `${v.mine ? card(`<p class="soft mt">${h('garden.opensMine')}</p>`, h('garden.opens')) : ''}${menu(
+          [
+            ...(v.mine
+              ? []
+              : ([
+                  [at('device'), h('garden.deviceOpen'), h('garden.menuDevice')],
+                  [at('pass'), h('garden.pass'), h(alone ? 'garden.menuPassAdd' : 'garden.menuPass')],
+                  ...(own ? [[at('move'), h('garden.move'), h('garden.menuMove')]] : []),
+                ] as Choice[])),
+            delayChoice(),
+          ],
+          h('garden.manage'),
+        )}`,
+      ),
+    ...(v.mine
+      ? {}
+      : {
+          ...deviceSteps(g, v.name, alone, title, of, forgot),
+          pass: () =>
+            alone
+              ? drawNew({
+                  title: h('garden.pass'),
+                  who: title,
+                  of,
+                  why: h('garden.passAddHint'),
+                  label: 'garden.passYours',
+                  go: h('garden.passAdd'),
+                  change: async (w, passphrase) => {
+                    const now = await byKey();
+                    (await changeGuestWay(w, seen, await still(), now, { passphrase }).catch(read))?.close();
+                  },
+                  done: 'garden.passAdded',
+                  lost: 'garden.lostWayMaybe',
+                  unopened: 'garden.deviceNotOnly',
+                })
+              : askPresent(h('garden.passChange'), {
+                  who: title,
+                  of,
+                  forgot,
+                  check,
+                  next: 'pass-new',
+                  draw: now =>
+                    drawNew({
+                      who: title,
+                      of,
+                      go: h('garden.passChange'),
+                      change: async (w, next) => {
+                        const typed = now();
+                        (await changeGuestPassphrase(w, seen, await still(), typed, next).catch(read))?.close();
+                      },
+                      done: 'garden.passChanged',
+                    }),
+                }),
+          ...(own
+            ? {
+                move: () =>
+                  alone
+                    ? drawMove(byKey)
+                    : askPresent(h('garden.move'), {
+                        who: title,
+                        of,
+                        why: h('garden.moveHint'),
+                        forgot,
+                        check,
+                        next: 'move-mine',
+                        draw: now => drawMove(async () => ({ passphrase: now() })),
+                      }),
+              }
+            : {}),
+        }),
+  });
 }
 
 /** Changed, and only not read again: nothing is left to do. */
@@ -152,93 +293,267 @@ const read = (e: unknown): null => {
 
 // ---- One locked category: whom it is open to, its bin, and what makes it an ordinary one again ----
 
-const ofOne = (g: Garden): { guest: string; rest: string } => {
-  const bin = [...g.bin.values()],
-    others = g !== ring()!.root;
-  return {
-    guest: '<section class="card mt" id="gGuest"></section>',
-    rest: `${card(h('garden.bin'), `<p class="soft mt">${h('settings.binHint', { days: GARDEN.binDays })}</p>${bin.length ? bin.map(e => `<div class="row between bin"><span><b>${esc(e.content.title)}</b><small class="soft">${h('settings.deletedOn', { when: longDate(e.deleted!) })}</small></span><button type="button" class="btn ghost sm" data-restore="${esc(e.id)}">${h('settings.restore')}</button></div>`).join('') : `<p>${h('settings.binEmpty')}</p>`}`)}
-  ${card(h('cat.unlock'), `<p class="soft mt">${h('cat.unlockHint')}</p><button type="button" class="btn ghost mt" id="gUnlock">${h('cat.unlock')}</button>`)}
-  ${others ? card(h('form.delete'), `<p class="soft mt">${h('cat.dropHint', { days: GARDEN.binDays })}</p><button type="button" class="btn ghost mt" id="gDrop">${h('form.delete')}</button>`) : ''}`,
-  };
+const line = (name: string, more: string, action: string): string =>
+  `<div class="row between bin"><span><b>${esc(name)}</b><small class="soft">${more}</small></span>${action}</div>`;
+const guestChoice = (g: Garden): Choice => [
+  at('guest'),
+  h('garden.guest'),
+  whoOf(g) ? h('garden.guest_open', { name: whoOf(g) }) : h('garden.menuGuest'),
+];
+const binChoice = (): Choice => [at('bin'), h('garden.menuBin'), h('garden.menuBinHint')];
+const unlockChoice = (): Choice => [at('unlock'), h('cat.unlock'), h('cat.unlockHint')];
+/** What undoes something, apart from the rest. */
+const apart = (choices: Choice[]): string => `<h2 class="mt2">${h('garden.menuApart')}</h2>${menu(choices, h('garden.menuApart'))}`;
+/** Its deleted entries. */
+const entries = (g: Garden): string => {
+  const bin = [...g.bin.values()];
+  return card(
+    `<p class="soft mt">${h('settings.binHint', { days: GARDEN.binDays })}</p>${bin.length ? bin.map(e => line(e.content.title, h('settings.deletedOn', { when: longDate(e.deleted!) }), `<button type="button" class="btn ghost sm" data-restore="${esc(e.id)}">${h('settings.restore')}</button>`)).join('') : `<p>${h('settings.binEmpty')}</p>`}`,
+    h('garden.bin'),
+  );
 };
-function wireOne(g: Garden): void {
-  void guest(g);
+function wireEntries(g: Garden): void {
   for (const b of $$<HTMLButtonElement>('[data-restore]'))
     b.onclick = () =>
       attempt(b, async () => {
         try {
           await g.restore(b.dataset.restore!);
         } finally {
-          if ($('#gUnlock')) void redraw();
+          again(b);
         }
         toast(tx('garden.back2'));
       });
-  $('#gUnlock').onclick = () => void unlockCategory(g).catch(oops);
-  if ($('#gDrop'))
-    $('#gDrop').onclick = e => {
-      if (!confirm(tx('cat.dropAsk', { name: nameOf(g), n: g.entries.size, days: GARDEN.binDays }))) return;
-      void attempt(e.currentTarget as HTMLButtonElement, async () => {
-        await ring()!.drop(g);
-        go('');
-        toast(tx('cat.removed'));
-      });
-    };
 }
+/** `of`: its name, when it is one of several. */
+const stepsOf = (g: Garden, of: string): Record<string, () => void> => ({
+  guest: () => {
+    page(h('garden.guest'), at(), card('', '', 'gGuest'), { of });
+    void guest(g);
+  },
+  unlock: () => {
+    page(
+      h('cat.unlock'),
+      at(),
+      card(`${soft(h('cat.unlockHint'))}<button type="button" class="btn ghost mt" id="gUnlock">${h('cat.unlock')}</button>`),
+      { of },
+    );
+    $('#gUnlock').onclick = () => void unlockCategory(g).catch(oops);
+  },
+});
+/** One of several. */
 export function drawCategory(g: Garden): void {
-  const { guest: who, rest } = ofOne(g);
-  page(esc(nameOf(g)), '#c=' + encodeURIComponent(catOf(g)), `${who}${rest}<p class="mt"><a href="#garden">${h('garden.common')}</a></p>`);
-  wireOne(g);
+  const of = esc(nameOf(g)),
+    root = g === ring()!.root;
+  drawStep({
+    '': () =>
+      page(
+        of,
+        '#c=' + encodeURIComponent(catOf(g)),
+        `${menu([guestChoice(g), binChoice(), ['#garden', h('garden.title'), h('garden.common')]], h('garden.manage'))}${apart([
+          unlockChoice(),
+          ...(root ? [] : ([[at('drop'), h('form.delete'), h('cat.dropHint', { days: GARDEN.binDays })]] as Choice[])),
+        ])}`,
+      ),
+    ...stepsOf(g, of),
+    bin: () => {
+      page(h('garden.menuBin'), at(), entries(g), { of });
+      wireEntries(g);
+    },
+    ...(root
+      ? {}
+      : {
+          drop: () => {
+            page(
+              h('form.delete'),
+              at(),
+              card(
+                `${soft(h('cat.dropHint', { days: GARDEN.binDays }))}<button type="button" class="btn ghost mt" id="gDrop">${h('form.delete')}</button>`,
+              ),
+              { of },
+            );
+            $('#gDrop').onclick = e => {
+              if (!confirm(tx('cat.dropAsk', { name: nameOf(g), n: g.entries.size, days: GARDEN.binDays }))) return;
+              void attempt(e.currentTarget as HTMLButtonElement, async () => {
+                await ring()!.drop(g);
+                go('');
+                toast(tx('cat.removed'));
+              });
+            };
+          },
+        }),
+  });
 }
 
-/** The garden's own page: what its locked categories have in common, and all of the only one. */
-export function drawManage(g: Garden): void {
-  const all = ring()!,
+// ---- The garden's own page: what its locked categories have in common, and all of the only one ----
+
+export function drawManage(): void {
+  const { g } = garden()!,
+    all = ring()!,
     [only] = all.others.length ? [] : all.all,
-    one = only ? ofOne(only) : { guest: '', rest: '' },
-    line = (name: string, more: string, action: string): string =>
-      `<div class="row between bin"><span><b>${esc(name)}</b>${more ? `<small class="soft">${more}</small>` : ''}</span>${action}</div>`,
-    off = all.off.map(o =>
-      line(
-        o.name ?? tx('garden.title'),
-        h('settings.deletedOn', { when: longDate(o.deleted) }),
-        `<button type="button" class="btn ghost sm" data-take="${esc(o.id)}">${h('settings.restore')}</button>`,
+    who = tx('garden.keyMine'),
+    // Without closing anything, and without losing anything: the recovery code is asked instead.
+    forgot = `<p class="mt"><a href="${at('forgot')}">${h('garden.forgot')}</a></p>`,
+    check = (typed: string): Promise<void> => opens(g, { passphrase: typed });
+  drawStep({
+    '': () =>
+      page(
+        h('garden.title'),
+        only ? '#c=' + encodeURIComponent(catOf(only)) : '#',
+        `${
+          all.others.length
+            ? `<h2 class="mt">${h('garden.list')}</h2><p class="soft mt">${h('garden.listHint')}</p>${menu(
+                all.all.map(x => [
+                  '#garden=' + encodeURIComponent(catOf(x)),
+                  esc(nameOf(x)),
+                  whoOf(x) && h('garden.guest_open', { name: whoOf(x) }),
+                ]),
+                h('garden.list'),
+              )}<h2 class="mt2">${h('garden.menuAll')}</h2>`
+            : ''
+        }${menu(
+          [
+            ...(only ? [guestChoice(only)] : []),
+            [at('device'), h('garden.deviceOpen'), h('garden.menuDevice')],
+            delayChoice(),
+            [at('pass'), h('garden.pass'), h('garden.menuPass')],
+            [at('code'), h('garden.code'), h('garden.menuCode')],
+            [at('backup'), h('garden.backup'), h('garden.menuBackup')],
+            ...(only || all.off.length ? [binChoice()] : []),
+          ],
+          h(all.others.length ? 'garden.menuAll' : 'garden.manage'),
+        )}${apart([...(only ? [unlockChoice()] : []), [at('off'), h('garden.off'), h('garden.offHint', { days: GARDEN.binDays })]])}`,
       ),
-    ),
-    list = all.others.length
-      ? all.all.map(x =>
-          line(
-            nameOf(x),
-            whoOf(x) && h('garden.guest_open', { name: whoOf(x) }),
-            `<a class="btn ghost sm" href="#garden=${encodeURIComponent(catOf(x))}">${h('garden.manage')}</a>`,
-          ),
-        )
-      : [];
+    ...(only ? stepsOf(only, '') : {}),
+    ...deviceSteps(g, '', false, who, '', forgot),
+    delay: drawDelay,
+    pass: () =>
+      askPresent(h('garden.passChange'), {
+        who,
+        forgot,
+        check,
+        next: 'pass-new',
+        draw: now =>
+          drawNew({
+            who,
+            go: h('garden.passChange'),
+            change: (w, passphrase) => changeKeys(w, g.id, { passphrase: now() }, { passphrase }),
+            done: 'garden.passChanged',
+          }),
+      }),
+    forgot: () => drawForgot(g, who),
+    code: () =>
+      askPresent(h('garden.codeNew'), {
+        who,
+        why: h('garden.codeNewHint'),
+        forgot,
+        check,
+        next: 'code-new',
+        draw: now => {
+          page(h('garden.code'), at(), card('', '', 'gCodeCard'), { begun: true });
+          const code = newCode();
+          askCode(
+            $('#gCodeCard'),
+            code,
+            'garden.codeUse',
+            () =>
+              commit($('#gCheck'), null, w => changeKeys(w, g.id, { passphrase: now() }, { code }), {
+                done: 'garden.codeChanged',
+                lost: 'garden.lostCode',
+                unopened: 'garden.wrong',
+              }),
+            false,
+          );
+          titled($('#gCheck'));
+        },
+      }),
+    backup: drawBackup,
+    restore: drawRestore,
+    ...(only || all.off.length ? { bin: () => drawBin(only) } : {}),
+    off: () => {
+      page(
+        h('garden.off'),
+        at(),
+        card(
+          `${soft(h('garden.offHint', { days: GARDEN.binDays }))}<button type="button" class="btn ghost mt" id="gOff">${h('garden.off')}</button>`,
+        ),
+      );
+      $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, g.id);
+    },
+  });
+}
+/** Says no here and now when the passphrase, or the recovery code, is not the garden's. */
+async function opens(g: Garden, s: Secret): Promise<void> {
+  const { mine } = await readGardens(wire);
+  if (mine?.id !== g.id) throw new Error(tx('garden.gone'));
+  (await masterOf(mine, s)).fill(0);
+}
+/** The passphrase is forgotten: the recovery code, alone, then a new one. */
+function drawForgot(g: Garden, who: string): void {
   page(
-    h('garden.title'),
-    only ? '#c=' + encodeURIComponent(catOf(only)) : '#',
-    `${list.length || off.length ? card(h('garden.list'), `<p class="soft mt">${h('garden.listHint')}</p>${list.join('')}${off.join('')}`) : ''}
-  ${one.guest}
-  ${closing()}
-  ${DEVICES}
-  ${card(h('garden.backup'), `<p class="soft mt">${h('garden.backupHint')}</p><button type="button" class="btn mt" id="gBackup">${h('settings.download')}</button><details class="mt"><summary>${h('garden.restore')}</summary><p class="soft mt">${h('garden.restoreHint')}</p>${passForm('gRestore', passField('gSecret', 'garden.restoreSecret'), h('garden.restoreGo'), { before: `<label class="f" for="gCopyFile">${h('garden.restoreFile')}</label><input type="file" id="gCopyFile" required>` })}<p class="hint" id="gProgress" aria-live="polite"></p></details>`)}
-  ${pass()}
-  ${card(h('garden.code'), `<p class="soft mt">${h('garden.codeNewHint')}</p>${passForm('gCodeForm', passField('gCodePass', 'garden.pass'), h('garden.codeNew'))}`, 'gCodeCard')}
-  ${one.rest}
-  ${card(h('garden.off'), `<p class="soft mt">${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="btn ghost mt" id="gOff">${h('garden.off')}</button>`)}`,
+    h('garden.forgot'),
+    at(),
+    card(
+      `<p>${h('garden.forgotCode')}</p><form id="gCodeForm"><label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" ${APART} required autocapitalize="characters" spellcheck="false"><div class="row mt"><button class="btn">${h('garden.next')}</button></div></form>`,
+    ),
+    { begun: true },
   );
-  wireClosing();
-  wirePass(g);
-  if (only) wireOne(only);
-  void drawDevices(g, '', $('#gDevices'));
+  tried(
+    'gCodeForm',
+    'gCode',
+    {
+      check: code => opens(g, { code }),
+      next: 'forgot-new',
+      draw: code =>
+        drawNew({
+          who,
+          go: h('garden.passChange'),
+          change: (w, passphrase) => changeKeys(w, g.id, { code: code() }, { passphrase }),
+          done: 'garden.passChanged',
+          unopened: 'garden.wrongCode',
+        }),
+    },
+    'garden.wrongCode',
+  );
+}
+/** `only`: the only category, whose entries are here too. */
+function drawBin(only?: Garden): void {
+  const all = ring()!;
+  page(
+    h('garden.menuBin'),
+    at(),
+    `${
+      all.off.length
+        ? card(
+            all.off
+              .map(o =>
+                line(
+                  o.name ?? tx('garden.title'),
+                  h('settings.deletedOn', { when: longDate(o.deleted) }),
+                  `<button type="button" class="btn ghost sm" data-take="${esc(o.id)}">${h('settings.restore')}</button>`,
+                ),
+              )
+              .join(''),
+            h('garden.list'),
+          )
+        : ''
+    }${only ? entries(only) : ''}`,
+  );
+  if (only) wireEntries(only);
   for (const b of $$<HTMLButtonElement>('[data-take]'))
     b.onclick = () =>
       attempt(b, async () => {
         await all.take(b.dataset.take!);
-        refresh();
+        again(b);
         toast(tx('garden.back2'));
       });
-
+}
+function drawBackup(): void {
+  const all = ring()!;
+  page(
+    h('garden.backup'),
+    at(),
+    `${card(`${soft(h('garden.backupHint'))}<button type="button" class="btn mt" id="gBackup">${h('settings.download')}</button>`)}${menu([[at('restore'), h('garden.restore'), h('garden.restoreHint')]], h('garden.restore'))}`,
+  );
   $('#gBackup').onclick = e =>
     attempt(e.currentTarget as HTMLButtonElement, async () => {
       const a = document.createElement('a');
@@ -248,8 +563,23 @@ export function drawManage(g: Garden): void {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     });
-  submit('gRestore', () =>
-    attempt(
+}
+function drawRestore(): void {
+  const all = ring()!,
+    { g } = garden()!;
+  // The secret of that file, of the day it was made: a password manager is not asked for today's.
+  page(
+    h('garden.restore'),
+    at('backup'),
+    card(
+      `${soft(h('garden.restoreHint'))}<form id="gRestore"><label class="f" for="gCopyFile">${h('garden.restoreFile')}</label><input type="file" id="gCopyFile" required>${passField('gSecret', 'garden.restoreSecret', 'apart')}<p class="hint">${h('garden.restoreWhich')}</p>${revealBox()}<div class="row mt"><button class="btn">${h('garden.restoreGo')}</button></div></form><p class="hint" id="gProgress" aria-live="polite"></p>`,
+    ),
+    { begun: true },
+  );
+  submit('gRestore', () => {
+    const f = $('#gRestore'),
+      u = underWay();
+    void attempt(
       button('gRestore'),
       async () => {
         const file = $<HTMLInputElement>('#gCopyFile').files![0],
@@ -260,10 +590,12 @@ export function drawManage(g: Garden): void {
         const b = await openBackupWith(file, typed).catch(e => {
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
+        // From here on, some of it may be back.
+        if (u) u.says = 'garden.midRestore';
         const r = await restoreAll(all, b, say);
-        // Closed meanwhile: what came back is there, and nothing is said of it.
+        // Closed meanwhile: the door says that it may not be whole.
         if (mine() !== g) return;
-        refresh();
+        if (f.isConnected) location.replace(at());
         toast(
           tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : ''),
           8000,
@@ -271,58 +603,16 @@ export function drawManage(g: Garden): void {
         );
       },
       'garden.wrongCopy',
-    ),
-  );
-  submit('gCodeForm', () => {
-    const passphrase = val('#gCodePass'),
-      code = newCode();
-    void attempt(
-      button('gCodeForm'),
-      async () => {
-        // The passphrase is tried before the code is shown.
-        await tryPass(g, passphrase);
-        if (!$('#gCodeCard')) return;
-        askCode($('#gCodeCard'), code, 'garden.codeUse', async () => {
-          await changeKeys(wire, g.id, { passphrase }, { code });
-          refresh();
-          toast(tx('garden.codeChanged'));
-        });
-      },
-      'garden.wrong',
     );
   });
-  $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, g.id);
-}
-/** Says no here and now when the passphrase is not the garden's. */
-async function tryPass(g: Garden, passphrase: string): Promise<void> {
-  const { mine } = await readGardens(wire);
-  if (mine?.id === g.id) (await masterOf(mine, { passphrase })).fill(0);
-}
-function wirePass(g: Garden): void {
-  submit('gPassForm', () =>
-    attempt(
-      button('gPassForm'),
-      async () => {
-        const now = val('#gNow'),
-          next = newPass('gPassForm');
-        if (g.owner) await changeKeys(wire, g.id, { passphrase: now }, { passphrase: next });
-        else {
-          const v = (await readGardens(wire)).others.find(o => o.id === g.id);
-          if (!v || v.invite) throw new Error(tx('garden.gone'));
-          (await changeGuestPassphrase(wire, seen, v, now, next).catch(read))?.close();
-        }
-        $<HTMLFormElement>('#gPassForm').reset();
-        toast(tx('garden.passChanged'));
-      },
-      'garden.wrong',
-    ),
-  );
 }
 
-/** The one person a locked category is open to. My partner is offered by name; anyone else by an address, on purpose. */
+// ---- The one person a locked category is open to ----
+
+/** My partner is offered by name; anyone else by an address, on purpose. */
 async function guest(g: Garden): Promise<void> {
   const host = $('#gGuest');
-  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">…</p>`;
+  host.innerHTML = '<p class="soft">…</p>';
   let v: { guest: GardenGuest | null; gen: number } | undefined, partners: PartnerView[];
   try {
     const { root } = ring()!;
@@ -342,7 +632,7 @@ async function guest(g: Garden): Promise<void> {
     ids = partners.flatMap(p => p.ids);
   setGuest(g, u?.state === 'open' ? ring()!.nameOf(g.id, u) : '');
   if (u) return drawGuest(g, host, u, v.gen, ids.includes(u.member));
-  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">${h('garden.guestHint')}</p>${partners
+  host.innerHTML = `<p class="soft">${h('garden.guestHint')}</p>${partners
     .map(
       (p, i) =>
         `<p class="mt">${partners.length > 1 ? h('garden.partnerIn', { name: p.name, group: p.group }) : h('garden.partner', { name: p.name })}</p><div class="row mt"><button type="button" class="btn" data-partner="${i}">${h('garden.invitePartner', { name: p.name })}</button></div>`,
@@ -409,7 +699,7 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, pa
     waits = state === 'invited' || state === 'expired',
     // Its address is erased: another one is typed again, for a new key.
     lost = byMail && state === 'expired';
-  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="mt">${there ? h(`garden.guest_${state}`, { name }) : h('garden.guestLeft')}${lost ? ` ${h('garden.mailGone')}` : ''}</p>${
+  host.innerHTML = `<p>${there ? h(`garden.guest_${state}`, { name }) : h('garden.guestLeft')}${lost ? ` ${h('garden.mailGone')}` : ''}</p>${
     there && !lost && state !== 'ended' ? `<p class="hint">${h(byMail ? 'garden.lastsEnd' : 'garden.lastsGroup')}</p>` : ''
   }<div class="row mt">${
     there && !lost && state !== 'ended'

@@ -116,7 +116,7 @@ const acceptedBy = async way => {
 
 test('the owner is given a link and its QR code, on this page only; the code to type is folded', { skip }, async () => {
   await as('jules');
-  await visit(`${site}/#garden`, '#gOpen');
+  await visit(`${site}/#garden&step=guest`, '#gOpen');
   await page(`${enter(PASS)} await until(() => q('#gGuest summary'))`);
   await isSound('without a guest');
   const r = await page(`window.confirm = () => true; window.shared = []; navigator.share = async x => void shared.push(x);
@@ -246,14 +246,14 @@ test('without a garden: Face ID is enough, under a name that says whose garden i
     const v = await view();
     assert.deepEqual([v.pass, v.mine, v.devices.length], [null, null, 1]);
     // Their page: a passphrase is added with the passkey, and the last way in is not taken out without a word.
-    await page(`location.hash = 'garden=${g.id}'; await until(() => q('#gPassAdd') && q('[data-device]'))`);
+    await page(`location.hash = 'garden=${g.id}&step=device'; await until(() => q('[data-device]'))`);
     await isSound('keys, by a passkey');
     const asked = await page(
       `let said = ''; window.confirm = x => { said = x; return false; }; q('[data-device]').click(); await wait(50); return said`,
     );
     assert.match(asked, /invitation/i);
     await page(
-      `type('#gPassAdd #gNew', ${JSON.stringify(FANNY)}); type('#gPassAdd #gAgain', ${JSON.stringify(FANNY)}); q('#gPassAdd .btn').click(); await until(() => q('#gPassForm'))`,
+      `await go('garden=${g.id}&step=pass', '#gChange'); type('#gNew', ${JSON.stringify(FANNY)}); type('#gAgain', ${JSON.stringify(FANNY)}); q('#gChange .btn').click(); await until(() => q('.choices')); await go('garden=${g.id}&step=pass', '#gPresent')`,
     );
     assert.equal((await openTheirs(F, none, await view(), FANNY)).entries.size, 1);
     await isSound('keys, by both');
@@ -339,9 +339,13 @@ test('with a garden: it is opened, and opens both; hers holds nothing of his', {
     `location.hash = 'c=garden'; await until(() => entry('Siffler avec les merles')); location.hash = ${JSON.stringify(link.split('#')[1])}; await until(() => q('#gWithMine')); q('#gWithMine').click(); ${READS}`,
   );
   assert.ok((await view()).mine);
-  await page(`location.hash = 'garden=${g.id}'; await until(() => q('#gKeys .card'))`);
+  await page(`location.hash = 'garden=${g.id}'; await until(() => q('.choices'))`);
   await isSound('keys, by hers');
-  assert.equal(await page(`return !!q('#gKeys form')`), false, 'no passphrase nor passkey apart');
+  assert.equal(
+    await page(`return [...document.querySelectorAll('.choices a')].map(a => a.hash.split('step=')[1]).join()`),
+    'delay',
+    'no passphrase nor passkey apart',
+  );
 });
 
 test('his access ends while both are open: his goes, hers stays', { skip }, async () => {
@@ -361,7 +365,7 @@ test('his access ends while both are open: his goes, hers stays', { skip }, asyn
 test('her garden turned off: warned before, told after, and all as before once it is back', { skip }, async () => {
   await herGarden();
   await acceptedBy({ mine: hers });
-  await visit(`${site}/#garden`, '#gOpen');
+  await visit(`${site}/#garden&step=off`, '#gOpen');
   const said = await page(
     `let said = ''; window.confirm = x => { said = x; return true; }; ${enter(HERS)} (await until(() => q('#gOff'))).click(); await until(() => location.hash === '#settings' && q('#cats')); return said`,
   );
@@ -380,11 +384,10 @@ test('an access by a passphrase, as before; moved to her garden when she wants i
   await herGarden();
   await acceptedBy({ passphrase: FANNY });
   await visit(`${site}/#garden=${g.id}`, '#gOpen');
-  await page(`${enter(FANNY)} await until(() => q('#gMove') && q('#gPassForm'))`);
+  await page(`${enter(FANNY)} await until(() => q('.choices'))`);
   await isSound('keys, by a passphrase');
-  assert.equal(await page(`return q('#gMove').checkVisibility()`), false, 'offered quietly');
-  await page(`q('#gMoveBox summary').click(); type('#gHere', ${JSON.stringify(FANNY)}); q('#gMove .btn').click(); await until(() => q('dialog #gPass')); type('dialog #gPass', ${JSON.stringify(HERS)}); q('dialog #gOpen .btn').click();
-    await until(() => q('#gKeys .card') && !q('#gKeys form')); location.hash = 'g=${g.id}'; ${READS} location.hash = 'c=garden'; await until(() => entry('Siffler avec les merles'))`);
+  await page(`await tap('a[href$="step=move"]'); await until(() => q('#gPresent')); type('#gNow', ${JSON.stringify(FANNY)}); q('#gPresent .btn').click(); (await until(() => q('#gMove .btn'))).click(); await until(() => q('dialog #gPass')); type('dialog #gPass', ${JSON.stringify(HERS)}); q('dialog #gOpen .btn').click();
+    await until(() => q('.choices') && !q('a[href$="step=move"]')); location.hash = 'g=${g.id}'; ${READS} location.hash = 'c=garden'; await until(() => entry('Siffler avec les merles'))`);
   const v = await view();
   assert.deepEqual([v.pass, v.mine.garden], [null, hers.id]);
 });
@@ -427,10 +430,12 @@ test('the garden’s passkeys, their help and what is said before one is made: w
     // One that its password manager copies elsewhere, then one that says nothing of it.
     for (const synced of [true, false]) {
       face = await faceId({ defaultBackupEligibility: synced, defaultBackupState: synced });
-      await visit(`${site}/#garden`, '#gOpen');
-      await page(`${enter(PASS)} await until(() => q('#gDevicePass')); ${top}`);
+      await visit(`${site}/#garden&step=device`, '#gOpen');
+      await page(`${enter(PASS)} await until(() => q('#gDeviceAdd')); ${top}`);
       if (synced) await shot('1-avant-de-creer');
-      await page(`type('#gDevicePass', ${JSON.stringify(PASS)}); q('#gDevice .btn').click(); await until(() => q('#gDeviceName')); ${top}`);
+      await page(
+        `q('#gDeviceAdd').click(); await until(() => q('#gPresent')); type('#gNow', ${JSON.stringify(PASS)}); q('#gPresent .btn').click(); await until(() => q('#gDeviceName')); ${top}`,
+      );
       if (synced) await shot('2-nommer');
       await page(`q('#gDevice .btn').click(); await until(() => document.querySelectorAll('[data-device]').length === ${synced ? 1 : 2})`);
       const [{ userName }] = await face.keys();
@@ -447,7 +452,7 @@ test('the garden’s passkeys, their help and what is said before one is made: w
     await face.set(false);
     for (const lang of LANGS) {
       await speak(lang);
-      await visit(`${site}/?${lang}#garden`, '#gOpen');
+      await visit(`${site}/?${lang}#garden&step=device`, '#gOpen');
       await page(`${enter(PASS)} await until(() => q('#gKeyHelp')); q('#gKeyHelp').open = true`);
       await isSound(`the passkeys, ${lang}`);
     }
@@ -464,7 +469,7 @@ test('the garden’s passkeys, their help and what is said before one is made: w
     await visit(link, '#gWithKey');
     await shot('6b-invitee-sombre');
     await as('jules');
-    await visit(`${site}/#garden`, '#gOpen');
+    await visit(`${site}/#garden&step=device`, '#gOpen');
     await page(`${enter(PASS)} await until(() => q('#gKeyHelp')); q('#gKeyHelp').open = true; ${top}`);
     await shot('3b-liste-sombre');
   } finally {
