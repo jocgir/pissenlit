@@ -90,7 +90,7 @@ async function theirKeys(g: Garden, title: string, host: HTMLElement): Promise<v
       ? `<details class="quiet card mt" id="gMoveBox"><summary>${h('garden.move')}</summary><p class="soft mt">${h('garden.moveHint')}</p>${alone ? `<form id="gMove"><div class="row mt"><button class="btn">${h('garden.moveGo')}</button></div></form>` : passForm('gMove', now, h('garden.moveGo'), { who: title })}</details>`
       : ''
   }${DEVICES}${alone ? card(h('garden.pass'), `<p class="soft mt">${h('garden.passAddHint')}</p>${passForm('gPassAdd', newPassFields('garden.passYours'), h('garden.passAdd'), { who: title })}`) : pass(title)}`;
-  void drawDevices(g, title, $('#gDevices'), alone);
+  void drawDevices(g, v.name, $('#gDevices'), alone);
   /** As it is once the form is sent: a new invitation may have taken the place of what opened it. */
   const still = async (): Promise<GuestView> => {
     const is = (await readGardens(wire)).others.find(o => o.id === g.id);
@@ -230,7 +230,7 @@ export function drawManage(g: Garden): void {
   wireClosing();
   wirePass(g);
   if (only) wireOne(only);
-  void drawDevices(g, tx('garden.keyMine'), $('#gDevices'));
+  void drawDevices(g, '', $('#gDevices'));
   for (const b of $$<HTMLButtonElement>('[data-take]'))
     b.onclick = () =>
       attempt(b, async () => {

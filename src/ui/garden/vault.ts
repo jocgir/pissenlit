@@ -218,7 +218,14 @@ export async function createGarden(wire: Wire, seen: Seen, passphrase: string, c
 export interface DeviceSecret {
   device: string;
   prf: Bytes;
+  /** Its password manager says that it keeps copies of it. */
+  synced?: boolean;
+  /** The passkey's own user id: what names it again (passkey.ts). */
+  user?: Bytes;
 }
+/** After the name of a passkey that is synced: it shows nothing, so that a page that does not know it reads the name. */
+const SYNCED = '\u2063';
+const calledOf = (name: string, synced?: boolean): string => name.replaceAll(SYNCED, '').slice(0, 60) + (synced ? SYNCED : '');
 /** What opens my garden: the passphrase, the recovery code, or a passkey. A backup has no passkey. */
 export type Secret = { passphrase: string } | { code: string } | DeviceSecret;
 function masterOf(v: Pick<GardenView, 'id' | 'pass' | 'recovery'> & { devices?: DeviceSlot[] }, s: Secret): Promise<Bytes> {
@@ -288,7 +295,7 @@ export async function guestKey(wire: Wire, seen: Seen, v: GuestView, key: Bytes,
       const back = await openWithDevice(way.prf, at, wrap);
       if (b64(back) !== b64(raw)) throw new Damaged();
       back.fill(0);
-      const name = b64(await sealJson(await useDataKey(raw), ['device-name', v.id, way.device], way.name.slice(0, 60)));
+      const name = b64(await sealJson(await useDataKey(raw), ['device-name', v.id, way.device], calledOf(way.name, way.synced)));
       send = { gen: v.gen, device: { id: way.device, wrap, name } };
     } else {
       const pass = await lockWithPassphrase(way.passphrase, ['guest', v.id, v.gen], raw);
@@ -938,15 +945,14 @@ export class Garden {
     return this.owner ? this.#mine.key : this.#key;
   }
   /** My passkeys. `name`: null when it does not open. */
-  async devices(): Promise<{ id: string; name: string | null; created: string }[]> {
+  async devices(): Promise<{ id: string; name: string | null; synced: boolean; created: string }[]> {
     const { devices } = await this.#slots(),
       key = this.#nameKey;
     return Promise.all(
-      devices.map(async ({ id, name, created }) => ({
-        id,
-        created,
-        name: await unsealJson<string>(key, ['device-name', this.id, id], unb64(name)).catch(() => null),
-      })),
+      devices.map(async ({ id, name, created }) => {
+        const called = await unsealJson<string>(key, ['device-name', this.id, id], unb64(name)).catch(() => null);
+        return { id, created, name: called === null ? null : calledOf(called), synced: !!called?.endsWith(SYNCED) };
+      }),
     );
   }
   /**
@@ -971,7 +977,7 @@ export class Garden {
     this.#raw = null;
   }
   /** Turns a passkey on: the key held is encrypted by its secret, checked, and sent. */
-  async addDevice({ device: id, prf }: DeviceSecret, name: string): Promise<void> {
+  async addDevice({ device: id, prf, synced }: DeviceSecret, name: string): Promise<void> {
     // A copy: closing the garden erases the one held, which must not be encrypted as zeros.
     const raw = this.#raw?.slice(),
       nameKey = this.#nameKey,
@@ -982,7 +988,7 @@ export class Garden {
     try {
       const at = this.#deviceAt(id, gen),
         wrap = await lockWithDevice(prf, at, raw),
-        send: DeviceInput = { id, gen, wrap, name: b64(await sealJson(nameKey, ['device-name', this.id, id], name.slice(0, 60))) },
+        send: DeviceInput = { id, gen, wrap, name: b64(await sealJson(nameKey, ['device-name', this.id, id], calledOf(name, synced))) },
         back = await openWithDevice(prf, at, wrap);
       if (b64(back) !== b64(raw)) throw new Damaged();
       back.fill(0);

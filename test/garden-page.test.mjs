@@ -689,3 +689,81 @@ test('the page left while the device asks: nothing is turned on, and the garden 
     await face.gone();
   }
 });
+
+test('the garden’s passkey is told from the account’s: said before it is made, and by its name', { skip }, async () => {
+  const face = await faceId();
+  // The first category has a name of its own: no password manager is told of it.
+  await (await now()).describe({ name: 'Danser sous la pluie' });
+  try {
+    const r = await page(`window.made = []; const real = navigator.credentials.create.bind(navigator.credentials);
+      navigator.credentials.create = o => { made.push([o.publicKey.rp.name, o.publicKey.user.name, o.publicKey.user.displayName, o.publicKey.rp.id]); return real(o); };
+      location.hash = 'garden'; await until(() => q('#gDevicePass')); const before = q('#gDevices').innerText, link = q('#gDevices a').getAttribute('href');
+      ${turnOn()} return { before, link, made, suggested, help: q('#gKeyHelp').textContent, list: q('#gDevices').innerText }`);
+    assert.match(r.before, /“Pissenlit – Garden”.*new item.*DesCaps/s);
+    assert.equal(r.link, '#account');
+    assert.deepEqual(r.made, [['Pissenlit – Garden', 'Pissenlit – Garden', 'Pissenlit – Garden', 'localhost']]);
+    assert.match(r.suggested, /^Made on /, 'where it was made, not the only place it is for');
+    assert.match(r.help, /localhost.*“Pissenlit – Garden”.*“Pissenlit” or “My garden”.*descaps\.ca/s);
+    assert.doesNotMatch(r.list, /Synced/, 'not known: nothing is said');
+  } finally {
+    await (await now()).describe({ name: null });
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
+
+test('a synced passkey says so in the list, and an older page still reads its name', { skip }, async () => {
+  const face = await faceId({ defaultBackupEligibility: true, defaultBackupState: true });
+  try {
+    const r = await page(
+      `${turnOn()} const row = q('[data-device]').parentElement; return [row.querySelector('b').textContent, row.innerText]`,
+    );
+    assert.equal(r[0], 'Mon appareil');
+    assert.match(r[1], /Synced/);
+    const [d] = await (await now()).devices();
+    assert.deepEqual([d.name, d.synced], ['Mon appareil', true]);
+  } finally {
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
+
+test('a passkey made under the older name still opens, and is named again once, by the browser itself only', { skip }, async () => {
+  const face = await faceId(),
+    again = "localStorage.removeItem('pissenlit-key-names');",
+    open = `q('[data-shut]').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden); q('#gKey').click(); await until(() => q('[data-shut]')); await wait(200);`,
+    called = async () => (await face.keys()).map(k => [k.userName, k.userDisplayName]);
+  try {
+    // As they were made before: « Pissenlit », and « My garden ».
+    await page(`const real = navigator.credentials.create.bind(navigator.credentials);
+      navigator.credentials.create = o => { o.publicKey.rp.name = 'Pissenlit'; o.publicKey.user.name = o.publicKey.user.displayName = 'My garden'; window.user = o.publicKey.user.id; return real(o); };
+      window.sent = []; for (const f of ['signalUnknownCredential', 'signalAllAcceptedCredentials']) PublicKeyCredential[f] = async () => { sent.push(f); };
+      window.native = PublicKeyCredential.signalCurrentUserDetails; ${turnOn()}`);
+    assert.deepEqual(await called(), [['My garden', 'My garden']]);
+    // What an extension may put there: a function of its own, bound, or around the browser's.
+    const others = await page(`${again} const own = async () => { sent.push('own'); };
+      for (const f of [own, own.bind(null), new Proxy(native, { apply: own }), undefined]) { PublicKeyCredential.signalCurrentUserDetails = f; ${open} }
+      return [sent, localStorage.getItem('pissenlit-key-names')]`);
+    assert.deepEqual(others, [[], null], 'left alone, and not taken for named');
+    assert.deepEqual(await called(), [['My garden', 'My garden']]);
+    await page(`PublicKeyCredential.signalCurrentUserDetails = native; ${open}`);
+    assert.deepEqual(await called(), [['Pissenlit – Garden', 'Pissenlit – Garden']]);
+    // A name chosen since stays.
+    await page(
+      `await native.call(PublicKeyCredential, { rpId: 'localhost', userId: btoa(String.fromCharCode(...user)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, ''), name: 'Mine', displayName: 'Mine' }); ${open}`,
+    );
+    assert.deepEqual(await called(), [['Mine', 'Mine']]);
+    // One that fails, or never answers, taken for the browser's own.
+    const failed = await page(`const text = Function.prototype.toString, tries = [];
+      const bad = [() => { tries.push('throws'); throw new Error('no'); }, async () => { tries.push('refuses'); throw new Error('no'); }, () => (tries.push('hangs'), new Promise(() => {}))];
+      Function.prototype.toString = function () { return text.call(bad.includes(this) ? native : this); };
+      window.lost = []; addEventListener('unhandledrejection', e => lost.push(String(e.reason)));
+      for (const f of bad) { ${again} PublicKeyCredential.signalCurrentUserDetails = f; ${open} }
+      Function.prototype.toString = text; return [tries, lost, sent]`);
+    assert.deepEqual(failed, [['throws', 'refuses', 'hangs'], [], []]);
+    assert.equal((await face.keys()).length, 1, 'renamed, never taken away');
+  } finally {
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
