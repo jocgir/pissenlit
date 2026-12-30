@@ -277,6 +277,31 @@ test('changed where it is being typed in place: it stays, and is not written ove
   await page("q('.inplace [data-no]').click()");
 });
 
+test('a step opened beside its words, untouched yet: the page is not drawn over it either', { skip }, async () => {
+  await change('R4', { steps: [{ text: 'Partir', done: false }] });
+  await open('c=travel', 'R3');
+  slowly();
+  await change('R4', { why: 'encore le leur' });
+  await later();
+  await press('ArrowRight');
+  await is('R4');
+  const at = await page(
+    "const l = q('.steps .chk'); l.scrollIntoView({ block: 'center' }); const r = l.getBoundingClientRect(); return { x: r.right - 40, y: r.y + 3 }",
+  );
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await cdp('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+  await page("window.field = await until(() => q('.steps .inplace textarea'))");
+  await sleep(1800);
+  assert.deepEqual(await page("return [field.isConnected, document.activeElement === field, q('#says').textContent.includes('encore')]"), [
+    true,
+    true,
+    false,
+  ]);
+  await page(
+    "q('.inplace [data-no]').click(); document.activeElement.blur(); await until(() => q('#says').textContent.includes('encore'))",
+  );
+});
+
 test('changed here while the list is read again: an older answer does not take it back', { skip }, async () => {
   await change('R5', { steps: ['un', 'deux'].map(text => ({ text, done: false })) });
   await open('c=travel', 'R4');

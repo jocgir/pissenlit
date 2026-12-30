@@ -251,6 +251,195 @@ test('a step, a note, and the box that ticks', { skip }, async () => {
   assert.deepEqual([notes.length, notes[0].id, notes[0].text], [1, note, 'Note revue']);
 });
 
+/** Presses a point of a step's line: `x` of the way between its words' pencil and its end, `y` pixels from its top. */
+async function beside(n, x, y, by) {
+  const line = `document.querySelectorAll('.steps .chk')[${n}]`;
+  await center(line);
+  await middle(line);
+  const p = await page(
+    `const r = ${line}.getBoundingClientRect(), from = ${line}.querySelector('.pen').getBoundingClientRect().right; return { x: from + (r.right - from) * ${x}, y: r.y + ${y} }`,
+  );
+  if (by === 'finger') {
+    await touch('touchStart', p);
+    await touch('touchEnd');
+  } else {
+    await mouse('mousePressed', p);
+    await mouse('mouseReleased', p);
+  }
+  await sleep(150);
+}
+test('a step opens wherever its line is touched, beside its words too; its box only ticks', { skip }, async () => {
+  for (const by of ['finger', 'mouse']) {
+    await size(by === 'finger' ? 375 : 1200, 760);
+    for (const [x, y] of [
+      [0.5, 23],
+      [0.5, 2],
+      [0.5, 44],
+    ]) {
+      await beside(1, x, y, by);
+      assert.equal(await opened(), 'step:1:Partir', `${by} ${x} ${y}`);
+      await key('Escape');
+      await shut();
+    }
+  }
+  await beside(1, 0.5, 23, 'mouse');
+  await put('step:1', 'Partir tôt');
+  await key('Enter');
+  await shut();
+  await click("document.querySelectorAll('.steps .tick')[0]");
+  await page('await settled()');
+  assert.equal(await opened(), null);
+  assert.deepEqual((await now()).steps, [
+    { text: 'Choisir', done: true },
+    { text: 'Partir tôt', done: false },
+  ]);
+  // The box, wider than it looks, stops before the words: their first letter does not tick.
+  assert.equal(
+    await page(
+      `const w = ${says('step:0')}.getBoundingClientRect(); return document.elementFromPoint(w.left + 0.5, w.y + w.height / 2).closest('.tick') === null && q('.steps .tick').getBoundingClientRect().right <= w.left`,
+    ),
+    true,
+  );
+  // Nor do its buttons, nor a finger that slides from beside its words.
+  await page("q('.steps [data-do=down]').click(); await settled()");
+  assert.equal(await opened(), null);
+  const line = await page("const r = q('.steps .chk').getBoundingClientRect(); return { x: r.right - 60, y: r.y + r.height / 2 }");
+  await touch('touchStart', line);
+  await glide(p => touch('touchMove', p), line, { x: line.x - 80, y: line.y });
+  await touch('touchEnd');
+  await sleep(150);
+  assert.equal(await opened(), null);
+  // What is beside another text is not that text: only a step has a line of its own.
+  const p = await page(`const r = ${at('title')}.getBoundingClientRect(); return { x: r.right - 5, y: r.y + r.height / 2 }`);
+  await mouse('mousePressed', p);
+  await mouse('mouseReleased', p);
+  await sleep(150);
+  assert.equal(await opened(), null);
+});
+
+test('with a mouse, the pencils are there without being looked for: pale, then full on the line it is on', { skip }, async () => {
+  await size(1200, 850);
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  try {
+    await open();
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    // What is for a mouse, as if there was one: the machine of the tests may have none.
+    const rules = await page(
+      "const l = [...document.styleSheets].flatMap(s => { try { return [...s.cssRules]; } catch { return []; } }).filter(r => r.media?.mediaText.includes('hover: hover')); for (const r of l) r.media.mediaText = 'all'; return l.length",
+    );
+    assert.ok(rules > 0);
+    const seen = () => page("return [...document.querySelectorAll('.pen')].map(b => Number(getComputedStyle(b).opacity))");
+    const all = await seen();
+    // Enough to be made out: 3 to 1 on a light page.
+    assert.ok(all.length > 5 && all.every(o => o >= 0.7 && o < 1), String(all));
+    await center(says('step:0'));
+    await cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...(await middle(says('step:0'))) });
+    await page(`await until(() => getComputedStyle(${at('step:0')}.querySelector('.pen')).opacity === '1')`);
+    assert.equal((await seen()).filter(o => o === 1).length, 1);
+  } finally {
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  }
+});
+
+test('the steps of a dream come true: their words are changed, and nothing else', { skip }, async () => {
+  const steps = [
+    { text: 'Choisir', done: true },
+    { text: 'Partir', done: false },
+  ];
+  for (const more of [{}, { again: true }]) {
+    await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', steps, ...more });
+    await open();
+    assert.deepEqual(
+      await page(
+        "return ['[data-grip]', '[data-unstep]', '#addStep', '.steps input:not(:disabled)'].map(s => document.querySelectorAll(s).length)",
+      ),
+      [0, 0, 0, 0],
+    );
+    await click("document.querySelectorAll('.steps .tick')[1]");
+    assert.equal(await opened(), null);
+    await finger(says('step:1'));
+    assert.equal(await opened(), 'step:1:Partir');
+    await put('step:1', 'Partir tôt');
+    await key('Enter');
+    await shut();
+    const d = await now();
+    assert.deepEqual([d.status, d.steps], ['done', [steps[0], { text: 'Partir tôt', done: false }]]);
+    await toast('Enregistré');
+    await page("q('#toast button').click()");
+    await toast('redevenu comme avant');
+    assert.deepEqual((await now()).steps, steps);
+    await pen('step:0');
+    await key('Escape');
+    await shut();
+  }
+});
+
+test('a step of a dream come true, changed without a network and gone meanwhile: its words are in the field of a new note', {
+  skip,
+}, async () => {
+  const done = steps => call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', steps });
+  await done([{ text: 'Partir', done: true }]);
+  await open();
+  await cut('/dreams/');
+  await pen('step:0');
+  await put('step:0', 'Partir tôt');
+  await key('Enter');
+  await page("await until(() => q('.inplace .err'))");
+  await done([{ text: 'Rester', done: true }]);
+  await open();
+  await toast('encore ici');
+  assert.equal(await page("return q('#addNote textarea').value"), 'Partir tôt');
+  assert.equal(await opened(), null);
+  assert.deepEqual((await now()).steps, [{ text: 'Rester', done: true }]);
+});
+
+test('a step gone meanwhile, and the page drawn again at once: its words are not erased, nor the note already begun', {
+  skip,
+}, async () => {
+  for (const status of [{ status: 'done', doneOn: '2020-05' }, { status: 'someday' }]) {
+    const field = status.doneOn ? '#addNote textarea' : '#addStep input',
+      steps = l => call('PUT', '/dreams/' + id, { ...status, steps: l.map(text => ({ text, done: false })) });
+    for (const begun of ['', 'déjà commencé']) {
+      await steps(['Partir', 'Rester']);
+      await open();
+      if (begun) await page(`type('${field}', '${begun}')`);
+      await pen('step:0');
+      await put('step:0', 'Partir tôt');
+      await steps(['Rester']);
+      await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+      await pen('title');
+      await put('title', 'Un phare ' + (begun ? 'rouge' : 'blanc'));
+      await page(`${at('title')}.querySelector('[data-save]').click(); await until(() => !q('.inplace')); await settled()`);
+      assert.equal(await page(`return q('${field}').value`), begun || 'Partir tôt');
+      if (!begun) continue;
+      // It waits for that field to be free.
+      await page(`type('${field}', '')`);
+      await open();
+      assert.equal(await page(`return q('${field}').value`), 'Partir tôt');
+    }
+  }
+});
+
+test('a dream come true, of someone else: nothing to change its steps by', { skip }, async () => {
+  await call('PUT', '/dreams/' + id, {
+    status: 'done',
+    doneOn: '2020-05',
+    audience: 'some',
+    shares: [{ kind: 'member', id: 'm-fanny' }],
+  });
+  const shared = await (await fetch(app.base + '/api/shared', { headers: { cookie: 'pl_session=t-fanny' } })).json();
+  await cdp('Network.setCookie', { name: 'pl_session', value: 't-fanny', url: site });
+  try {
+    await visit(`${site}/?${Math.random()}#l=${shared[0].id}&d=${id}`, '.steps');
+    assert.deepEqual(
+      await page("return ['.steps li', '[data-edit]', '[data-field]'].map(s => document.querySelectorAll(s).length)"),
+      [2, 0, 0],
+    );
+  } finally {
+    await cdp('Network.setCookie', { name: 'pl_session', value: 't-jules', url: site });
+  }
+});
+
 test('the memory of a dream come true: its day, thanks to whom, the words', { skip }, async () => {
   await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', memory: 'Le vent' });
   await open();

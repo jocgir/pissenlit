@@ -1972,8 +1972,8 @@ main > p .lock {
 body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, dialog[open])) .pwa-update {
   display: none;
 }
-/* What its owner changes where it is read (inplace.ts): a pencil after the words, seen under the mouse, by the keyboard, and
-   always, but light, where there is no mouse. */
+/* What its owner changes where it is read (inplace.ts): a pencil after the words, always there; with a mouse it is pale until
+   the mouse or the keyboard is on its line. */
 .field {
   position: relative;
 }
@@ -2022,8 +2022,9 @@ body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, di
   color: var(--link);
 }
 @media (hover: hover) and (pointer: fine) {
+  /* Pale, not hidden: it is what says that a text can be changed. */
   .field .pen {
-    opacity: 0;
+    opacity: 0.7;
   }
   .field:is(:hover, :focus-within, [data-open]) .pen {
     opacity: 1;
@@ -2147,6 +2148,9 @@ body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, di
   flex: 1;
   margin: 0;
 }
+.steps .chk:has(> .field) {
+  cursor: text;
+}
 .steps .tick {
   display: grid;
   place-items: center;
@@ -2155,6 +2159,9 @@ body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, di
   height: 46px;
   margin: -4px -11px;
   cursor: pointer;
+}
+.steps .tick:has(:disabled) {
+  cursor: default;
 }
 .steps .tick:has(:checked) + .field [data-says] {
   text-decoration: line-through;
