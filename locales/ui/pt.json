@@ -181,6 +181,8 @@
   "form.due": "Prazo flexível",
   "form.dueHint": "Antes dos 50, no próximo verão…",
   "form.why": "Por que este sonho?",
+  "form.whyHint": "Quem vê este sonho pode ler este texto e os passos. Só para você, escreva no diário.",
+  "form.whyHintNew": "Quem vê este sonho pode ler este texto e os passos. Só para você, escreva no diário, depois de plantar o sonho.",
   "form.link": "Link",
   "form.photo": "Foto",
   "form.audience": "Quem pode ver?",

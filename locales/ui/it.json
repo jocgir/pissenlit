@@ -181,6 +181,8 @@
   "form.due": "Scadenza indicativa",
   "form.dueHint": "Prima dei 50 anni, la prossima estate…",
   "form.why": "Perché questo sogno?",
+  "form.whyHint": "Chi vede questo sogno può leggere questo testo e i passi. Solo per te, scrivi piuttosto nel diario.",
+  "form.whyHintNew": "Chi vede questo sogno può leggere questo testo e i passi. Solo per te, scrivi piuttosto nel diario, una volta piantato il sogno.",
   "form.link": "Link",
   "form.photo": "Foto",
   "form.audience": "Chi può vederlo?",
