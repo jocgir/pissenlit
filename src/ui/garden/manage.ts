@@ -34,7 +34,6 @@ import {
 } from './vault.ts';
 import { APART, askCode, askDoor, codeBox, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
-import { keepMix, mix, mixed } from './mix.ts';
 import { attempt, catOf, garden, mine, nameOf, opened, ring, said, setGuest, whoOf } from './open.ts';
 import {
   askPresent,
@@ -84,21 +83,6 @@ function drawDelay(): void {
   $<HTMLSelectElement>('#gDelay').onchange = e => {
     setDelay(Number((e.target as HTMLSelectElement).value));
     $('#gHidden').textContent = tx(delayHint());
-  };
-}
-/** Whether my locked dreams go among the others: common to all of my categories. */
-function drawMix(g: Garden): void {
-  page(
-    h('garden.mix'),
-    at(),
-    card(
-      `<label class="chk mt"><input type="checkbox" id="gMix" aria-describedby="gMixHint" ${mixed() ? 'checked' : ''}><span>${h('garden.mixOn')}</span></label><p class="hint" id="gMixHint">${h('garden.mixHint')}</p>`,
-    ),
-  );
-  $<HTMLInputElement>('#gMix').onchange = e => {
-    const { checked } = e.target as HTMLInputElement;
-    mix(checked);
-    void keepMix(g, checked);
   };
 }
 /** The last step to a passphrase: a new one, typed twice, and nothing else to fill. */
@@ -446,7 +430,6 @@ export function drawManage(): void {
             ...(only ? [guestChoice(only)] : []),
             [at('device'), h('garden.deviceOpen'), h('garden.menuDevice')],
             delayChoice(),
-            [at('mix'), h('garden.mix'), h('garden.mixIs', { on: mixed() ? 'yes' : 'no' })],
             [at('pass'), h('garden.pass'), h('garden.menuPass')],
             [at('code'), h('garden.code'), h('garden.menuCode')],
             [at('backup'), h('garden.backup'), h('garden.menuBackup')],
@@ -458,7 +441,6 @@ export function drawManage(): void {
     ...(only ? stepsOf(only, '') : {}),
     ...deviceSteps(g, '', false, who, '', forgot),
     delay: drawDelay,
-    mix: () => drawMix(g),
     pass: () =>
       askPresent(h('garden.passChange'), {
         who,

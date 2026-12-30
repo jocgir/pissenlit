@@ -1,7 +1,6 @@
 // From one dream to the next, on their pages: in the order of the list one came from, a category, a search or the whole list, with
 // two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos, which have their own slide.
-// Those of a locked category are among themselves: the others neither lead to them nor count them, unless I chose to mix them in
-// (garden/mix.ts). « Back » leads to the list, where it was left.
+// Those of a locked category are among the others while it is open; closed, nothing leads to them nor counts them. « Back » leads to the list, where it was left.
 import type { Dream, ListView } from '../../shared/api.ts';
 import { placeIn } from '../../shared/dream.ts';
 import { $, $$, esc, toast } from './dom.ts';
@@ -82,15 +81,13 @@ export function backTo(from: string): (() => void) | null {
 function among(p: Place, d: Dream, list: ListView): string[] {
   // Still to sort, it is in no list.
   if (d.own?.inbox) return [];
-  const category = placeIn(list.categories, d),
-    near = list.dreams.filter(x => !x.own?.inbox && placeIn(list.categories, x) === category),
-    all = together(list, p.kind === 'garden');
+  const all = together(list);
   if (trail?.place === href(p) && trail.ids.includes(d.id)) {
-    // Kept apart, one of a locked category leads only to the others of it.
-    const there = new Set((all.some(x => x.id === d.id) ? all : near).map(x => x.id));
+    const there = new Set(all.map(x => x.id));
     return trail.ids.filter(id => there.has(id));
   }
-  return near.map(x => x.id);
+  const category = placeIn(list.categories, d);
+  return all.filter(x => placeIn(list.categories, x) === category).map(x => x.id);
 }
 /** Goes to another dream in the place of this one: « back » does not go through each of them. */
 function to(p: Place, id: string, way: number): void {
@@ -102,7 +99,7 @@ export function skip(p: Place, id: string, list: ListView): boolean {
   if (asked?.id !== id || trail?.place !== href(p)) return false;
   const { way } = asked,
     { ids } = trail,
-    there = new Set(together(list, p.kind === 'garden').map(d => d.id)),
+    there = new Set(together(list).map(d => d.id)),
     at = ids.indexOf(id),
     on = [...(way > 0 ? ids.slice(at + 1) : ids.slice(0, Math.max(at, 0)).reverse())].find(x => there.has(x));
   asked = null;

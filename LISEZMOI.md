@@ -35,8 +35,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
   photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
   bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos et l'ordre des
-  étapes gardent leurs touches quand on s'en sert. Les rêves d'une catégorie verrouillée ne se suivent qu'entre eux, sauf si on
-  a choisi de les mêler aux autres.
+  étapes gardent leurs touches quand on s'en sert. Les rêves d'une catégorie verrouillée en font
+  partie tant qu'elle est ouverte.
 - **Les GIF animés**, jusqu'à 1 Mo, 1600 pixels de côté, 500 images et 40 millions de pixels en tout; d'un plus lourd, l'app
   propose de garder la première image. Ils sont envoyés tels quels, sans leurs commentaires ni leur XMP, et restent fixes
   là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé est ajouté par sa première image.
@@ -110,10 +110,9 @@ pas une app à part :
 - **Ouvert**, il a les mêmes pages, le même formulaire et les mêmes gestes que toute catégorie; seul change l'endroit où ses
   rêves sont lus et écrits ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Sa place parmi les catégories est gardée en
   clair, son nom est chiffré. Un cadenas ouvert, en haut de chaque page, le referme : ses titres et ses photos quittent
-  aussitôt toutes les pages, et un formulaire en cours attend, chiffré, dans la mémoire de la page. Ses rêves restent à part des autres. « Gérer » permet
-  de les y mêler tant qu'il est ouvert : sur l'accueil, dans la recherche, dans « Tous mes rêves » et d'un rêve à l'autre,
-  chacun avec un petit cadenas. L'appareil garde ce choix chiffré par le jardin : ce qui est gardé ne dit pas lequel a été fait
-  ([src/ui/garden/mix.ts](src/ui/garden/mix.ts)).
+  aussitôt toutes les pages, et un formulaire en cours attend, chiffré, dans la mémoire de la page. Tant qu'il est
+  ouvert, ses rêves sont mêlés aux autres : sur l'accueil, dans la recherche, dans « Tous mes rêves », d'un rêve à l'autre et
+  dans les comptes, chacun avec un petit cadenas. Ils en sortent dès qu'il se ferme.
 - **Plusieurs catégories verrouillées** (la première et dix autres) s'ouvrent ensemble : une phrase secrète, un code de
   récupération, un Face ID. Chacune a ses propres clés et sa propre personne invitée, ou aucune. Une personne invitée
   n'apprend que l'existence de la sienne, dans l'app comme dans les réponses du serveur; et la session du propriétaire ne dit

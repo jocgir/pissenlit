@@ -1,6 +1,6 @@
 // From one dream to the next on their pages, in a Chrome without a window touched as by a finger: in the order of the list one
 // came from, to its ends; what a slide leaves alone; what is being written; « back »; those no longer there; and a locked
-// category, which is neither reached nor told of.
+// category, among the others only while it is open.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
@@ -272,7 +272,7 @@ test('a list shared with me, and a secret link: only what is seen there', { skip
   );
 });
 
-test('a locked category: among themselves, and not a word of it to the others; closed, its door', { skip }, async () => {
+test('a locked category: among themselves from its page, among the others while it is open; closed, its door', { skip }, async () => {
   await visit(`${site}/?locked#c=garden`, '#gPass');
   await page(
     `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret A')); entry('Secret A').click()`,
@@ -286,18 +286,15 @@ test('a locked category: among themselves, and not a word of it to the others; c
   assert.equal(await title(), 'Secret B');
   await slide('h1', 150);
   await is('Secret A');
-  // Open, the whole list has them too: still apart.
+  // Open, the whole list has them too.
   await page("location.hash = ''; await until(() => entry('V1')); entry('V1').click()");
   await is('V1');
-  assert.equal(await where(), '1 sur 5');
-  assert.deepEqual(
-    (await walk()).map(x => x[0]),
-    ['V1', 'J1', 'V2', 'J2', 'V3'],
-  );
+  assert.equal(await where(), '1 sur 7');
+  assert.deepEqual((await walk()).map(x => x[0]).sort(), ['J1', 'J2', 'Secret A', 'Secret B', 'V1', 'V2', 'V3']);
   await page("location.hash = 'c=garden'; await until(() => entry('Secret A')); entry('Secret A').click()");
   await is('Secret A');
   await page("q('[data-shut]').click(); await until(() => q('#gPass'))");
-  assert.doesNotMatch(await page('return document.body.textContent'), /Secret|sur 2/);
+  assert.doesNotMatch(await page('return document.body.textContent'), /Secret|sur [27]/);
 });
 
 test('the keyboard and a screen reader: the button stays under the focus, and says where one is', { skip }, async () => {

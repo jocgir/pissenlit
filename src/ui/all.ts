@@ -1,12 +1,11 @@
 // All the dreams of a list on one page, whatever their category: in the order chosen, which this browser keeps; with the search and
-// the status of the home page, and the categories to keep. It says nothing of a closed garden, and holds the dreams of an open one
-// only when they are mixed in (garden/mix.ts).
+// the status of the home page, and the categories to keep. It says nothing of a closed garden, and has the dreams of an open one
+// among the others, each with its lock.
 import type { Dream, ListView } from '../../shared/api.ts';
 import { placeIn } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { $, $$, app, esc } from './dom.ts';
-import { mixed } from './garden/mix.ts';
-import { onClose } from './garden/open.ts';
+import { mine, onClose } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden, together } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
 import { footer, top } from './layout.ts';
@@ -70,16 +69,18 @@ export async function viewAll(p: Place): Promise<void> {
   const o = await open(p);
   if (!o) return;
   const { list, bar, nav } = o,
-    mine = p.kind === 'mine',
+    own = p.kind === 'mine',
+    /** Closed, nothing of it is here, and the page stays as it is. */
+    secret = own && !!mine(),
     all = together(list),
-    title = allTitle(mine, list),
+    title = allTitle(own, list),
     // Only those that hold a dream shown here: neither an empty one, nor one that is locked.
     within = list.categories.filter(c => all.some(d => placeIn(list.categories, d) === c.id));
   if (only.place !== href(p)) only = { place: href(p), ids: new Set() };
   const { ids } = only;
   for (const id of ids) if (!within.some(c => c.id === id)) ids.delete(id);
   pageTitle(title);
-  app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${mine && mixed() ? 'data-garden' : ''}><p><a href="${href(p)}">‹ ${h('home.categories')}</a></p><h1 class="head">${esc(title)}</h1>${
+  app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${href(p)}">‹ ${h('home.categories')}</a></p><h1 class="head">${esc(title)}</h1>${
     all.length
       ? `${searchBar()}<div class="row sort"><p class="soft" id="count" role="status"></p><label>${h('all.order')}<select id="by">${Object.entries(
           ORDERS,
@@ -101,7 +102,7 @@ export async function viewAll(p: Place): Promise<void> {
   const draw = (): void => {
     const groups = sorted(
         list,
-        found(list, p).filter(d => !ids.size || ids.has(placeIn(list.categories, d))),
+        found(list).filter(d => !ids.size || ids.has(placeIn(list.categories, d))),
       ),
       ds = groups.flatMap(g => g.of),
       small = order() === 'soonest' ? dueAndStatus : undefined;
@@ -147,7 +148,7 @@ export async function viewAll(p: Place): Promise<void> {
       // The button is gone.
       boxes[0].focus();
     };
-  if (mine && mixed())
+  if (secret)
     void asTheyOpen(() =>
       inPlace(host, () => {
         // Their pictures have an address now.

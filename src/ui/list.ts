@@ -145,9 +145,9 @@ export function inPlace(host: HTMLElement, draw: () => void): void {
       ?.focus({ preventScroll: true });
 }
 /** Those of a list that are shown together, and that the search and the status keep. */
-export function found(list: ListView, p: Place): Dream[] {
+export function found(list: ListView): Dream[] {
   const words = flat(query).split(/\s+/).filter(Boolean);
-  return together(list, p.kind === 'garden').filter(d => {
+  return together(list).filter(d => {
     if (filter && d.status !== filter) return false;
     if (!words.length) return true;
     const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
@@ -179,7 +179,7 @@ export function bindSearch(draw: () => void): void {
     };
 }
 function drawResults(host: HTMLElement, list: ListView, p: Place): void {
-  const ds = inOrder(found(list, p));
+  const ds = inOrder(found(list));
   follow(p, ds);
   if (query || filter) {
     flow(

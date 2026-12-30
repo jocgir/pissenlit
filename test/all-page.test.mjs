@@ -1,6 +1,6 @@
 // « All my dreams », in a Chrome without a window: every dream on one page, in the order chosen; the search, the status and the
-// categories to keep; from one dream to the next in that order, and back; someone else's list; several hundred dreams. And the
-// choice to mix in those of the locked categories: the same everywhere, off at first, and nothing of them once the garden closes.
+// categories to keep; from one dream to the next in that order, and back; someone else's list; several hundred dreams. And those of the
+// locked categories: among the others everywhere while the garden is open, and nothing of them once it closes.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
@@ -96,13 +96,10 @@ async function walk() {
 }
 const all = (more = '') => visit(`${site}/?${Math.random()}#${more}all`, '#by');
 const OPEN = `(await until(() => q('#gPass'))).value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret A'));`;
-/** Opens the garden, on a page loaded anew; `mix`: and chooses to mix its dreams with the others, or not. */
-async function garden(mix) {
+/** Opens the garden, on a page loaded anew. */
+async function garden() {
   await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
   await page(OPEN);
-  if (mix !== undefined)
-    await page(`await go('garden', 'a[href$="step=mix"]'); q('a[href$="step=mix"]').click(); const b = await until(() => q('#gMix'));
-      if (b.checked !== ${mix}) b.click(); await until(() => localStorage.getItem('pissenlit-view'))`);
 }
 /** All that the page shows or keeps. */
 const kept = () =>
@@ -186,25 +183,14 @@ test('the list of someone else, and « See as… »: what may be seen of it', { 
   assert.equal(await where(), '2 sur 3');
 });
 
-test('a locked category: closed, nothing; open, apart until one chooses otherwise', { skip }, async () => {
+test('a locked category, closed: nothing, not even that there is one', { skip }, async () => {
   await all();
-  assert.doesNotMatch(await kept(), /Secret|c=garden|6 rêves/, 'closed, the page does not even say that there is one');
-  assert.equal(await page("return localStorage.getItem('pissenlit-view')"), null);
-  await garden();
-  await page("await go('', '.to-all')");
-  assert.equal((await shown()).includes('Secret A'), false, 'not among the oldest');
-  assert.match(await page("return q('.hero').textContent"), /4 graines/);
-  assert.doesNotMatch(await page("return q('.hero').innerHTML"), /Secret/, 'nor on the dandelion');
-  await page("type('#q', 'secret')");
-  assert.deepEqual(await shown(), []);
-  await page("type('#q', ''); await go('all', '#by')");
-  assert.deepEqual(await shown(), ['Zèbre', 'Étoile', 'Abeille', 'Montagne']);
+  assert.doesNotMatch(await kept(), /Secret|c=garden|Verrouillée|6 rêves/);
   assert.equal(await page("return document.querySelectorAll('.only input').length"), 2);
 });
 
-test('mixed in: the same everywhere, each with its lock; kept on the device, and unreadable there', { skip }, async () => {
-  await garden(true);
-  await shot('mix-setting');
+test('open: its dreams are among the others everywhere, each with its lock', { skip }, async () => {
+  await garden();
   await page("await go('', '.to-all')");
   assert.deepEqual(await shown(), ['Secret A', 'Zèbre', 'Étoile', 'Secret B'], 'among the oldest');
   assert.match(await page("return q('.hero').textContent"), /6 graines/);
@@ -214,30 +200,32 @@ test('mixed in: the same everywhere, each with its lock; kept on the device, and
   assert.deepEqual(await shown(), ['Secret A', 'Secret B']);
   await page("type('#q', ''); await go('all', '#by')");
   assert.deepEqual(await shown(), ['Secret A', 'Zèbre', 'Étoile', 'Secret B', 'Abeille', 'Montagne']);
-  await shot('all-mixed');
+  await shot('all-garden-open');
   await page("entry('Secret A').click()");
   await is('Secret A');
   assert.equal(await where(), '1 sur 6');
   assert.ok(await page("return !!q('main > p .lock')"));
+  await shot('dream-garden-open');
   assert.deepEqual(await walk(), ['Secret A', 'Zèbre', 'Étoile', 'Secret B', 'Abeille', 'Montagne']);
-  // Loaded again, then opened again: it is remembered; what is kept does not say what was chosen.
-  const on = await page("return localStorage.getItem('pissenlit-view')");
-  await garden();
-  await page("await go('all', '#by')");
-  assert.equal((await shown()).length, 6);
-  await garden(false);
-  await page(`await until(() => localStorage.getItem('pissenlit-view') !== ${JSON.stringify(on)})`);
-  const off = await page("return localStorage.getItem('pissenlit-view')");
-  assert.equal(off.length, on.length);
-  await page("await go('all', '#by')");
-  assert.equal((await shown()).length, 4);
+  // From its own category, only those of it.
+  await page("await go('c=garden', '#gNotes'); await until(() => entry('Secret A') && !entry('Zèbre')); entry('Secret A').click()");
+  await is('Secret A');
+  assert.equal(await where(), '1 sur 2');
 });
 
 test('the garden closes: its dreams leave every page and the sequence at once', { skip }, async () => {
   const gone = /Secret|sur 6|6 rêves|6 graines/,
     SHUT = "q('[data-shut]').click();";
+  // By itself, after a while without a gesture.
+  await garden();
+  await page(
+    "await go('all', '#by'); const n = Date.now; Date.now = () => n() + 16 * 60_000; dispatchEvent(new Event('wheel')); Date.now = n",
+  );
+  assert.doesNotMatch(await kept(), gone);
+  await page("await until(() => q('#by'))");
+  assert.equal((await shown()).length, 4);
   // On the page itself, one of its categories being the only one kept, and its title searched.
-  await garden(true);
+  await garden();
   await page("await go('all', '#by'); q('.only summary').click(); q('.only input[value=\"garden\"]').click()");
   assert.deepEqual(await shown(), ['Secret A', 'Secret B']);
   await page(`type('#q', 'Secret'); ${SHUT}`);
@@ -246,7 +234,7 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
   assert.deepEqual([await shown(), await page("return q('.only').open")], [['Zèbre', 'Étoile', 'Abeille', 'Montagne'], false]);
   assert.doesNotMatch(await kept(), gone);
   // On an ordinary dream reached among them: it stays, with what is being typed, and its place no longer counts them.
-  await garden(true);
+  await garden();
   await page("await go('all', '#by'); entry('Zèbre').click()");
   await is('Zèbre');
   assert.equal(await where(), '2 sur 6');
@@ -257,7 +245,7 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
   await page("type('#addNote textarea', '')");
   assert.deepEqual(await walk(), ['Zèbre', 'Étoile', 'Abeille', 'Montagne']);
   // On one of them, that an arrow key brought: its door, and what was said to a screen reader is gone.
-  await garden(true);
+  await garden();
   await page("await go('all', '#by'); entry('Zèbre').click()");
   await is('Zèbre');
   await page("dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }))");

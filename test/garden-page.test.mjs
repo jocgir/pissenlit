@@ -96,9 +96,8 @@ test('closed, a tile that says nothing; its door, then a category like the other
   assert.ok(!/Alpha|Bêta|\d (rêve|dream)/.test(r.closed) && !/Alpha/.test(r.home), r.closed);
   assert.deepEqual([r.title, r.at], ['Pissenlit', '#c=garden']);
   assert.match(r.open, /[34] (dreams|rêves)/);
-  // Among the others only once one chose to mix them in (all-page.test.mjs).
-  assert.ok(!r.seeds.includes('Alpha'));
-  assert.deepEqual([r.found, r.query, r.shut], [false, '', false]);
+  assert.ok(r.seeds.includes('Alpha'), 'on the dandelion too');
+  assert.deepEqual([r.found, r.query, r.shut], [true, '', false]);
   assert.ok(!/Alpha|Bêta|Delta|blob:/.test(r.after));
 });
 
