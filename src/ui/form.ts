@@ -32,7 +32,7 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
-import { oddsField, oddsValue, syncOdds } from './odds.ts';
+import { dropOldOdds, oddsField, oddsValue, oddsWere, startTheme, syncOdds } from './odds.ts';
 import { choose, leftTyped, peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
@@ -191,7 +191,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
           .join('')}</select>
   ${dueFields(e.dueOn ?? null, e.due)}`
   }
-  ${done && !e.again ? '' : oddsField(e.own?.odds, o.list.own!.oddsTheme)}
+  ${done && !e.again ? '' : oddsField(e.own?.odds, startTheme(o.list))}
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}" aria-describedby="whyHint">${esc(e.why)}</textarea><p class="hint" id="whyHint">${h(d ? 'form.whyHint' : 'form.whyHintNew')}</p>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}
@@ -238,6 +238,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
       for (const k of Object.keys(draft)) if (/^(doneOn|thanks$|memory$)/.test(k)) delete draft[k];
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
+    dropOldOdds(draft);
     write(draft);
     // From before one typed names: a box for each.
     if (draft.whom === undefined) choose($('#some'), groups, t => draft[`${t.kind}:${t.id}`] === true);
@@ -264,7 +265,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // « New category… » only asks for one: the menu goes back at once (category.ts).
     if (menu.value === NEW) return;
     sync();
-    const fields = { ...read(), v: '2', first, one: one?.id ?? FIRST };
+    const fields = { ...read(), v: '2', first, one: one?.id ?? FIRST, oddsWere: oddsWere(e.own?.odds) };
     if (!secret && !isLocked(menu.value) && (own || !readDraft(draftKey))) {
       own = true;
       dropSecret(draftKey);

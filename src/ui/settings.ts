@@ -11,7 +11,7 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { redraw } from './nav.ts';
-import { bindThemeCard, themeCard } from './odds.ts';
+import { bindThemeCard, startTheme, themeCard } from './odds.ts';
 import { pace, PACES, setPace, type Pace } from './pace.ts';
 import { calm, reducedMotion } from './rotate.ts';
 import { known, navLinks } from './session.ts';
@@ -59,7 +59,7 @@ export async function viewSettings(): Promise<void> {
   pageTitle(tx('settings.title'));
   app.innerHTML = `${top(navLinks(known()))}<main class="wrap" ${mine() ? 'data-garden' : ''}><h1>${h('settings.title')}</h1><div class="two">
   <section class="card" id="cats"></section>
-  <div>${paceCard()}${themeCard(list.own!.oddsTheme)}<section class="card mt"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}${o.list.own?.garden ? ` ${h('garden.notExported')}` : ''}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
+  <div>${paceCard()}${themeCard(startTheme(list))}<section class="card mt"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}${o.list.own?.garden ? ` ${h('garden.notExported')}` : ''}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
   <section class="card mt"><h2>${h('settings.bin')}</h2><p class="soft">${h('settings.binHint', { days: LIMITS.binDays })}</p>${
     bin.length
       ? bin

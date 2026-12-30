@@ -33,7 +33,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **My priorities**: in a category, one puts one's dreams in order by their handle, or with buttons from the keyboard; on « All my
   dreams », the priorities of each category follow one another. A new dream, one moved or brought back from the bin goes at the
   end; one that came true leaves them, and finds its place again if it is « to do again ». Both this
-  order and what follows are for the owner alone: neither « See as… », nor a share, nor the secret link, nor the text copy says
+  order and how likely a dream is (below) are for the owner alone: neither « See as… », nor a share, nor the secret link, nor the text copy says
   anything of them.
 - **How likely a dream is**, if one wishes: a level from 1 to 5, on its page and in the form, said in the words and the pictures
   of a theme chosen for each dream (Plain, Dandelion, Weather, What it takes). Changing the theme keeps the level. It filters the

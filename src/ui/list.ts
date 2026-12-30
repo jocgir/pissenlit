@@ -14,7 +14,7 @@ import { h, tx } from './lang.ts';
 import { bindInvitations, invitationsCards, leaveButton } from './guest.ts';
 import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
-import { oddsMark, oddsText } from './odds.ts';
+import { oddsMark, oddsText, startTheme } from './odds.ts';
 import { free } from './order.ts';
 import { bindPriorities, fulfilled, prioritized, priorityHandle, priorityHint } from './priorities.ts';
 import { follow } from './trail.ts';
@@ -196,13 +196,13 @@ export const searchBar = (list: ListView): string =>
       f =>
         `<button type="button" class="chip" data-f="${f}" aria-pressed="${filter === f}">${f ? h(`filter.${f}`) : h('home.all')}</button>`,
     )
-    .join('')}</div>${
+    .join('')}</div></div>${
     list.own && (likely || together(list).some(oddsText))
-      ? `<select id="likely" aria-label="${h('odds.title')}"><option value="0">${h('odds.any')}</option>${ODDS.map(
-          o => `<option value="${o}" ${likely === o ? 'selected' : ''}>${h(`odds.${list.own!.oddsTheme}.${o}`)}</option>`,
-        ).join('')}</select>`
+      ? `<p class="likely"><select id="likely" aria-label="${h('odds.title')}"><option value="0">${h('odds.any')}</option>${ODDS.map(
+          o => `<option value="${o}" ${likely === o ? 'selected' : ''}>${h(`odds.${startTheme(list)}.${o}`)}</option>`,
+        ).join('')}</select></p>`
       : ''
-  }</div>`;
+  }`;
 export function bindSearch(draw: () => void): void {
   const q = $<HTMLInputElement>('#q');
   if (q)

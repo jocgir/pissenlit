@@ -24,7 +24,7 @@ import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, dropTime, forgetList, href, keepNote, removeNote, see, update, type Place } from './store.ts';
 import { bindTalk, talkPlace } from './talk.ts';
-import { bindOddsButtons, oddsButtons } from './odds.ts';
+import { bindOddsButtons, oddsButtons, startTheme } from './odds.ts';
 import { inTurn, orderSteps, stepHandle } from './steps.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
 import { bindSteps, fromAll, skip, steps as ways } from './trail.ts';
@@ -214,7 +214,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   ${done ? timesSection(d, fields?.times) : ''}
   </div><div><div id="says">${says(d, list, fields)}</div>
   ${own && readDraft(d.id) ? `<p class="notice mt">${h('garden.draft')} <a href="#edit=${encodeURIComponent(d.id)}">${h('garden.draftResume')}</a></p>` : ''}
-  ${own && toCome(d) ? oddsButtons(d, list.own!.oddsTheme) : ''}
+  ${own && toCome(d) ? oddsButtons(d, startTheme(list)) : ''}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}</div>` : ''}
   ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done, done ? undefined : fields) : ''}
