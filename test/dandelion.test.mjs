@@ -159,3 +159,11 @@ test('of many come true, the nine latest have flown on the drawing: one to do ag
   assert.deepEqual([gone.length, gone[0]], [9, 'Ancien 0, réalisé']);
   assert.match(await said(), /12 se sont envolées, dont 2 ont repoussé\.$/);
 });
+
+test('of many that wait, the oldest are drawn, and every one grown back', { skip }, async () => {
+  for (let i = 0; i < 60; i++) await dream(`Vieux ${i}`, 1950 + (i % 20));
+  await visit(site + '/?full', '.tile');
+  const [waiting, , back] = await seeds('.hero > svg');
+  assert.equal(waiting.length + back.length, 60);
+  assert.deepEqual(back, ['Ancien 0, à refaire', 'Descendre une rivière en kayak, à refaire']);
+});

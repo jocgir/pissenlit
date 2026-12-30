@@ -240,6 +240,10 @@ a.seed:focus-visible {
 a.seed:focus-visible > g {
   stroke-width: 3.4;
 }
+/* Drawn smaller, its lines are as thick as the others'. */
+a.seed.back:focus-visible > g {
+  stroke-width: 4.7;
+}
 @media (max-width: 620px) {
   .hero {
     grid-template-columns: minmax(0, 1fr);
@@ -293,6 +297,9 @@ a.seed:focus-visible > g {
   }
   .small-flower .seed > g {
     stroke-width: 3.4;
+  }
+  .small-flower .seed.back > g {
+    stroke-width: 4.7;
   }
   .compact .row {
     grid-column: 1 / -1;
