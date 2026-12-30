@@ -7,6 +7,7 @@ import { imageType, readGif } from '../../shared/image.ts';
 import { readMovie } from '../../shared/movie.ts';
 import { $, toast } from './dom.ts';
 import { during } from './garden/lock.ts';
+import { onClose } from './garden/open.ts';
 import { h, tx } from './lang.ts';
 import { setPhoto } from './store.ts';
 
@@ -59,20 +60,25 @@ export async function shrink(file: Blob): Promise<Blob> {
 /** Whether a GIF too heavy to be kept may be made lighter here: not in every browser. */
 export const mayLighten = (bytes: number): boolean => typeof VideoEncoder !== 'undefined' && bytes <= LIMITS.heavyBytes;
 /** Back on the page: what the browser does for it may have been taken away in the background. */
-const shown = (): Promise<void> =>
+const shown = (stop: AbortSignal): Promise<void> =>
   new Promise(r => {
     const on = (): void => {
-      if (document.hidden) return;
+      if (document.hidden && !stop.aborted) return;
       document.removeEventListener('visibilitychange', on);
       r();
     };
     document.addEventListener('visibilitychange', on);
+    stop.addEventListener('abort', on);
     on();
   });
+/** The locked category closed meanwhile: nothing of what was in it goes on. */
+class Shut extends Error {}
+let making: AbortController | undefined;
+onClose(() => making?.abort(new Shut(tx('garden.closed'))));
 /** Made lighter, saying how far it is, over everything; Heavy when it cannot be, or is given up. */
 async function lightened(gif: Uint8Array): Promise<Blob> {
   if (!mayLighten(gif.length)) throw new Heavy();
-  const stop = new AbortController(),
+  const stop = (making = new AbortController()),
     g = document.createElement('dialog');
   g.innerHTML = `<p role="status">${h('photos.lightening')}</p><progress max="1" value="0" aria-label="${h('photos.lightening')}"></progress><div class="row mt"><button type="button" class="btn ghost">${h('common.cancel')}</button></div>`;
   $('button', g).onclick = () => stop.abort();
@@ -82,7 +88,7 @@ async function lightened(gif: Uint8Array): Promise<Blob> {
   };
   document.body.append(g);
   // Not for what takes no time.
-  const late = setTimeout(() => g.showModal(), 300);
+  const late = setTimeout(() => g.isConnected && g.showModal(), 300);
   let away = document.hidden;
   const left = (): void => {
     away ||= document.hidden;
@@ -96,10 +102,11 @@ async function lightened(gif: Uint8Array): Promise<Blob> {
       return await go();
     } catch (e) {
       if (!away || stop.signal.aborted) throw e;
-      await shown();
+      await shown(stop.signal);
       return await go();
     }
   } catch (e) {
+    if (e instanceof Shut) throw e;
     console.info('gif:', (e as Error).message);
     throw new Heavy();
   } finally {
@@ -151,12 +158,14 @@ export async function sendPhotos(
 async function sendAll(id: string, kind: PhotoKind, files: Blob[], sent?: (f: Blob) => void): Promise<{ dream?: Dream; failed: string }> {
   let dream: Dream | undefined,
     lost = 0,
+    shut: Shut | undefined,
     why = '';
   const heavy: Blob[] = [];
   let n = 0;
   const send = async (f: Blob, make: (f: Blob) => Promise<Blob>): Promise<void> => {
     if (files.length > 1) toast(tx('photos.sending', { n: ++n, total: files.length }), 60_000);
     try {
+      if (shut) throw shut;
       dream = await setPhoto(id, kind, await make(f));
       sent?.(f);
     } catch (e) {
@@ -165,6 +174,7 @@ async function sendAll(id: string, kind: PhotoKind, files: Blob[], sent?: (f: Bl
         heavy.push(f);
         return;
       }
+      if (e instanceof Shut) shut = e;
       lost++;
       why ||= (e as Error).message;
     }

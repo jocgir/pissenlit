@@ -30,26 +30,36 @@ export function publicUrl(raw: unknown, base?: string): string | null {
   return u.href;
 }
 
-/** What is read, at most `max` bytes: null when there is more, or only its beginning when `cut`. */
-async function bounded(r: Response, max: number, cut: boolean, signal: AbortSignal): Promise<Uint8Array | null> {
+/** What is read, at most `max` bytes: null when there is more, or only its beginning when `cut`, or what it begins with is not `like` that. */
+async function bounded(
+  r: Response,
+  max: number,
+  cut: boolean,
+  signal: AbortSignal,
+  like?: (start: Uint8Array) => boolean,
+): Promise<Uint8Array | null> {
   if (!cut && Number(r.headers.get('content-length') || 0) > max) {
     await r.body?.cancel();
     return null;
   }
   if (!r.body) return new Uint8Array();
   const reader = r.body.getReader(),
-    /** Of the size it says, when it does: a large one is then never there twice. */
-    room = new Uint8Array(cut ? 0 : Number(r.headers.get('content-length') || 0)),
     parts: Uint8Array[] = [],
     late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(new Error('too slow')), { once: true }));
   // Without a reader left waiting, it is no error.
   late.catch(() => {});
-  let size = 0;
+  /** Of the size it says, when it does: a large one is then never there twice. Not before something comes. */
+  let room = new Uint8Array(),
+    size = 0;
   try {
     while (size <= max) {
       signal.throwIfAborted();
       const { done, value } = await Promise.race([reader.read(), late]);
       if (done) break;
+      if (!size) {
+        if (like && value.length >= 16 && !like(value)) return null;
+        if (!cut) room = new Uint8Array(Number(r.headers.get('content-length')) || 0);
+      }
       if (size + value.length <= room.length) room.set(value, size);
       else {
         // It says less than it holds, or nothing: from here on, in pieces.
@@ -89,7 +99,8 @@ export async function readWeb(
     ms,
     cut = false,
     wanted,
-  }: { accept: string; language?: string; max: number; ms: number; cut?: boolean; wanted?: RegExp },
+    like,
+  }: { accept: string; language?: string; max: number; ms: number; cut?: boolean; wanted?: RegExp; like?: (start: Uint8Array) => boolean },
 ): Promise<Got | null> {
   // For the redirects and the reading together.
   const signal = AbortSignal.timeout(ms),
@@ -109,7 +120,7 @@ export async function readWeb(
         await r.body?.cancel();
         return null;
       }
-      const bytes = await bounded(r, max, cut, signal);
+      const bytes = await bounded(r, max, cut, signal, like);
       return bytes && { url, type, bytes };
     }
   } catch (e) {

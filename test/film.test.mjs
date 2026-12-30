@@ -11,7 +11,7 @@ import { buildUi } from './ui.mjs';
 import { gif, gifOf, heavy } from './gifs.mjs';
 import { LIMITS, UNKNOWN } from '../shared/dream.ts';
 import { TOKEN_HEADER } from '../shared/garden.ts';
-import { jpegEnd, readMovie, trimmed } from '../shared/movie.ts';
+import { jpegEnd, readMovie, readSettings, trimmed } from '../shared/movie.ts';
 import { newCode } from '../src/ui/garden/crypto.ts';
 import { createGarden, openMine, readGardens } from '../src/ui/garden/vault.ts';
 
@@ -185,6 +185,9 @@ test('what is not exactly ours is no video: the photo alone is kept', { skip }, 
     elsewhere: inside('stco', (b, i) => b.writeUInt32BE(8, i + 12)),
     'words among the pictures': inside('mdat', (b, i) => (b[i + 8] = 6)),
     'too long': inside('mdhd', (b, i) => b.writeUInt32BE(1, i + 16)),
+    'settings that are words': inside('avcC', (b, i) => b.write('chez Fanny', i + 14, 'latin1')),
+    'settings of another size': inside('avc1\0\0\0\0', (b, i) => b.writeUInt16BE(322, i + 28)),
+    'a first picture drawn from another': inside('stss', (b, i) => b.writeUInt32BE(2, i + 12)),
     huge: inside('avc1\0\0\0\0', (b, i) => b.writeUInt16BE(9000, i + 28)),
   };
   assert.ok(readMovie(film));
@@ -353,6 +356,107 @@ test('in a locked category: made in the page, encrypted, moving once opened, gon
   const d = (await wire.call('GET', '/list')).dreams.find(x => x.title === 'Secret');
   assert.match(d.photos[0].url, /\?film$/);
   assert.deepEqual(Buffer.from(await kept(d.photos[0])), bytes);
+});
+
+test('its colours are those of the GIF, and are named in it', { skip }, async () => {
+  const bands = gifOf(
+      320,
+      240,
+      Array.from({ length: 6 }, () => ({ at: x => (x >> 5) * 23 })),
+    ),
+    b = await make(bands),
+    colours = b.indexOf('nclx', jpegEnd(b), 'latin1');
+  assert.deepEqual([...b.subarray(colours + 4, colours + 11)], [0, 1, 0, 13, 0, 1, 0x80]);
+  const off =
+    await page(`const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0)), px = async s => { const c = new OffscreenCanvas(320, 240), x = c.getContext('2d'); x.drawImage(s, 0, 0); return x.getImageData(0, 0, 320, 240).data; };
+    const v = document.createElement('video'); v.muted = true; v.src = URL.createObjectURL(new Blob([bytes('${b64(b)}').subarray(${jpegEnd(b)})], { type: 'video/mp4' })); await v.play(); await wait(200);
+    const a = await px(await createImageBitmap(new Blob([bytes('${b64(bands)}')]))), d = await px(v);
+    let most = 0; for (let k = 0; k < 10; k++) for (let c = 0; c < 3; c++) { const i = (120 * 320 + k * 32 + 16) * 4 + c; most = Math.max(most, Math.abs(a[i] - d[i])); } return most`);
+  assert.ok(off <= 8, `off by ${off}`);
+});
+
+test('Safari does not name them in the pictures: they are, in the same bytes', () => {
+  /** High, 16 by 16; what it says of its colours. */
+  const settings = colour => {
+    const bits =
+      '011001000000000000010110' + // high, its level
+      '1' +
+      '010' +
+      '1' +
+      '1' +
+      '0' +
+      '0' + // its number, 4:2:0, eight bits
+      '1' +
+      '011' +
+      '010' +
+      '0' +
+      '1' +
+      '1' +
+      '1' +
+      '0' +
+      '0' + // the order, one picture kept, 16 by 16, whole
+      '1' +
+      '0' +
+      '0' +
+      '1' +
+      '101' +
+      '1' +
+      '1' + // no shape, video, all of the range
+      colour.map(c => c.toString(2).padStart(8, '0')).join('') +
+      '0000001';
+    const sps = [
+      0x67,
+      ...bits
+        .padEnd(Math.ceil(bits.length / 8) * 8, '0')
+        .match(/.{8}/g)
+        .map(b => Number.parseInt(b, 2)),
+    ];
+    return Buffer.from([1, 0x64, 0, 0x16, 0xff, 0xe1, 0, sps.length, ...sps, 1, 0, 4, 0x68, 0xee, 0x3c, 0xb0, 0xfd, 0xf8, 0xf8, 0]);
+  };
+  const none = settings([2, 2, 2]),
+    r = readSettings(none);
+  assert.deepEqual([r?.width, r?.height], [16, 16]);
+  assert.deepEqual(Buffer.from(r.named), settings([1, 13, 1]));
+  assert.deepEqual(Buffer.from(readSettings(settings([9, 16, 9])).named), settings([9, 16, 9]), 'told, they stay');
+  assert.equal(readSettings(Buffer.concat([none, Buffer.from('chez')])), null);
+  // As Safari's engine really wrote them, for 720 by 480.
+  const real = readSettings(Buffer.from('01640016ffe1000f27640016ac56702d0f69b81010101001000428ee3cb0fdf8f800', 'hex'));
+  assert.deepEqual([real?.width, real?.height], [720, 480]);
+  assert.equal(Buffer.from(real.named).toString('hex'), '01640016ffe1000f27640016ac56702d0f69b80868081001000428ee3cb0fdf8f800');
+  for (let i = 0; i < none.length - 4; i++) assert.equal(readSettings(none.subarray(0, i)), null);
+});
+
+test('an encoder that stops answering is left at once when one cancels; a GIF not read to its end is not cut short', { skip }, async () => {
+  await visit(site + '/', 'main');
+  const r =
+    await page(`const { lighter } = await import('${chunk}'); const b = Uint8Array.from(atob('${b64(HEAVY)}'), c => c.charCodeAt(0)), out = [], P = VideoEncoder.prototype, own = Object.getOwnPropertyDescriptor(P, 'encodeQueueSize');
+    for (const how of ['queue', 'end']) {
+      if (how === 'queue') Object.defineProperty(P, 'encodeQueueSize', { configurable: true, get: () => 9 });
+      else { Object.defineProperty(P, 'encodeQueueSize', own); P.flush = () => new Promise(() => {}); }
+      const stop = new AbortController(); let t = 0; setTimeout(() => { t = performance.now(); stop.abort(); }, 1500);
+      await lighter(b, stop.signal).catch(() => {}); out.push(t > 0 && performance.now() - t < 300);
+    }
+    return out`);
+  assert.deepEqual(r, [true, true]);
+  const out = gifOf(40, 30, [{ at: x => x }, { at: x => x + 9 }, { at: x => x, w: 30, x: 11 }, { at: x => x }]);
+  await visit(site + '/?whole', 'main');
+  assert.equal(
+    await page(
+      `const { lighter } = await import('${chunk}'); return lighter(Uint8Array.from(atob('${b64(out)}'), c => c.charCodeAt(0))).then(() => 'made', () => 'given up')`,
+    ),
+    'given up',
+  );
+});
+
+test('a locked category closed while one is made: it stops, and nothing is asked nor sent', { skip }, async () => {
+  await visit(`${site}/?shut#c=garden`, '#gPass');
+  const r =
+    await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); await go('new&c=garden', '#file');
+    VideoEncoder.isConfigSupported = c => new Promise(r => setTimeout(() => r({ supported: true, config: c }), 1500)); window.asks = 0; window.confirm = () => { asks++; return true; };
+    type('#title', 'Fermé'); ${choose('#file', ['a.gif', 'image/gif', b64(HEAVY)], ['b.gif', 'image/gif', b64(HEAVY)])} save(); await until(() => q('dialog[open] progress'));
+    window.puts = 0; const f = fetch; window.fetch = (u, o) => { if (o?.method === 'PUT') puts++; return f(u, o); };
+    dispatchEvent(new Event('pagehide')); await until(() => !q('progress')); await wait(2500); return [asks, puts, document.querySelectorAll('dialog progress').length]`);
+  assert.deepEqual(r, [0, 0, 0]);
 });
 
 test('what it says, in every language, on a phone', { skip }, async () => {

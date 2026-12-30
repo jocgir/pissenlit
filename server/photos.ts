@@ -124,6 +124,6 @@ export async function photoResponse(env: Env, dream: string, id: string, seconds
 }
 /** A photo's bytes from the web, or null: no answer, more than `max`, or not a photo. */
 export async function webPhoto(raw: unknown, max: number = LIMITS.photoBytes): Promise<Uint8Array | null> {
-  const got = await readWeb(raw, { accept: 'image/*', max, ms: 10_000 });
+  const got = await readWeb(raw, { accept: 'image/*', max, ms: 10_000, like: b => !!imageType(b) });
   return got && imageType(got.bytes) ? got.bytes : null;
 }

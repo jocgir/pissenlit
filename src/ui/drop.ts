@@ -106,8 +106,8 @@ function take(el: HTMLElement, z: Zone, d: DataTransfer, pasted = false): boolea
  * is asked for there, through the server, and taken only if it moves. The picture pasted is never lost: it goes in the
  * original's place whatever happens, and at once when the form is sent or the page left before the answer.
  */
-/** How long the answer is waited for: the server gives up on a site after ten seconds. */
-const WAIT = 12_000;
+/** How long the answer is waited for: the server gives up on a site after ten seconds, then a heavy GIF has to come here. */
+const WAIT = 30_000;
 /** Search engines show a small still picture of their own: that one is what was copied, and no other site is guessed. */
 const THUMB = /^https?:\/\/(encrypted-tbn\d*\.gstatic\.com|[^/]+\.mm\.bing\.net|(external-content|proxy)\.duckduckgo\.com)\//i;
 const saysGif = (src: string): boolean => /\.gif(v|$|[?#&/])|[=/]gif\b/i.test(src);

@@ -2,7 +2,7 @@
 // at a time, since all of them at once would fill a phone's memory; made smaller, encoded in H.264 by the browser, and put after its
 // first picture as a JPEG (shared/movie.ts). No other server, no library.
 import { LIMITS } from '../../shared/dream.ts';
-import { movieHead, readMovie } from '../../shared/movie.ts';
+import { movieHead, readMovie, readSettings } from '../../shared/movie.ts';
 
 /** Why it cannot be done; the still picture is then offered. */
 export class Unable extends Error {}
@@ -193,7 +193,9 @@ function mp4(samples: Sample[], w: number, h: number, lasts: number, settings: U
 
 // ---- One from the other ----
 
-/** Room for others: the page answers, and the encoder keeps up. Not a timer, which waits a second in a page left behind. */
+/** Without a picture for so long, an encoder will give none. */
+const STUCK = 15_000;
+/** Room for others: the page answers. Not a timer, which waits a second in a page left behind. */
 const breath = (): Promise<void> =>
   new Promise(r => {
     const c = new MessageChannel();
@@ -217,6 +219,68 @@ async function able(width: number, height: number, bitrate: number, framerate: n
       return config;
   }
   return undefined;
+}
+/**
+ * The picture as videos hold it: light apart from colour, colour at half the size (BT.709 with the curve of sRGB, 0 to 255). Done here and written in the
+ * file, since each browser has its own way and some do not say which: the greens then change from one to the other.
+ */
+function yuv(rgba: Uint8ClampedArray, w: number, h: number): Uint8Array<ArrayBuffer> {
+  const out = new Uint8Array((w * h * 3) / 2),
+    U = w * h,
+    V = U + U / 4;
+  for (let y = 0, i = 0, o = 0; y < h; y++)
+    for (let x = 0; x < w; x++, i += 4, o++) out[o] = 0.5 + 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+  for (let y = 0, o = 0; y < h; y += 2)
+    for (let x = 0; x < w; x += 2, o++) {
+      const i = (y * w + x) * 4,
+        j = i + w * 4,
+        r = rgba[i] + rgba[i + 4] + rgba[j] + rgba[j + 4],
+        g = rgba[i + 1] + rgba[i + 5] + rgba[j + 1] + rgba[j + 5],
+        b = rgba[i + 2] + rgba[i + 6] + rgba[j + 2] + rgba[j + 6];
+      out[U + o] = Math.min(255, 128.5 + (-0.11457 * r - 0.38543 * g + 0.5 * b) / 4);
+      out[V + o] = Math.min(255, 128.5 + (0.5 * r - 0.45415 * g - 0.04585 * b) / 4);
+    }
+  return out;
+}
+const COLOURS: VideoColorSpaceInit = { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'bt709', fullRange: true };
+/** The encoder has as much room as asked; not for ever: one that stopped answering, or that nobody waits for any more, is left. */
+function room(encoder: VideoEncoder, most: number, stop: AbortSignal | undefined): Promise<void> {
+  return new Promise((yes, no) => {
+    let left = encoder.encodeQueueSize,
+      since = performance.now();
+    const look = (): void => {
+      const now = encoder.encodeQueueSize;
+      if (now < left) [left, since] = [now, performance.now()];
+      const stuck = performance.now() - since > STUCK;
+      if (now > most && !stop?.aborted && !stuck && encoder.state === 'configured') return;
+      clearInterval(timer);
+      encoder.removeEventListener('dequeue', look);
+      stop?.removeEventListener('abort', look);
+      if (stop?.aborted) no(stop.reason);
+      else if (stuck) no(new Unable('stuck'));
+      else yes();
+    };
+    const timer = setInterval(look, 50);
+    encoder.addEventListener('dequeue', look);
+    stop?.addEventListener('abort', look);
+    look();
+  });
+}
+/** Its last pictures, within the same time. */
+function emptied(encoder: VideoEncoder, stop: AbortSignal | undefined): Promise<void> {
+  return new Promise((yes, no) => {
+    const late = setTimeout(() => no(new Unable('stuck')), STUCK),
+      given = (): void => no(stop!.reason);
+    stop?.addEventListener('abort', given);
+    if (stop?.aborted) given();
+    encoder
+      .flush()
+      .then(yes, no)
+      .finally(() => {
+        clearTimeout(late);
+        stop?.removeEventListener('abort', given);
+      });
+  });
 }
 const even = (n: number): number => Math.max(2, 2 * Math.round(n / 2));
 
@@ -293,7 +357,7 @@ async function film(
   small.width = w;
   small.height = h;
   const from = full.getContext('2d', { willReadFrequently: true })!,
-    to = small.getContext('2d', { alpha: false })!,
+    to = small.getContext('2d', { alpha: false, willReadFrequently: true })!,
     samples: Sample[] = [];
   let settings: Uint8Array | undefined, broken: unknown;
   const encoder = new VideoEncoder({
@@ -326,12 +390,19 @@ async function film(
         to.imageSmoothingQuality = 'high';
         to.drawImage(full, 0, 0, w, h);
         still ??= await new Promise<Blob | null>(r => small.toBlob(r, 'image/jpeg', 0.8));
-        const f = new VideoFrame(small, { timestamp: at * 10_000, duration: p.time * 10_000 });
+        const f = new VideoFrame(yuv(to.getImageData(0, 0, w, h).data, w, h), {
+          format: 'I420',
+          codedWidth: w,
+          codedHeight: h,
+          timestamp: at * 10_000,
+          duration: p.time * 10_000,
+          colorSpace: COLOURS,
+        });
         encoder.encode(f, { keyFrame: !samples.length && at === 0 });
         f.close();
         due = at + 3;
         // Never many waiting: each holds its picture.
-        while (encoder.encodeQueueSize > 3 && !broken) await breath();
+        if (encoder.encodeQueueSize > 3) await room(encoder, 3, stop);
       }
       at += p.time;
       if (performance.now() - seen > 12) {
@@ -340,10 +411,11 @@ async function film(
         seen = performance.now();
       }
     }
-    if (n < 2) throw new Unable('broken');
-    await encoder.flush();
-    if (broken || !still || !settings || !samples.length) throw new Unable(String(broken ?? 'nothing'));
-    return joined([new Uint8Array(await still.arrayBuffer()), mp4(samples, w, h, at, settings)]);
+    // One that could not be read ends it: not half of it as if it were all.
+    if (n !== count) throw new Unable('broken');
+    await emptied(encoder, stop);
+    if (broken || !still || !settings || samples.length < 2) throw new Unable(String(broken ?? 'nothing'));
+    return joined([new Uint8Array(await still.arrayBuffer()), mp4(samples, w, h, at, readSettings(settings)?.named ?? settings)]);
   } catch (e) {
     throw stop?.aborted || e instanceof Unable ? e : new Unable(String(e));
   } finally {

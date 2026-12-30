@@ -121,6 +121,8 @@ const watched = new WeakSet<Element>(),
   onScreen = new WeakSet<Element>();
 /** The device refuses that a video starts by itself (Low Power Mode): the photos stay, until one touches the page or comes back. */
 let refused = false;
+/** Those whose video did not come: not tried again before the page is touched, come back to, or online again. */
+const failed = new Set<Element>();
 let sight: IntersectionObserver | undefined;
 
 async function reelOf(url: string): Promise<string> {
@@ -169,9 +171,8 @@ async function start(img: HTMLImageElement, url: string): Promise<void> {
     await video.play();
   } catch (e) {
     if (playing.get(img) !== p) return;
-    // Set aside until something changes, not to try for ever.
     if ((e as Error).name === 'NotAllowedError') refused = true;
-    else onScreen.delete(img);
+    else failed.add(img);
     stop(img);
   }
 }
@@ -185,13 +186,13 @@ function film(img: HTMLImageElement, src: string): void {
     watched.add(img);
     sight ??= new IntersectionObserver(all => {
       for (const e of all)
-        if (e.isIntersecting) onScreen.add(e.target);
+        if (e.isIntersecting && e.intersectionRatio > 0) onScreen.add(e.target);
         else onScreen.delete(e.target);
       refresh();
     });
     sight.observe(img);
   }
-  if (refused || !onScreen.has(img) || still() || img.closest('[data-still]')) stop(img);
+  if (refused || failed.has(img) || !onScreen.has(img) || still() || img.closest('[data-still]')) stop(img);
   // While the photo turns, only the photo does.
   else if (!playing.has(img) && !img.closest('.turning')) void start(img, src);
 }
@@ -209,12 +210,14 @@ export async function load(img: HTMLImageElement, url: string): Promise<void> {
 export function startGifs(): void {
   new MutationObserver(refresh).observe(document.body, { subtree: true, childList: true, attributeFilter: ['src', 'data-still'] });
   const again = (): void => {
-    if (!refused || document.hidden) return;
+    if (!(refused || failed.size) || document.hidden) return;
     refused = false;
+    failed.clear();
     refresh();
   };
   document.addEventListener('pointerup', again);
   document.addEventListener('visibilitychange', again);
+  addEventListener('online', again);
   // 'storage': the pace, chosen in another tab.
   addEventListener('storage', refresh);
   reducedMotion().addEventListener('change', refresh);

@@ -1,7 +1,7 @@
 // A photo that moves, made from a GIF too heavy to be kept: a JPEG, its first picture, with a short silent video right after its
 // end, in the same bytes (as phones do for their own moving photos). What only knows photos shows the JPEG and never looks
-// further: pages from before this, backups, other apps. The video is an MP4 of ours, and nothing else is let through: one
-// track of H.264 pictures, no sound, no words, nothing in it that is not accounted for.
+// further: pages from before this, backups, other apps. The video is an MP4 as ours are and nothing else is let through: one
+// track of H.264 pictures, no sound, no place for words. What the pictures themselves hold is the encoder's, and not read.
 import { LIMITS } from './dream.ts';
 
 export interface Movie {
@@ -80,6 +80,8 @@ export function movieHead({ width, height, settings, lengths, offsets, keys, siz
       new Uint8Array(32),
       u16(24, 0xffff),
       box('avcC', settings),
+      // Its colours: BT.709 with the curve of sRGB, as pages have, 0 to 255 (lighter.ts).
+      box('colr', word('nclx'), u16(1, 13, 1), [0x80]),
     );
   const moov = (start: number): number[] =>
     box(
@@ -113,6 +115,76 @@ export function movieHead({ width, height, settings, lengths, offsets, keys, siz
   const ftyp = box('ftyp', word('isom'), u32(0x200), word('isomavc1')),
     size = sizes.reduce((n, x) => n + x, 0);
   return new Uint8Array([...ftyp, ...moov(ftyp.length + moov(0).length + 8), ...u32(size + 8), ...word('mdat')]);
+}
+
+/**
+ * The size an encoder's settings (avcC) say, and the same settings naming the colours where they said « not told »: Safari's do, and
+ * others then guess wrong. Null when they are not one set of each kind, in the simple form ours have.
+ */
+export function readSettings(b: Uint8Array): { width: number; height: number; named: Uint8Array } | null {
+  const n = (b[6] << 8) | b[7],
+    p = 8 + n;
+  // Version, sizes in four bytes, one set (SPS); then one more (PPS), and for « High » four bytes on its colours.
+  if (b[0] !== 1 || b[4] !== 0xff || b[5] !== 0xe1 || n < 8 || n > 128 || (b[8] & 0x9f) !== 7 || b[1] !== b[9] || b[3] !== b[11])
+    return null;
+  const q = (b[p + 1] << 8) | b[p + 2],
+    end = p + 3 + q;
+  if (b[p] !== 1 || q < 2 || q > 64 || (b[p + 3] & 0x9f) !== 8 || (b.length !== end && b.length !== end + 4)) return null;
+  if (b.length > end && (b[end] !== 0xfd || b[end + 1] !== 0xf8 || b[end + 2] !== 0xf8 || b[end + 3])) return null;
+  // The bits, without the 3 that keeps two zeros from being taken for a start.
+  const where: number[] = [];
+  for (let i = 9; i < 8 + n; i++) if (!(b[i] === 3 && i > 10 && !b[i - 1] && !b[i - 2])) where.push(i);
+  let at = 24;
+  const bit = (): number => {
+      const i = where[at >> 3];
+      if (i === undefined) throw new Error('short');
+      return (b[i] >> (7 - (at++ & 7))) & 1;
+    },
+    bits = (k: number): number => {
+      let v = 0;
+      while (k--) v = v * 2 + bit();
+      return v;
+    },
+    ue = (): number => {
+      let k = 0;
+      while (!bit()) if (++k > 20) throw new Error('long');
+      return 2 ** k - 1 + bits(k);
+    };
+  try {
+    ue();
+    // High: 4:2:0 in eight bits, no table of its own.
+    if (b[9] === 100 && (ue() !== 1 || ue() || ue() || bits(2))) return null;
+    ue();
+    const order = ue();
+    if (order === 0) ue();
+    else if (order !== 2) return null;
+    ue();
+    bit();
+    const w = (ue() + 1) * 16,
+      h = (ue() + 1) * 16;
+    // Whole pictures, not one line in two.
+    if (!bit()) return null;
+    bit();
+    const cut = bit() ? [ue(), ue(), ue(), ue()] : [0, 0, 0, 0],
+      named = b.slice();
+    if (bit()) {
+      if (bit() && bits(8) === 255) bits(32);
+      if (bit()) bit();
+      // Video: its kind and all of the range or not, in 4 bits, then the three colours in 8 bits each: 2 is « not told ».
+      if (bit() && bits(5) & 1) {
+        const from = at;
+        if (bits(24) === 0x020202)
+          for (let k = 0; k < 24; k++) {
+            const i = where[(from + k) >> 3],
+              mask = 128 >> ((from + k) & 7);
+            named[i] = (0x010d01 >> (23 - k)) & 1 ? named[i] | mask : named[i] & ~mask;
+          }
+      }
+    }
+    return { width: w - 2 * (cut[0] + cut[1]), height: h - 2 * (cut[2] + cut[3]), named };
+  } catch {
+    return null;
+  }
 }
 
 /** The boxes that hold others. */
@@ -167,13 +239,18 @@ export function readMovie(b: Uint8Array): Movie | null {
     if (!frames || frames > LIMITS.movieFrames || lengths.length !== frames || lengths.some(x => x < 1) || lasts > LIMITS.movieSeconds)
       return null;
     if (!width || !height || Math.max(width, height) > LIMITS.movieSide || !(settings > 0 && settings <= 512)) return null;
+    const said = readSettings(v.slice(look + 94, look + 94 + settings)),
+      keys = list('stss', 2, u('stss', 1)),
+      offsets = found.has('ctts') ? spread('ctts') : [];
+    if (said?.width !== width || said.height !== height) return null;
+    if (keys[0] !== 1 || keys.some((x, i) => x > frames || (i && x <= keys[i - 1])) || offsets.some(x => Math.abs(x) > 1000)) return null;
     const head = movieHead({
       width,
       height,
       settings: v.slice(look + 94, look + 94 + settings),
       lengths,
-      offsets: found.has('ctts') ? spread('ctts') : [],
-      keys: list('stss', 2, u('stss', 1)),
+      offsets,
+      keys,
       sizes,
     });
     if (v.length !== head.length + sizes.reduce((n, x) => n + x, 0) || head.some((x, i) => x !== v[i])) return null;
