@@ -36,7 +36,8 @@ const at = () => visit(`${site}/?${++n}#who`, '#ticks li');
 /** In the page: a dream's box, ticking several, asking for a visibility, and going through with it. */
 const TOOLS = `const box = t => [...document.querySelectorAll('#ticks input')].find(c => c.nextElementSibling.firstChild.textContent === t);
   const tick = (...l) => l.forEach(t => box(t).click());
-  const ask = a => { q('#to [data-to=' + a + ']').click(); return q('dialog[open]'); };
+  // Without the keyboard where it was: the dialog would give it back there as it closes, before the change is told of.
+  const ask = a => { document.activeElement.blur(); q('#to [data-to=' + a + ']').click(); return q('dialog[open]'); };
   const confirm = async () => { q('dialog .btn').click(); await until(() => !q('dialog') && document.activeElement.id === 'done'); };
   const text = s => q(s).innerText.replace(/\\s+/g, ' ').trim();
   const rows = () => [...document.querySelectorAll('#ticks .chk > span')].map(e => e.innerText.replace(/\\n+/g, ' | '));`;
