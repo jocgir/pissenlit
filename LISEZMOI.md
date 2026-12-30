@@ -30,12 +30,15 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   propose de garder la première image. Ils sont envoyés tels quels, sans leurs commentaires ni leur XMP, et restent fixes
   là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé est ajouté par sa première image.
 - **Un journal** par rêve, pour son propriétaire seulement, sauf s'il le partage : par personne ou groupe, les notes à venir ou toutes; une note peut rester pour soi seul.
+- **Une discussion** par rêve partagé, sous ses étapes : son propriétaire et les personnes connectées qui voient le rêve la
+  lisent et y écrivent, en texte seulement. Un point marque la tuile d'un rêve qui a un message non lu; ni courriel ni
+  notification. Voir plus bas.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
   reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse. « Coller une photo » le fait
   sur un téléphone ou une tablette, lu au toucher seulement; si seule une adresse a été copiée, il le dit et ne va rien chercher.
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
-- **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
+- **Le partage**, en lecture seule, sauf la discussion : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
   descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
   privés, et rend visibles ceux qu'on choisit. Une
   case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
@@ -57,6 +60,28 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement, rêve par rêve ou par cette case, qui ne change aucun rêve déjà là. Le serveur garde privé ce qui ne dit pas qui peut le voir; ce qui sort d'une catégorie verrouillée est privé, quoi que dise la case. Seul le propriétaire peut modifier. Le journal ne part vers quelqu'un d'autre que si un partage qui lui montre le rêve le dit (`dream_shares.journal`), ce qu'aucun ne fait au départ, et seulement pour les notes que son propriétaire a ouvertes à ce partage (`dream_note_readers`) : écrites en le voyant à l'écran, ou choisies depuis. Un rêve rendu visible plus tard, ou à d'autres, n'en ouvre aucune de lui-même. Si plusieurs partages rejoignent la même personne, un seul qui donne la note suffit. Le lien secret n'en donne jamais. La composition d'un groupe est lue à
 chaque requête : qui le quitte perd l'accès. Les règles sont dans [server/access.ts](server/access.ts), testées dans
 [test/api.test.mjs](test/api.test.mjs).
+
+### La discussion
+
+Pour qui voit le rêve en étant connecté, jamais par le lien secret. Avant d'écrire, la page dit qui lira et sous quel nom. Le
+propriétaire y lit les noms qu'il a choisis; une autre personne, seulement celui du propriétaire et de ceux qui ont écrit : le
+serveur ne dit jamais qui d'autre voit le rêve, ni qui a lu quoi. Les règles sont dans [server/talk.ts](server/talk.ts), testées
+dans [test/talk.test.mjs](test/talk.test.mjs).
+
+- Chacun efface ses messages. Le propriétaire efface n'importe lequel, et ferme la discussion : on la lit encore, personne n'y
+  écrit.
+- Qui voit le rêve plus tard lit ce qui s'est dit avant. Qui perd l'accès ne lit plus rien, et ce qu'il a écrit reste jusqu'à ce
+  que le propriétaire l'efface.
+- 2000 caractères par message, 500 messages par discussion, 10 par minute et 200 par jour pour une personne.
+
+| Le rêve est… | Sa discussion |
+|---|---|
+| redevenu privé, ou partagé avec personne | gardée, pour son propriétaire seul, et la page le dit; personne n'écrit |
+| dans la corbeille | lue par personne |
+| repris | comme avant |
+| effacé pour de bon | effacée avec lui |
+| accompli | continue |
+| déplacé dans une catégorie verrouillée | effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Le serveur refuse d'effacer le rêve lisible s'il en est venu un depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
 
 Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire. Ceux du jardin le sont.
 

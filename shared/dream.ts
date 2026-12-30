@@ -94,6 +94,11 @@ export const LIMITS = {
   steps: 60,
   note: 4000,
   notes: 500,
+  /** A message of a discussion, how many it holds, and how many one person sends in a minute and in a day, everywhere. */
+  message: 2000,
+  messages: 500,
+  messagesMinute: 10,
+  messagesDay: 200,
   dreams: 1000,
   shares: 100,
   /** Categories of one's own, and the length of a name. */
