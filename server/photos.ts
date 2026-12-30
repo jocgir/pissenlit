@@ -1,10 +1,12 @@
 // The photos: up to twelve of the dream and twelve of the day it came true, in order, the main one first; each may have
 // a credit. They are kept in the database, in a table of their own; only this module reads or writes them, so they could
 // move elsewhere (R2) without touching the rest. The page shrinks a photo before sending it; one from the web is kept as
-// is, and skipped when too big. The type is read from the bytes, never from what the sender says. A photo never changes
+// is, and skipped when too big. The type is read from the bytes, never from what the sender says; a GIF loses what it
+// says besides its pictures, and its address tells the page that it may move. A photo never changes
 // at its address, so each is cached long. Who may see one is checked by the callers: whoever sees its dream.
 import type { Photo } from '../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../shared/dream.ts';
+import { imageType, readGif } from '../shared/image.ts';
 import { clip, fail, rid, safeUrl } from './util.ts';
 import type { Body, DreamRow, Env } from './types.ts';
 
@@ -14,36 +16,27 @@ export type Photos = Record<PhotoKind, Photo[]>;
 interface PhotoRow extends Omit<Photo, 'url'> {
   dream_id: string;
   kind: PhotoKind;
+  type: string;
 }
 /**
  * The photos of the dreams « d » that `where` keeps, by dream: their addresses and credits, never their bytes. `base`: what
  * the addresses start with (the API's, or a secret link's).
  */
 export async function photosOf(env: Env, where: string, binds: string[], base = '/api'): Promise<Map<string, Photos>> {
-  const rows = await env.DB.prepare(`SELECT p.id, p.dream_id, p.kind, p.author, p.license, p.source
+  const rows = await env.DB.prepare(`SELECT p.id, p.dream_id, p.kind, p.type, p.author, p.license, p.source
     FROM dream_images p JOIN dreams d ON d.id=p.dream_id WHERE ${where} ORDER BY p.dream_id, p.kind, p.pos, p.id`)
     .bind(...binds)
     .all<PhotoRow>();
   const of = new Map<string, Photos>();
-  for (const { dream_id, kind, id, ...credit } of rows.results) {
+  for (const { dream_id, kind, id, type, ...credit } of rows.results) {
     if (!of.has(dream_id)) of.set(dream_id, { dream: [], memory: [] });
     of.get(dream_id)![kind].push({
       id,
-      url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}`,
+      url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}${type === 'image/gif' ? '?gif' : ''}`,
       ...credit,
     });
   }
   return of;
-}
-
-/** The image type of some bytes: JPEG, PNG, WebP or GIF, else null. */
-export function imageType(b: Uint8Array): string | null {
-  const s = (i: number, n: number) => String.fromCharCode(...b.subarray(i, i + n));
-  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
-  if (s(0, 8) === '\x89PNG\r\n\x1a\n') return 'image/png';
-  if (s(0, 4) === 'RIFF' && s(8, 4) === 'WEBP') return 'image/webp';
-  if (s(0, 4) === 'GIF8') return 'image/gif';
-  return null;
 }
 
 const COUNT = '(SELECT COUNT(*) FROM dream_images WHERE dream_id=?1 AND kind=?2)',
@@ -53,8 +46,13 @@ const COUNT = '(SELECT COUNT(*) FROM dream_images WHERE dream_id=?1 AND kind=?2)
 export async function addPhoto(env: Env, d: Pick<DreamRow, 'id' | 'owner'>, kind: PhotoKind, bytes: Uint8Array): Promise<void> {
   if (!bytes.length) fail(400, 'photo.badType');
   if (bytes.length > LIMITS.photoBytes) fail(413, 'photo.tooBig');
-  const type = imageType(bytes) || fail(415, 'photo.badType'),
-    n = bytes.length;
+  const type = imageType(bytes) || fail(415, 'photo.badType');
+  if (type === 'image/gif') {
+    const gif = readGif(bytes) || fail(415, 'photo.badType');
+    if (!gif.fits) fail(413, 'photo.tooBig');
+    bytes = gif.bytes;
+  }
+  const n = bytes.length;
   const added = await env.DB.prepare(`INSERT INTO dream_images (id, dream_id, kind, pos, type, bytes, data)
     SELECT ?4, ?1, ?2, (SELECT COALESCE(MAX(pos) + 1, 0) FROM dream_images WHERE dream_id=?1 AND kind=?2), ?5, ?6, ?7
     WHERE ${COUNT} < ${LIMITS.photos} AND ${USED} + ?6 <= ${LIMITS.accountBytes} AND ${ALL} + ?6 <= ${LIMITS.allBytes}`)

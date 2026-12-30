@@ -14,7 +14,8 @@ import { footer, top } from './layout.ts';
 import { pageTitle } from './list.ts';
 import { go } from './nav.ts';
 import { bindPaste, pasteButton } from './paste.ts';
-import { shrink } from './photo.ts';
+import { addressOf, forget } from './gif.ts';
+import { readyOne } from './photo.ts';
 import { navLinks, needSession } from './session.ts';
 import { load, MINE } from './store.ts';
 import { drawingsOf, firstAudience, picture } from './words.ts';
@@ -54,6 +55,8 @@ export async function viewLink(): Promise<void> {
 
 function found(page: PageRead, list: ListView): void {
   let photo: Blob | null = null,
+    /** Where the page shows it from. */
+    shot = '',
     image = page.image;
   $('#found').innerHTML =
     `<div class="dream"><div><div class="ph" id="shot"></div><div class="row mt"><label class="btn ghost file">${h('link.otherPhoto')}<input type="file" id="other" accept="image/*"></label>${pastePhoto()}</div>${dropHint()}</div>
@@ -62,7 +65,7 @@ function found(page: PageRead, list: ListView): void {
   <div class="row mt"><button class="btn">${h('form.plant')}</button><button class="btn ghost" value="keep">${h('link.keep')}</button></div></form></div>`;
   /** The page's photo, straight from its site and without saying where it is asked from; a drawing when it does not come. */
   const show = (): void => {
-    $('#shot').innerHTML = picture(photo ? URL.createObjectURL(photo) : (image ?? drawingsOf(list, val('#category'))[0]));
+    $('#shot').innerHTML = picture(photo ? shot : (image ?? drawingsOf(list, val('#category'))[0]));
     const img = $<HTMLImageElement>('#shot img');
     img.referrerPolicy = 'no-referrer';
     img.onerror = () => {
@@ -88,8 +91,13 @@ function found(page: PageRead, list: ListView): void {
     const file = (e.target as HTMLInputElement).files?.[0];
     if (!file) return;
     try {
-      photo = await shrink(file);
+      const chosen = await readyOne(file);
+      if (!chosen) return;
+      const before = shot;
+      shot = addressOf(new Uint8Array(await chosen.arrayBuffer()), chosen.type);
+      photo = chosen;
       show();
+      if (before) forget(before);
     } catch (err) {
       oops(err);
     }

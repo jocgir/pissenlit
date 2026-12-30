@@ -22,6 +22,7 @@ import { viewDream } from './dream.ts';
 import { viewForm } from './form.ts';
 import { startDrops } from './drop.ts';
 import { backTo } from './trail.ts';
+import { startGifs } from './gif.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
 import { viewSettings } from './settings.ts';
@@ -102,6 +103,7 @@ const describe = (): void => {
 };
 bindAppSwitchers();
 startDrops();
+startGifs();
 // The language menu, in the top bar or on « My account »: the page is drawn again in the chosen language (the API answers
 // in it too). Signed in, the choice is kept on the account, so it follows the person to their other devices and apps.
 bindHeaderEnds(async l => {
