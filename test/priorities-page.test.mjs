@@ -572,6 +572,89 @@ test('shown: a lost answer, a slow one and a list only the link opens never pass
   await call('PUT', '/list', { shares: shares.map(({ kind, id }) => ({ kind, id })) });
 });
 
+/** Whatever is changed is saved, but no answer comes, nor to what is asked next: until it is put back. */
+const LOST =
+  "window.real = window.fetch; window.fetch = async (u, o) => { if (o?.method && o.method !== 'GET') await real(u, o); throw new TypeError('x'); };";
+const FOUND = 'window.fetch = real;';
+const SAVE = "q('.inplace [data-save]').click();";
+const inGarden = `(await until(() => q('#gPass'))).value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret A'));`;
+const both = "[q('#oddsReads')?.textContent, q('#oddsSeen').textContent]";
+
+test('shown: the locked categories closed meanwhile, another dream’s page still waits for the server', { skip }, async () => {
+  const id = D['Longer un fjord'],
+    wait = ['Enregistrement…', 'Enregistrement…'];
+  await call('PUT', '/dreams/' + id, { odds: { level: 2, theme: 'plain' }, oddsShown: false });
+  await at('c=garden', '#gPass');
+  await page(`${inGarden} await go('d=${id}', '#oddsSeen'); q('[data-shut]').click(); await wait(200)`);
+  assert.deepEqual(
+    await page(`${unfold} hold('/dreams/'); q('#oddsShown').click(); ${SAVE} await asked('/dreams/'); return ${both}`),
+    wait,
+  );
+  await page("free('/dreams/'); await settled()");
+  assert.deepEqual(await under(), [TO_FANNY, true]);
+  // Closed while it is on its way.
+  await at('c=garden', '#gPass');
+  await page(
+    `${inGarden} await go('d=${id}', '#oddsSeen'); ${unfold} hold('/dreams/'); q('#oddsShown').click(); ${SAVE} await asked('/dreams/'); q('[data-shut]').click(); await wait(200)`,
+  );
+  assert.deepEqual(await page(`return [${both}, leaves()]`), [wait, false]);
+  await page("free('/dreams/'); await settled()");
+  assert.deepEqual(await under(), [ALONE, true]);
+  // No answer at all.
+  await page(`${unfold} ${LOST} q('#oddsShown').click(); ${SAVE} await until(() => q('.inplace .err')); await wait(100); ${FOUND}`);
+  assert.match((await under())[0], /^Le serveur n'a pas répondu/);
+  // Taken back at once: it is asked, whatever was there before.
+  await page(`q('#oddsShown').click(); ${SAVE} await settled()`);
+  assert.equal((await ownOf(id)).oddsShown, true);
+  assert.match(await page("return q('.inplace [data-why]').textContent"), /Montré à : Fanny/, 'both are shown, and a button chooses');
+  await page(`${SAVE} await until(() => !q('.inplace')); await settled()`);
+  assert.deepEqual([await under(), (await ownOf(id)).oddsShown], [[ALONE, true], false]);
+});
+
+test('shown in a locked category: no answer, and it cannot be read again: never « nobody »', { skip }, async () => {
+  await at('c=garden', '#gPass');
+  await page(`${inGarden} entry('Secret C').click(); await until(() => q('[data-field=odds]'))`);
+  await answer(2);
+  assert.deepEqual(await under(), [ALONE, true]);
+  await page(`${unfold} ${LOST} q('#oddsShown').click(); ${SAVE} await until(() => q('.inplace .err')); await wait(100); ${FOUND}`);
+  assert.match((await box())[3], /^Le serveur n'a pas répondu/);
+  await leave();
+  assert.match((await under())[0], /^Le serveur n'a pas répondu/);
+  // Drawn again from what this page remembers: it knows no better.
+  await page("const at = location.hash; await go('', '.to-all'); await go(at.slice(1), '#oddsSeen')");
+  assert.doesNotMatch((await under())[0], /^Personne d'autre ne le voit/);
+  await at('c=garden', '#gPass');
+  await page(`${inGarden} entry('Secret C').click(); await until(() => q('#oddsSeen'))`);
+  assert.equal((await under())[0], "Personne d'autre ne voit ce rêve pour l'instant.", 'it was saved');
+  await answer(0);
+});
+
+test('shown: while who sees the dream changes, nor is it « nobody »', { skip }, async () => {
+  const id = D['Longer un fjord'],
+    open = `${"q('[data-field=seen] [data-edit]').click(); (await until(() => q('.inplace #a-list'))).click();"}`;
+  await call('PUT', '/dreams/' + id, { odds: { level: 2, theme: 'plain' }, oddsShown: true, audience: 'private' });
+  await at('d=' + id, '#oddsSeen');
+  assert.equal((await under())[0], "Personne d'autre ne voit ce rêve pour l'instant.");
+  await page(`${open} hold('/dreams/'); ${SAVE} await asked('/dreams/')`);
+  assert.equal((await under())[0], 'Enregistrement…');
+  await page("free('/dreams/'); await settled(); await until(() => !q('.inplace'))");
+  assert.deepEqual(await under(), [TO_FANNY, true]);
+  // Its answer lost, but read again: it is saved, and the page says so.
+  await call('PUT', '/dreams/' + id, { audience: 'private' });
+  await at('d=' + id, '#oddsSeen');
+  await page(
+    `${open} window.real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (o?.method === 'PUT') throw new TypeError('x'); return r; }; ${SAVE} await until(() => !q('.inplace')); await settled(); ${FOUND}`,
+  );
+  assert.deepEqual(await under(), [TO_FANNY, true]);
+  // Not read again either.
+  await call('PUT', '/dreams/' + id, { audience: 'private' });
+  await at('d=' + id, '#oddsSeen');
+  await page(`${open} ${LOST} ${SAVE} await until(() => q('.inplace .err')); await wait(100); ${FOUND}`);
+  assert.match((await under())[0], /^Le serveur n'a pas répondu/);
+  await leave();
+  await call('PUT', '/dreams/' + id, { audience: 'list', oddsShown: false });
+});
+
 test('shown: a find about to be planted, and one come true about to be done again, say so', { skip }, async () => {
   await plant('Une trouvaille', 'travel', 2010, { inbox: true, odds: { level: 2, theme: 'plain' } });
   const id = D['Une trouvaille'],
@@ -670,7 +753,7 @@ test('in a locked category: shown to its guest only; moved in or out, it is off 
   assert.equal((await under())[0], nobody, 'undone there too');
   const sent = (await page('return sent')).filter(b => b.length > 200);
   assert.equal(sent.length, 3);
-  assert.equal(new Set(sent.map(b => b.length)).size, 1, 'as long, ticked or not');
+  assert.equal(new Set(sent.map(b => JSON.parse(b).put[0].data.length)).size, 1, 'as long, ticked or not');
   assert.doesNotMatch(sent.join(), /odds|shown|told/i);
   await move('travel');
   assert.deepEqual(

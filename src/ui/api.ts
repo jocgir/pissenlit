@@ -13,6 +13,8 @@ export class ApiError extends Error {
     this.status = status;
   }
 }
+/** Whether the server said no. Anything else, no answer at all or a failure, may have been saved. */
+export const refused = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500;
 async function send<T>(method: string, path: string, body?: BodyInit, type?: string, more: RequestInit = {}): Promise<T> {
   const headers = { ...(type ? { 'content-type': type } : {}), ...more.headers };
   const r = await fetch('/api' + path, { ...more, method, headers, body, credentials: 'same-origin' });

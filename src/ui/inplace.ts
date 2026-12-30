@@ -4,6 +4,7 @@
 // closes (garden/extras.ts). Refused, it stays there and says why; changed on another device meanwhile, both are shown.
 // The page may be drawn again at any time: what is open lives here, and takes its place again.
 import type { Dream } from '../../shared/api.ts';
+import { refused } from './api.ts';
 import { $, $$, esc, oops, toast } from './dom.ts';
 import { dropDraft, keepDraft, readDraft } from './drafts.ts';
 import { keepTyped, typedOn } from './garden/extras.ts';
@@ -70,6 +71,8 @@ interface Open {
   saving: boolean;
   /** Not saved, and why, in words: it waits for a button, and is not left by the arrows. */
   stuck: string;
+  /** Asked once, and no answer came: it may be saved, so that even what was there before is worth asking. */
+  asked: boolean;
   /** What another device put there meanwhile. */
   theirs?: { v: unknown; d: Dream };
   /** Where the keyboard was in it when the page was drawn again. */
@@ -261,6 +264,7 @@ const made = (f: Field, d: Dream, was: unknown): Open => ({
   box: null,
   saving: false,
   stuck: '',
+  asked: false,
   at: null,
   held: false,
   pointed: false,
@@ -513,7 +517,7 @@ async function commit(e: Open, back = false): Promise<void> {
   // What another device put there is on screen: only a button chooses between the two.
   if (e.theirs && !back) return;
   if (e.theirs) e.was = e.theirs.v;
-  if (!f.panel?.asks && J(v) === J(e.was)) {
+  if (!f.panel?.asks && !e.asked && J(v) === J(e.was)) {
     unkeep(d, f.key);
     await released();
     close(e, back);
@@ -631,6 +635,7 @@ function failed(e: Open, x: unknown): void {
     if (x.theirs && v !== undefined) page!.show(x.theirs);
     return;
   }
+  e.asked = !refused(x);
   e.stuck = tx('inplace.failed', { why });
   tell(e);
 }

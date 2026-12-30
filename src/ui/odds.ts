@@ -4,7 +4,7 @@
 import type { Dream, ListView } from '../../shared/api.ts';
 import { ODDS, ODDS_THEMES, toCome, type Level, type Odds, type OddsTheme } from '../../shared/dream.ts';
 import { $, $$, esc, oops } from './dom.ts';
-import { ApiError, api } from './api.ts';
+import { api, refused } from './api.ts';
 import type { Draft } from './drafts.ts';
 import { holder, onClose, whoOf } from './garden/open.ts';
 import { Changed, dreamNow, inGarden, isEntry } from './garden/source.ts';
@@ -75,20 +75,25 @@ const who = ({ names, link }: Seers): string =>
 
 /** Those on their way to be saved, by the dream's id: a page drawn again meanwhile knows. `told`: others see it, or may, until then. */
 const saving = new Map<string, { left: number; told: boolean }>();
-/** Those (Dream.own) whose last answer from the server never came, and could not be read again. */
-const unsure = new WeakSet<object>();
+/**
+ * Those whose last answer from the server never came, and could not be read again: by their ids, with what was read before. Read
+ * again since, that is another object, and the page knows once more.
+ */
+const unsure = new Map<string, object>();
+const readIn = (d: Dream): object | undefined => (isEntry(d.id) ? holder(d.id)?.entries : d.own);
+const isUnsure = (d: Dream): boolean => unsure.has(d.id) && unsure.get(d.id) === readIn(d);
 addEventListener('beforeunload', e => {
   if (saving.size) e.preventDefault();
 });
 /** The page now there. */
 let there: { d: Dream; list: ListView } | null = null;
-// It may be a locked category's.
+// Only what is of a locked category: another dream may be on screen, or on its way.
 onClose(() => {
-  saving.clear();
-  there = null;
+  for (const all of [saving, unsure]) for (const id of all.keys()) if (isEntry(id)) all.delete(id);
+  if (there && isEntry(there.d.id)) there = null;
 });
 /** What the server did not confirm: until it does, nothing says « nobody ». */
-const waits = (d: Dream): string => (saving.get(d.id)?.told ? tx('odds.saving') : unsure.has(d.own!) ? tx('odds.unsure') : '');
+const waits = (d: Dream): string => (saving.get(d.id)?.told ? tx('odds.saving') : isUnsure(d) ? tx('odds.unsure') : '');
 
 /** Beside the answer, on its page: whether others read it, and who. Plain text. */
 export function oddsSeen(d: Dream, list: ListView): string {
@@ -138,44 +143,74 @@ function say(): void {
 }
 /** No answer came: what is saved now, read again; null when that fails too. */
 async function saved(id: string): Promise<Dream | null> {
-  if (isEntry(id)) return dreamNow(id);
-  forgetList();
-  return (await load(MINE).catch(() => null))?.dreams.find(x => x.id === id) ?? null;
+  try {
+    if (isEntry(id)) {
+      // Not what this page remembers of it.
+      await holder(id)!.load();
+      return dreamNow(id);
+    }
+    forgetList();
+    return (await load(MINE)).dreams.find(x => x.id === id) ?? null;
+  } catch {
+    return null;
+  }
 }
-/** Both at once: neither is written over what another device made of the other, which would show what was not meant to be. */
-export async function saveOdds(d: Dream, v: Likely, was: Likely): Promise<Dream> {
+/**
+ * Saves something that decides who reads the answer. `told`: others read it, before or after. `says`: what is changed, as a text, in
+ * the dream as it was, as it is asked, or as it is read again.
+ */
+export async function watched(
+  d: Dream,
+  told: boolean,
+  ask: () => Promise<Dream>,
+  says: { was: string; v: string; of: (d: Dream) => string },
+): Promise<Dream> {
   const turn = saving.get(d.id) ?? { left: 0, told: false };
-  turn.told ||= v.shown || was.shown;
+  turn.told ||= told;
   turn.left++;
   saving.set(d.id, turn);
   say();
   let is: Dream | null = null,
     lost = false;
   try {
-    is = await update(d.id, { odds: v.odds, oddsShown: v.shown }, { ...d, own: { ...d.own!, odds: was.odds, oddsShown: was.shown } });
+    is = await ask();
     return is;
   } catch (e) {
     if (e instanceof Changed) is = e.theirs;
-    else if (!(e instanceof ApiError) || e.status >= 500) {
+    else if (!refused(e)) {
       // Without an answer, it may be saved all the same.
       is = await saved(d.id);
-      if (is && same(likelyOf(is), v)) return is;
       lost = !is;
+      if (is && says.of(is) === says.v) return is;
+      if (is && says.of(is) !== says.was) throw new Changed(is);
     }
     throw e;
   } finally {
     if (!--turn.left && saving.get(d.id) === turn) saving.delete(d.id);
     // Drawn again since, maybe, from another reading of it.
     if (there?.d.id === d.id) {
-      const own = there.d.own!;
       if (is?.own) {
-        Object.assign(own, { odds: is.own.odds, oddsShown: is.own.oddsShown });
-        unsure.delete(own);
-      } else if (lost) unsure.add(own);
+        const { odds, oddsShown, audience, shares } = is.own;
+        // Another object: what is open on the page keeps what it started from.
+        there.d.own = { ...there.d.own!, odds, oddsShown, audience, shares };
+        unsure.delete(d.id);
+      } else if (lost) {
+        const now = readIn(there.d);
+        if (now) unsure.set(d.id, now);
+      }
       say();
     }
   }
 }
+const inWords = ({ odds, shown }: Likely): string => JSON.stringify([odds?.level, odds?.theme, shown]);
+/** Both at once: neither is written over what another device made of the other, which would show what was not meant to be. */
+export const saveOdds = (d: Dream, v: Likely, was: Likely): Promise<Dream> =>
+  watched(
+    d,
+    v.shown || was.shown,
+    () => update(d.id, { odds: v.odds, oddsShown: v.shown }, { ...d, own: { ...d.own!, odds: was.odds, oddsShown: was.shown } }),
+    { was: inWords(was), v: inWords(v), of: x => inWords(likelyOf(x)) },
+  );
 
 /** Its answers, one of them at most: in the form, and on its page once it is touched (fields.ts). `more`: HTML, what follows. */
 export function oddsField(odds: Odds | null | undefined, start: OddsTheme, more: string): string {

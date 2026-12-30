@@ -23,7 +23,19 @@ import { editable, type Field } from './inplace.ts';
 import { bindJournals, checkJournals, journalPicker, syncJournals, withJournals } from './journal.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { oddsPicture } from './odds-pictures.ts';
-import { alsoSeen, likelyOf, oddsPanel, oddsSeen, oddsText, panelValue, saveOdds, syncPanel, type Likely } from './odds.ts';
+import {
+  alsoSeen,
+  likelyOf,
+  oddsPanel,
+  oddsSeen,
+  oddsText,
+  oddsTold,
+  panelValue,
+  saveOdds,
+  syncPanel,
+  watched,
+  type Likely,
+} from './odds.ts';
 import { leftTyped, peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
 import { prioritized } from './priorities.ts';
 import { changeSteps, editNote, place, saveTime, shareGroups, update } from './store.ts';
@@ -258,22 +270,39 @@ interface Seen {
   audience: Audience;
   shares: ShareInput[];
 }
+/** With the notes each of them reads, to put it back as it was. */
+const seenNow = ({ own }: Dream): Seen => ({
+  audience: own!.audience,
+  shares: own!.shares.map(({ kind, id, journal }) => ({
+    kind,
+    id,
+    ...(journal ? { journal: { notes: own!.notes.filter(n => n.readers?.includes(id)).map(n => n.id) } } : {}),
+  })),
+});
+/** The same whatever their order. A journal kept as it is, is the one there `was`. */
+const inWords = ({ audience, shares }: Seen, was?: Seen): string => {
+  const notes = ({ kind, id, journal }: ShareInput): string[] | null => {
+    if (journal !== 'keep') return journal ? [...journal.notes].sort() : null;
+    const before = was?.shares.find(s => s.kind === kind && s.id === id);
+    return before ? notes(before) : null;
+  };
+  return JSON.stringify([audience, ...shares.map(s => JSON.stringify([s.kind, s.id, notes(s)])).sort()]);
+};
 /** Who sees it, as a whole and only once it is confirmed. A dream of a locked category is seen by whoever opens that category. */
 const seen = (list: ListView, d: Dream): Field => {
   let groups: ShareGroup[] = [];
   return field<Seen>({
     key: 'seen',
     label: tx('form.audience'),
-    // With the notes each of them reads, to put it back as it was.
-    now: ({ own }) => ({
-      audience: own!.audience,
-      shares: own!.shares.map(({ kind, id, journal }) => ({
-        kind,
-        id,
-        ...(journal ? { journal: { notes: own!.notes.filter(n => n.readers?.includes(id)).map(n => n.id) } } : {}),
-      })),
-    }),
-    send: (v, _, now) => update(now.id, { audience: v.audience, shares: v.shares }, now),
+    now: seenNow,
+    // Who reads how likely it is changes with it.
+    send: (v, was, now) =>
+      watched(
+        now,
+        oddsTold(now) && (v.audience !== 'private' || was.audience !== 'private'),
+        () => update(now.id, { audience: v.audience, shares: v.shares }, now),
+        { was: inWords(was), v: inWords(v, was), of: x => inWords(seenNow(x)) },
+      ),
     says: (_, x) => whoSees(x, list),
     // Not what would let someone see it again without being asked.
     undo: (_, was) => was.audience === 'private',
