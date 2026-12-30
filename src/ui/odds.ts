@@ -1,8 +1,8 @@
-// How likely a dream is, for its owner alone: a level from 1 to 5, said in the words and the pictures of a theme, chosen for each
+// How likely a dream is, for its owner, and those who see it if they say so: a level from 1 to 5, said in the words and the pictures of a theme, chosen for each
 // dream. On its page, in the form, in the lists; and the theme the others start with, in the settings.
 import type { Dream, ListView } from '../../shared/api.ts';
 import { ODDS, ODDS_THEMES, toCome, type Level, type Odds, type OddsTheme } from '../../shared/dream.ts';
-import { $, $$, oops } from './dom.ts';
+import { $, $$, esc, oops } from './dom.ts';
 import { api } from './api.ts';
 import type { Draft } from './drafts.ts';
 import { onClose } from './garden/open.ts';
@@ -11,14 +11,28 @@ import { oddsPicture } from './odds-pictures.ts';
 import { inTurn } from './steps.ts';
 import { forgetList, update } from './store.ts';
 
+/** For someone else, only what its owner shows is there. */
+const oddsOf = (d: Dream): Odds | null => (toCome(d) && (d.own ? d.own.odds : d.odds)) || null;
+/** Someone else's, on its page. */
+export function oddsGiven(d: Dream): string {
+  const o = oddsOf(d);
+  return o ? `<div class="odds given"><b>${h('odds.title')}</b><p>${words(o.theme, o.level)}</p></div>` : '';
+}
+/** Whether those who see one of mine see that too. */
+export const oddsTold = (d: Dream): boolean => !!d.own?.oddsShown && !!oddsOf(d);
+/** How many of these show it, wherever more people are about to see them. Plain text, empty when none does. */
+export const alsoSeen = (dreams: Dream[]): string => {
+  const n = dreams.filter(oddsTold).length;
+  return n ? tx('odds.alsoSeen', { n }) : '';
+};
 /** In its own words; empty when it is not said, or no longer to come. */
 export const oddsText = (d: Dream): string => {
-  const o = toCome(d) && d.own?.odds;
+  const o = oddsOf(d);
   return o ? tx(`odds.${o.theme}.${o.level}`) : '';
 };
 /** The picture beside its title, in a list. */
 export const oddsMark = (d: Dream): string => {
-  const o = toCome(d) && d.own?.odds;
+  const o = oddsOf(d);
   return o ? oddsPicture(o, h(`odds.${o.theme}.${o.level}`)) : '';
 };
 /** The theme, small: what counts is the answer. */
@@ -32,7 +46,11 @@ const words = (theme: OddsTheme, level: Level): string => `${oddsPicture({ theme
 export const startTheme = (list: ListView): OddsTheme => list.own?.oddsTheme ?? ODDS_THEMES[0];
 
 /** The answers on their way to be saved, by the dream's id: a page drawn again meanwhile has them. */
-const saving = new Map<string, { odds: Odds | null; left: number }>();
+interface Said {
+  odds: Odds | null;
+  shown: boolean;
+}
+const saving = new Map<string, Said & { left: number }>();
 /** The page now there. */
 let shown: { d: Dream; say: () => void } | null = null;
 // It may be a locked category's.
@@ -40,23 +58,45 @@ onClose(() => {
   saving.clear();
   shown = null;
 });
-const now = (d: Dream): Odds | null => (saving.has(d.id) ? saving.get(d.id)!.odds : d.own!.odds);
+const now = (d: Dream): Said => saving.get(d.id) ?? { odds: d.own!.odds, shown: !!d.own!.oddsShown };
+
+/** Those who see it, by their names (`link`: and whoever has my secret link, which never says this). */
+export interface Seers {
+  names: string;
+  link: boolean;
+}
+const who = ({ names, link }: Seers): string =>
+  [names ? tx('odds.seers', { names }) : tx('odds.seersNobody'), link && tx('odds.notLink')].filter(Boolean).join(' ');
+/** What the others read of it, in its owner's words. */
+const reads = ({ odds, shown }: Said): string =>
+  shown && odds ? tx('odds.reads', { words: tx(`odds.${odds.theme}.${odds.level}`) }) : tx('odds.hint');
 
 /** On its page: five buttons, one pressed at most. `start`: the theme of one that says nothing yet. */
-export function oddsButtons(d: Dream, start: OddsTheme): string {
-  const { level, theme = start } = now(d) ?? {};
+export function oddsButtons(d: Dream, start: OddsTheme, seers: Seers): string {
+  const is = now(d),
+    { level, theme = start } = is.odds ?? {};
   return `<div class="odds" role="group" aria-labelledby="oddsTitle"><div class="row between"><b id="oddsTitle">${h('odds.title')}</b>${themes(theme)}</div><div class="row">${ODDS.map(
     o => `<button type="button" class="chip" data-odds="${o}" aria-pressed="${level === o}">${words(theme, o)}</button>`,
-  ).join('')}</div><p class="hint">${h('odds.hint')}</p></div>`;
+  ).join(
+    '',
+  )}</div><label class="chk" id="oddsShow" ${is.odds ? '' : 'hidden'}><input type="checkbox" ${is.shown ? 'checked' : ''}><span>${h('odds.show')}<small>${esc(who(seers))}</small></span></label><p class="hint" id="oddsReads" role="status">${esc(reads(is))}</p></div>`;
 }
 export function bindOddsButtons(d: Dream): void {
   const menu = $<HTMLSelectElement>('#oddsTheme');
   if (!menu) return;
   const buttons = $$<HTMLButtonElement>('.odds [data-odds]'),
+    show = $('#oddsShow'),
+    box = $<HTMLInputElement>('input', show),
     { id } = d;
   let drawn = menu.value;
   const say = (): void => {
-    for (const b of buttons) b.setAttribute('aria-pressed', String(now(d)?.level === Number(b.dataset.odds)));
+    const is = now(d),
+      text = reads(is);
+    for (const b of buttons) b.setAttribute('aria-pressed', String(is.odds?.level === Number(b.dataset.odds)));
+    // Nothing said, nothing to show.
+    show.hidden = !is.odds;
+    box.checked = is.shown;
+    if ($('#oddsReads').textContent !== text) $('#oddsReads').textContent = text;
     if (drawn === menu.value) return;
     drawn = menu.value;
     for (const b of buttons) b.innerHTML = words(drawn as OddsTheme, Number(b.dataset.odds) as Level);
@@ -64,53 +104,60 @@ export function bindOddsButtons(d: Dream): void {
   shown = {
     d,
     say: () => {
-      menu.value = now(d)?.theme ?? menu.value;
+      menu.value = now(d).odds?.theme ?? menu.value;
       say();
     },
   };
   /** Shown at once; saved one after the other. Once the last one is, what is shown is what was saved. */
-  const save = (odds: Odds | null): void => {
-    const turn = saving.get(id) ?? { odds, left: 0 };
-    turn.odds = odds;
+  const save = (b: { odds: Odds | null } | { oddsShown: boolean }): void => {
+    const turn = saving.get(id) ?? { ...now(d), left: 0 };
+    if ('oddsShown' in b) turn.shown = b.oddsShown;
+    else {
+      turn.odds = b.odds;
+      // Said again later, it is shown only if that is said again too.
+      turn.shown &&= !!b.odds;
+    }
     turn.left++;
     saving.set(id, turn);
     say();
     void inTurn(async () => {
       try {
-        d.own!.odds = (await update(id, { odds })).own!.odds;
+        const { odds, oddsShown } = (await update(id, b)).own!;
+        Object.assign(d.own!, { odds, oddsShown });
       } catch (e) {
         oops(e);
       }
       // Drawn again since, from another reading of it.
-      if (shown?.d.id === id) shown.d.own!.odds = d.own!.odds;
+      if (shown?.d.id === id) Object.assign(shown.d.own!, { odds: d.own!.odds, oddsShown: d.own!.oddsShown });
       if (--turn.left) return;
       if (saving.get(id) === turn) saving.delete(id);
       if (shown?.d.id === id) shown.say();
     });
   };
   menu.onchange = () => {
-    const is = now(d);
+    const is = now(d).odds;
     // Nothing said yet: only the words change, and nothing is sent.
-    if (is) save({ ...is, theme: menu.value as OddsTheme });
+    if (is) save({ odds: { ...is, theme: menu.value as OddsTheme } });
     else say();
   };
+  box.onchange = () => save({ oddsShown: box.checked });
   for (const b of buttons)
     b.onclick = () => {
       const level = Number(b.dataset.odds) as Level;
       // Pressed again, it says nothing any more.
-      save(now(d)?.level === level ? null : { level, theme: menu.value as OddsTheme });
+      save({ odds: now(d).odds?.level === level ? null : { level, theme: menu.value as OddsTheme } });
     };
 }
 
-/** In the form: the same, as a choice among the others. */
-export function oddsField(odds: Odds | null | undefined, start: OddsTheme): string {
+/** In the form: the same, as a choice among the others. `told`: those who see the dream see it. */
+export function oddsField(odds: Odds | null | undefined, start: OddsTheme, told: boolean): string {
   const { level, theme = start } = odds ?? {};
   return `<fieldset class="plain odds"><legend>${h('odds.title')}</legend>${themes(theme)}<div class="row">${['' as const, ...ODDS]
     .map(
       o =>
         `<label class="chip"><input type="radio" name="odds" id="odds-${o || 'none'}" value="${o}" ${(level ?? '') === o ? 'checked' : ''}>${o ? `<span class="says" data-level="${o}">${words(theme, o)}</span>` : `<span>${h('form.unknown')}</span>`}</label>`,
     )
-    .join('')}</div><p class="hint">${h('odds.hint')}</p></fieldset>`;
+    .join('')}</div><p class="hint">${told ? h('odds.alsoSeen', { n: 1 }) : h('odds.hint')}</p></fieldset>`;
 }
 /** The words of the theme chosen there. */
 export function syncOdds(): void {

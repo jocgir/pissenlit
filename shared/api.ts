@@ -178,6 +178,8 @@ export interface Dream {
   photos: Photo[];
   memoryPhotos: Photo[];
   created: string;
+  /** For someone else: how likely it is, only when its owner shows it. */
+  odds?: Odds;
   /** For someone else: the notes of the journal its owner lets them read, if any. */
   journal?: JournalNote[];
   /** Someone else's message there that I have not seen. */
@@ -191,6 +193,8 @@ export interface Dream {
     updated: string;
     talk?: TalkState;
     odds: Odds | null;
+    /** Whether those who see the dream see that too: never when it is not said, nor by the secret link. */
+    oddsShown: boolean;
     rank: string;
   };
 }
@@ -292,6 +296,8 @@ export interface DreamInput {
   due?: string | null;
   dueOn?: Due | null;
   odds?: Odds | null;
+  /** Of a dream that says it, and not with a new one: `odds: null` takes it back. */
+  oddsShown?: boolean;
   doneOn?: string | null;
   thanks?: string | null;
   memory?: string | null;

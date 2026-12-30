@@ -9,6 +9,7 @@ import { listReaders, nameOf } from './journal.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
+import { alsoSeen } from './odds.ts';
 import { leftTyped, peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, load, MINE, shareGroups } from './store.ts';
@@ -127,6 +128,8 @@ function preview(ticked: Dream[], to: Choice, list: ListView, groups: ShareGroup
     to.audience === 'list' && !after && !list.own!.link && line(tx('share.openLater')),
     to.audience === 'list' && list.own!.link && gain.size && line(tx('sees.link'), 'notice'),
     to.audience === 'list' && line(listReaders(list)),
+    // The secret link never says it.
+    to.audience !== 'private' && line(alsoSeen(dreams), 'notice'),
     said('sees.lose', lose),
     lose.size && after && line(tx('sees.still')),
     lose.size && line(tx('sees.atOnce')),

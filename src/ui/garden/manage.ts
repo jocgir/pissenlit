@@ -16,6 +16,7 @@ import { newCode } from './crypto.ts';
 import { drawDevices, nameDevice, words } from './device.ts';
 import { ask } from './passkey.ts';
 import { inviteLink } from '../invite.ts';
+import { toldOf } from './content.ts';
 import { qrPicture } from './qr.ts';
 import { revealBox } from './reveal.ts';
 import {
@@ -665,7 +666,7 @@ async function guest(g: Garden): Promise<void> {
   for (const b of $$<HTMLButtonElement>('[data-partner]', host))
     b.onclick = () => {
       const { ids, name } = partners[Number(b.dataset.partner)];
-      if (confirm(`${tx('garden.inviteAsk', { name, category: nameOf(g) })}\n\n${tx('garden.lastsGroup')}`))
+      if (confirm(`${tx('garden.inviteAsk', { name, category: nameOf(g) })}\n\n${alsoRead(g)}${tx('garden.lastsGroup')}`))
         void inviteNow(g, host, b, { member: ids[0] }, name);
     };
   submit('gInvite', () => {
@@ -673,7 +674,7 @@ async function guest(g: Garden): Promise<void> {
       name = val('#gCall').trim() || email;
     void sure(
       tx('garden.mailCheck'),
-      `<p class="gcode">${esc(email)}</p><p class="mt">${h('garden.mailAsk', { category: nameOf(g) })}</p><p class="mt">${h('garden.lastsEnd')}</p><p class="hint">${h('garden.mailYou', { name: known()?.name ?? '' })}</p>`,
+      `<p class="gcode">${esc(email)}</p><p class="mt">${h('garden.mailAsk', { category: nameOf(g) })}</p><p class="mt">${esc(alsoRead(g))}${h('garden.lastsEnd')}</p><p class="hint">${h('garden.mailYou', { name: known()?.name ?? '' })}</p>`,
       'garden.invite',
       true,
     ).then(yes => {
@@ -685,6 +686,11 @@ async function guest(g: Garden): Promise<void> {
 const message = (email?: string): string =>
   `${tx('garden.sendText', { days: GARDEN.inviteDays })}${email ? ` ${tx('garden.sendAs', { email })}` : ''}`;
 /** `name`: what I call them; kept, encrypted, for someone invited by an address. */
+/** How many of its dreams show how likely they are, said before someone is invited to read them. Plain text. */
+const alsoRead = (g: Garden): string => {
+  const n = [...g.entries.values()].filter(e => toldOf(e.content)).length;
+  return n ? tx('odds.alsoSeen', { n }) + ' ' : '';
+};
 const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, who: Whom, name: string, byMail = false): Promise<void> =>
   attempt(b, async () => {
     const email = 'email' in who ? who.email : undefined,

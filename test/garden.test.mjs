@@ -1729,6 +1729,43 @@ test('how likely a dream is and its place are not for a guest to read, not even 
   await r.drop(a);
 });
 
+test('how likely a dream is, shown to a guest: only then, and the server cannot tell', async () => {
+  const r = await Ring.open(await open()),
+    a = await r.add({ name: 'À montrer' }),
+    odds = { level: 5, theme: 'dandelion' };
+  await a.save(null, 0, { ...content('Un'), odds }, []);
+  const given = await a.invite({ member: 'm-fanny' }),
+    f = await acceptInvite(
+      F,
+      device(),
+      (await readGardens(F)).others.find(o => o.id === a.id),
+      given,
+      FANNY,
+    ),
+    put = async more => {
+      const e = only(a);
+      await a.save(e.id, e.version, { ...e.content, ...more }, []);
+      await f.load();
+      const { content: c } = only(f);
+      return [c.odds, c.oddsShown];
+    },
+    none = [undefined, undefined],
+    size = () => app.sql('DB', `SELECT length(data) n FROM dream_garden_entries WHERE garden='${a.id}'`)[0].n,
+    was = size();
+  assert.deepEqual(await put({ oddsShown: true }), [odds, true]);
+  assert.equal(size(), was, 'as long, shown or not');
+  assert.deepEqual(await put({ odds: { level: 2, theme: 'plain' } }), [{ level: 2, theme: 'plain' }, true]);
+  assert.equal(size(), was);
+  assert.deepEqual(await put({ oddsShown: undefined }), none);
+  assert.equal(size(), was);
+  await put({ oddsShown: true });
+  assert.deepEqual(await put({ status: 'done', doneOn: '2025-01-01' }), none, 'come true');
+  assert.deepEqual([only(a).content.odds, only(a).content.oddsShown], [{ level: 2, theme: 'plain' }, true], 'its owner still has it');
+  assert.deepEqual(await put({ again: true }), [{ level: 2, theme: 'plain' }, true]);
+  await a.endAccess();
+  await r.drop(a);
+});
+
 test('put elsewhere among the priorities since a backup, a dream does not come back beside itself', async () => {
   const r = await Ring.open(await open()),
     a = await r.add({ name: 'À ranger' });
