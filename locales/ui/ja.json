@@ -335,6 +335,7 @@
   "photos.failed": "{n, plural, other {#枚の写真を追加できませんでした}}：{why}",
   "photos.lightening": "アニメーションを軽くしています…",
   "photos.gifHeavy": "{n, plural, other {#件のGIFは重すぎるため、動くまま保存できません（最大1MB）。代わりに静止画を保存しますか？}}",
+  "photos.cannotMove": "{n, plural, other {#件のアニメーションは、ここでは動くまま保存できません。代わりに静止画を保存しますか？}}",
   "drop.hint": "写真をここにドロップまたは貼り付けることもできます。",
   "drop.here": "ここに写真をドロップ",
   "drop.ready": "{n}枚の写真を送信できます",

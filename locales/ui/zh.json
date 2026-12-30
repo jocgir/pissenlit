@@ -335,6 +335,7 @@
   "photos.failed": "{n, plural, other {# 张照片未能添加}}：{why}",
   "photos.lightening": "正在缩小动画…",
   "photos.gifHeavy": "{n, plural, other {# 个 GIF 太大，无法保持动画（最多 1 MB）。改为保存静态图片吗？}}",
+  "photos.cannotMove": "{n, plural, other {# 个动画无法在此保持动态。改为保存静态图片吗？}}",
   "drop.hint": "您也可以将照片拖放或粘贴到这里。",
   "drop.here": "将照片放到这里",
   "drop.ready": "{n} 张照片已准备好发送",

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { PNG } from './chrome.mjs';
 import { startApp } from './server.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
-import { publicUrl, readWeb } from '../server/web.ts';
+import { publicUrl, readWeb, TooBig } from '../server/web.ts';
 
 const AT = 'https://photos.exemple.com';
 let app;
@@ -123,7 +123,7 @@ test('redirects: followed, each checked again, and not for ever', async () => {
 
 test('refused: what is no photo, whatever it says; too big, without its size said; too slow', async () => {
   assert.equal(await photo(AT + '/says-photo'), 404);
-  assert.equal(await photo(AT + '/heavy'), 404);
+  assert.equal(await photo(AT + '/heavy'), 413, 'and that one is said');
   const start = Date.now();
   assert.equal(await photo(AT + '/endless'), 404);
   const took = Date.now() - start;
@@ -150,6 +150,7 @@ test('what does not begin as a photo is left there, not read to its end', async 
   assert.equal(await readWeb(AT + '/text', { ...want, like: b => b[0] === 0x89 }), null);
   assert.ok(given < 5, `${given} pieces`);
   assert.equal(await readWeb(AT + '/text', want), null);
+  await assert.rejects(readWeb(AT + '/text', { ...want, tell: true }), TooBig);
   assert.ok(given > 300, 'and without that, up to the most');
 });
 

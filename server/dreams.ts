@@ -47,6 +47,7 @@ import {
 } from './access.ts';
 import { becameOf, guestLists, sweepGuests } from './guests.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
+import { TooBig } from './web.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
 import {
@@ -398,7 +399,7 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
       : []),
   ]);
   if (!added.meta.changes) fail(400, 'dream.tooMany', { max: LIMITS.dreams });
-  // Its page's photo; without it, the dream is kept all the same.
+  // Its page's photo, for pages from before they asked for it themselves (/photo); without it, the dream is kept all the same.
   const bytes = b.photoUrl ? await webPhoto(b.photoUrl) : null;
   if (bytes) await addPhoto(env, { id, owner: me.id }, 'dream', bytes).catch(e => console.log('photo:', (e as Error).message));
   return answer(env, me, id, lang);
@@ -660,7 +661,10 @@ export async function readLink(env: Env, req: Request, b: Body, lang: Lang): Pro
 /** POST /api/photo { url }: an image dragged from another site, for the page to make lighter. */
 export async function readPhoto(env: Env, req: Request, b: Body): Promise<Response> {
   await needAccount(env, req);
-  const bytes = (await webPhoto(b.url, LIMITS.webPhotoBytes)) || fail(404, 'photo.none');
+  const got = await webPhoto(b.url, LIMITS.webPhotoBytes, true).catch(e =>
+      e instanceof TooBig ? fail(413, 'photo.tooBig') : Promise.reject(e),
+    ),
+    bytes = got || fail(404, 'photo.none');
   return new Response(bytes, {
     headers: { 'content-type': imageType(bytes)!, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
   });

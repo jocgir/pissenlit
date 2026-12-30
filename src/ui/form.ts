@@ -18,6 +18,7 @@ import {
   type Since,
   type Status,
 } from '../../shared/dream.ts';
+import { download } from './api.ts';
 import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { bindNew, categoryOptions, NEW } from './category.ts';
@@ -27,6 +28,7 @@ import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
 import { askInto, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
+import { during } from './garden/lock.ts';
 import { Changed, inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
@@ -369,12 +371,22 @@ export async function viewForm(id: string | null, category: string | null): Prom
 /** Makes a dream, then sends its photos, then shows it: a photo refused loses neither the dream nor the others. */
 export async function plant(b: DreamInput, photos: Blob[], made: () => void): Promise<void> {
   const here = location.hash,
-    d = await create(b);
+    { photoUrl, ...what } = b,
+    d = await create(what);
   made();
-  // The page's own photo, which the server fetches: too big or refused, it is said.
-  const why =
-    (b.photoUrl && !d.photos.length ? tx('photo.notSaved', { why: tx('photo.unreadable') }) : '') ||
-    (await sendPhotos(d.id, 'dream', photos)).failed;
+  // The page's own photo comes here first, to be made lighter as any other. In a locked category, asking for it tells the server
+  // which one it is: not by itself.
+  let lost = '';
+  await during(async () => {
+    if (photoUrl && (!isLocked(what.category) || confirm(tx('paste.askSite'))))
+      try {
+        photos = [await download('/photo', { url: photoUrl }), ...photos];
+      } catch (e) {
+        lost = tx('photo.notSaved', { why: tx((e as Error).message === '413' ? 'photo.tooBig' : 'photo.unreadable') });
+      }
+    const { failed } = await sendPhotos(d.id, 'dream', photos);
+    lost ||= failed;
+  });
   if (here === location.hash) go(b.inbox ? '' : href(MINE, 'd', d.id).slice(1));
-  toast(why || tx(b.inbox ? 'link.kept' : 'dream.planted'), why ? 8000 : 2600, !!why);
+  toast(lost || tx(b.inbox ? 'link.kept' : 'dream.planted'), lost ? 8000 : 2600, !!lost);
 }

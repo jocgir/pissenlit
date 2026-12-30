@@ -335,6 +335,7 @@
   "photos.failed": "{n, plural, other {# foto pa ajoute}}: {why}",
   "photos.lightening": "N ap fè animasyon an pi lejè…",
   "photos.gifHeavy": "{n, plural, other {# GIF twò lou pou l kontinye bouje (1 Mo maksimòm). Kenbe yon imaj fiks nan plas li?}}",
+  "photos.cannotMove": "{n, plural, other {# animasyon pa ka kontinye bouje isit la. Kenbe yon imaj fiks nan plas li?}}",
   "drop.hint": "Ou ka lage oswa kole foto isit la tou.",
   "drop.here": "Lage foto ou yo isit la",
   "drop.ready": "{n} foto pare pou voye",
