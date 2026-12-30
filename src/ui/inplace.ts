@@ -203,14 +203,15 @@ const typing = (but: Open): boolean =>
 export const unsaved = (): boolean => live.some(e => !!e.stuck || (!!e.f.panel?.asks && e.raw !== null));
 /** Whether anything is open here, typed in or not, or on its way, or about to be, under the finger: the page is not drawn again behind it. */
 export const editing = (): boolean => live.length > 0 || down;
-/** The words of a step, a note or a memory that is no longer there: in the field of a new one, if it is free. A choice is dropped. */
+/** The words of a step, a note or a memory that is no longer there: in the field of a new one, if it is free;
+ * for a step of a dream come true, which gets no new one, in that of a new note. A choice is dropped. */
 function orphan(d: Dream, key: string, raw: string): void {
   if (!/^(step|note|memory|thanks):/.test(key)) {
     unkeep(d, key);
     return;
   }
   const step = key.startsWith('step:'),
-    f = $<HTMLInputElement>(step ? '#addStep input' : '#addNote textarea'),
+    f = (step && $<HTMLInputElement>('#addStep input')) || $<HTMLInputElement>('#addNote textarea'),
     said = raw.trim();
   // Saved just as the page was left: a step has no other name than its words.
   if (!said || (step ? d.steps.some(s => s.text === said) : d.own?.notes.some(n => n.text === said))) {
@@ -710,7 +711,9 @@ function caretAt(el: Element, x: number, y: number): number | undefined {
 document.addEventListener('click', e => {
   if (!page || e.defaultPrevented || !(e.target instanceof Element)) return;
   const on = e.target,
-    place = on.closest<HTMLElement>('main [data-field]'),
+    // The line of a step is all its own, but for its box: beside a short one too, it is what is touched.
+    line = on.closest('.steps .chk'),
+    place = on.closest<HTMLElement>('main [data-field]') ?? (line && $('[data-field]', line)),
     was = press;
   press = null;
   if (on.closest('.inplace, dialog')) return;
@@ -733,7 +736,7 @@ document.addEventListener('click', e => {
   const says = on.closest('[data-says]') ?? $('[data-says]', place),
     r = says?.getBoundingClientRect();
   if (!says || !r) return;
-  if (!says.contains(on) && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
+  if (!line && !says.contains(on) && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
   open(key, says.childElementCount ? undefined : caretAt(says, e.clientX, e.clientY));
 });
 // Before the next page is drawn (main.ts): what is typed goes on its way, and waits in its draft if it cannot.
