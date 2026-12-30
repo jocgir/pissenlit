@@ -10,6 +10,7 @@ import { fatal, footer, top } from './layout.ts';
 import { bindJournals, journalPicker, journalsNow, savedJournals, syncJournals, withJournals } from './journal.ts';
 import { cards, open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
+import { alsoSeen } from './odds.ts';
 import { peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { personMenu, wirePerson } from './person.ts';
 import { known, navLinks } from './session.ts';
@@ -61,14 +62,15 @@ export async function viewShare(): Promise<void> {
     address = link ? location.origin + '/' + href({ kind: 'link', id: link }) : '',
     dreams = sorted(o.list),
     privates = dreams.filter(d => d.own!.audience === 'private'),
-    some = dreams.filter(d => d.own!.audience === 'some');
+    some = dreams.filter(d => d.own!.audience === 'some'),
+    also = alsoSeen(dreams.filter(d => d.own!.audience === 'list'));
   pageTitle(tx('share.title'));
   app.innerHTML = `${top(navLinks(known(), 'share'))}<main class="wrap"><h1>${h('share.title')}</h1><p class="intro">${h('share.intro')}</p>${
     dreams.length
       ? `<section class="card row between" id="whoCard"><div><h2>${h('sees.title')}</h2><p class="soft">${esc(counts(dreams))}</p></div><a class="btn" href="${HASH}">${h('sees.open')}</a></section>`
       : ''
   }<div class="two">
-  <section class="card"><h2>${h('share.with')}</h2><div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>${follow(o.list)}</section>
+  <section class="card"><h2>${h('share.with')}</h2><div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>${also ? `<p class="notice">${esc(also)}</p>` : ''}${follow(o.list)}</section>
   <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${
     link
       ? `<p class="url"><b>${esc(address)}</b></p><div class="row"><button type="button" class="btn" id="copyLink">${h('share.copyLink')}</button><button type="button" class="btn ghost" id="endLink">${h('share.endLink')}</button></div><p class="hint">${h('share.endLinkHint')}</p>`

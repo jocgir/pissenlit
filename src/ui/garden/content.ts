@@ -10,6 +10,7 @@ import {
   readDue,
   readSince,
   STATUSES,
+  toCome,
   UNKNOWN,
   type Due,
   type Odds,
@@ -56,8 +57,10 @@ export interface Content {
   credits: Record<string, Credit>;
   created: string;
   updated: string;
-  /** How likely it is, and its place among my priorities (rankOf): like the journal, a guest gets none of it. */
+  /** How likely it is, and its place among my priorities (rankOf): like the journal, a guest gets none of it, unless `oddsShown`. */
   odds?: Odds;
+  /** Only when true: those who see the dream read how likely it is. */
+  oddsShown?: boolean;
   rank?: string;
   /** For one brought back from a backup: where it comes from, so that it comes back once. */
   origin?: string;
@@ -138,7 +141,7 @@ export function clean(x: Partial<Content>): Content {
     credits,
     created: text(x.created),
     updated: text(x.updated),
-    ...(readOdds(x.odds) ? { odds: readOdds(x.odds)! } : {}),
+    ...(readOdds(x.odds) ? { odds: readOdds(x.odds)!, ...(x.oddsShown === true ? { oddsShown: true } : {}) } : {}),
     ...(text(x.rank) ? { rank: text(x.rank).slice(0, RANK) } : {}),
     ...(x.origin ? { origin: text(x.origin) } : {}),
     ...(x.moved ? { moved: text(x.moved) } : {}),
@@ -146,10 +149,12 @@ export function clean(x: Partial<Content>): Content {
 }
 export const same = (a: Content, b: Content): boolean =>
   JSON.stringify({ ...clean(a), updated: '' }) === JSON.stringify({ ...clean(b), updated: '' });
-/** Without its place, which is not something it says. */
-export const unplaced = (c: Content): Content => ({ ...c, rank: undefined });
+/** Without its place, nor whether it shows how likely it is: neither is something it says. */
+export const unplaced = (c: Content): Content => ({ ...c, rank: undefined, oddsShown: undefined });
+/** How likely it is, for a guest: only when its owner shows it, and it is still to come. */
+export const toldOf = (c: Content): Odds | undefined => (c.oddsShown && toCome(c) ? c.odds : undefined);
 /** Whether a guest reads the same thing in both: only what is said to the owner alone differs, at most. */
-export const alike = (a: Content, b: Content): boolean => same({ ...unplaced(a), odds: undefined }, { ...unplaced(b), odds: undefined });
+export const alike = (a: Content, b: Content): boolean => same({ ...unplaced(a), odds: toldOf(a) }, { ...unplaced(b), odds: toldOf(b) });
 /** An entry's photos, to save it again with them. */
 export const shotsOf = (c: Content): Shot[] =>
   c.photos.map(is => ({

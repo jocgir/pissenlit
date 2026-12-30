@@ -6,6 +6,7 @@ import { $$, busy, esc, oops, toast } from './dom.ts';
 import { mayMove } from './garden/door.ts';
 import { h, tx } from './lang.ts';
 import { go, redraw } from './nav.ts';
+import { alsoSeen } from './odds.ts';
 import { href, MINE, remove, restore, update } from './store.ts';
 import { cover, firstAudience, listSeers, namesOf, picture } from './words.ts';
 
@@ -20,10 +21,12 @@ export const siteOf = (url: string): string => {
 function seers(list: ListView, d: Dream): string {
   const kept = d.own!.audience,
     now = kept === 'list' ? firstAudience(list) : kept,
+    // The secret link never says how likely it is.
+    also = (names: string, shares: unknown[]): string => [names, shares.length && alsoSeen([d], true)].filter(Boolean).join('. '),
     choice = (v: Audience, text: string, who: string): string =>
       `<option value="${v}" data-who="${esc(who)}" ${v === now ? 'selected' : ''}>${text}</option>`;
-  return `<div data-seers><select aria-label="${h('inbox.audienceOf', { name: d.title })}">${choice('private', h('form.private'), tx('form.privateHint'))}${choice('list', h('form.asList'), listSeers(list) || tx('form.nobodyYet'))}${
-    kept === 'some' ? choice('some', h('form.some'), namesOf(d.own!.shares) || tx('form.nobodyYet')) : ''
+  return `<div data-seers><select aria-label="${h('inbox.audienceOf', { name: d.title })}">${choice('private', h('form.private'), tx('form.privateHint'))}${choice('list', h('form.asList'), also(listSeers(list) || tx('form.nobodyYet'), list.own!.shares))}${
+    kept === 'some' ? choice('some', h('form.some'), also(namesOf(d.own!.shares) || tx('form.nobodyYet'), d.own!.shares)) : ''
   }</select><small></small></div>`;
 }
 const row = (list: ListView, d: Dream): string =>

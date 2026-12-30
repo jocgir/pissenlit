@@ -936,6 +936,14 @@ dialog[data-over] {
   position: relative;
   cursor: pointer;
 }
+.odds .chk {
+  margin-top: 10px;
+}
+.odds.given p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .odds .chip > * {
   pointer-events: none;
 }
