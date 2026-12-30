@@ -1,7 +1,7 @@
 // « Since when, about… » in the form, in a Chrome without a window: fractions, units, what is kept, and what is refused.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { aboutSince } from '../shared/dream.ts';
@@ -87,4 +87,48 @@ test('an older dream keeps its year alone when something else changes', { skip }
   await save();
   const d = await find(id);
   assert.deepEqual([d.why, d.since], ['Pour voir', since]);
+});
+
+/** A real press, where a finger would put it: only that moves the keyboard. */
+async function press(selector) {
+  const at = await page(
+    `const e = q('${selector}'); e.scrollIntoView({ block: 'center' }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`,
+  );
+  for (const type of ['mousePressed', 'mouseReleased'])
+    await cdp('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
+}
+const write = text => cdp('Input.insertText', { text });
+
+test('a new dream: « about » is empty, ready to type in, and asks for its number', { skip }, async () => {
+  await open('#new', '#sAgo');
+  await page("type('#title', 'Neuf')");
+  await press('label:has(#s-about) span');
+  assert.deepEqual(await shown(), ['', 'years']);
+  assert.equal(await page('return document.activeElement.id'), 'sAgo');
+  await page("q('#dreamForm .btn:not([type=button])').click(); await wait(400)");
+  assert.equal(await page('return location.hash'), '#new');
+  assert.match(await page("return q('#sSay').textContent"), /8 (ou|or) 1[.,]5/);
+  await write('3');
+  await save();
+  const id = await page("return location.hash.split('=')[1]");
+  assert.deepEqual((await find(id)).since, aboutSince(36, await today()));
+});
+
+test('what « about » already says is selected, and typing replaces it', { skip }, async () => {
+  const since = aboutSince(36, await today()),
+    { id } = await api('POST', '/dreams', { title: 'Trois ans', category: 'joy', since });
+  await open('#edit=' + id, '#sAgo');
+  await press('#sAgo');
+  await write('12');
+  assert.deepEqual(await shown(), ['12', 'years']);
+  await save();
+  assert.deepEqual((await find(id)).since, aboutSince(144, await today()));
+});
+
+test('from key to key, the keyboard stays on the choices', { skip }, async () => {
+  await open('#new', '#sAgo');
+  await page("q('#s-year').click(); q('#s-year').focus()");
+  for (const type of ['keyDown', 'keyUp'])
+    await cdp('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
+  assert.deepEqual(await page("return [q('#s-about').checked, document.activeElement.id]"), [true, 's-about']);
 });
