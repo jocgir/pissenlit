@@ -166,6 +166,8 @@
   "form.due": "Échéance souple",
   "form.dueHint": "Avant 50 ans, l'été prochain…",
   "form.why": "Pourquoi ce rêve?",
+  "form.whyHint": "Les personnes qui voient ce rêve peuvent lire ce texte et les étapes. Pour vous seul, écrivez plutôt dans le journal.",
+  "form.whyHintNew": "Les personnes qui voient ce rêve peuvent lire ce texte et les étapes. Pour vous seul, écrivez plutôt dans le journal, une fois le rêve planté.",
   "form.link": "Lien",
   "form.photo": "Photo",
   "form.audience": "Qui peut le voir?",
