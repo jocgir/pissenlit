@@ -1,4 +1,4 @@
-// A dream's steps put in order by their handle (order.ts), for its owner: the rest of a line ticks it, or selects its text.
+// A dream's steps put in order by their handle (order.ts), for its owner: its box ticks it, and the rest of its line opens its words (inplace.ts).
 import type { Dream, Step } from '../../shared/api.ts';
 import { $, $$, oops } from './dom.ts';
 import { tx } from './lang.ts';

@@ -293,6 +293,15 @@ test('a step opens wherever its line is touched, beside its words too; its box o
     { text: 'Choisir', done: true },
     { text: 'Partir tôt', done: false },
   ]);
+  // Nor do its buttons, nor a finger that slides from beside its words.
+  await page("q('.steps [data-do=down]').click(); await settled()");
+  assert.equal(await opened(), null);
+  const line = await page("const r = q('.steps .chk').getBoundingClientRect(); return { x: r.right - 60, y: r.y + r.height / 2 }");
+  await touch('touchStart', line);
+  await glide(p => touch('touchMove', p), line, { x: line.x - 80, y: line.y });
+  await touch('touchEnd');
+  await sleep(150);
+  assert.equal(await opened(), null);
   // What is beside another text is not that text: only a step has a line of its own.
   const p = await page(`const r = ${at('title')}.getBoundingClientRect(); return { x: r.right - 5, y: r.y + r.height / 2 }`);
   await mouse('mousePressed', p);
@@ -310,7 +319,9 @@ test('the steps of a dream come true: their words are changed, and nothing else'
     await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', steps, ...more });
     await open();
     assert.deepEqual(
-      await page("return ['[data-grip]', '[data-unstep]', '#addStep', '.steps input:not(:disabled)'].map(s => document.querySelectorAll(s).length)"),
+      await page(
+        "return ['[data-grip]', '[data-unstep]', '#addStep', '.steps input:not(:disabled)'].map(s => document.querySelectorAll(s).length)",
+      ),
       [0, 0, 0, 0],
     );
     await click("document.querySelectorAll('.steps .tick')[1]");
@@ -329,6 +340,45 @@ test('the steps of a dream come true: their words are changed, and nothing else'
     await pen('step:0');
     await key('Escape');
     await shut();
+  }
+});
+
+test('a step of a dream come true, changed without a network and gone meanwhile: its words are in the field of a new note', {
+  skip,
+}, async () => {
+  const done = steps => call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', steps });
+  await done([{ text: 'Partir', done: true }]);
+  await open();
+  await cut('/dreams/');
+  await pen('step:0');
+  await put('step:0', 'Partir tôt');
+  await key('Enter');
+  await page("await until(() => q('.inplace .err'))");
+  await done([{ text: 'Rester', done: true }]);
+  await open();
+  await toast('encore ici');
+  assert.equal(await page("return q('#addNote textarea').value"), 'Partir tôt');
+  assert.equal(await opened(), null);
+  assert.deepEqual((await now()).steps, [{ text: 'Rester', done: true }]);
+});
+
+test('a dream come true, of someone else: nothing to change its steps by', { skip }, async () => {
+  await call('PUT', '/dreams/' + id, {
+    status: 'done',
+    doneOn: '2020-05',
+    audience: 'some',
+    shares: [{ kind: 'member', id: 'm-fanny' }],
+  });
+  const shared = await (await fetch(app.base + '/api/shared', { headers: { cookie: 'pl_session=t-fanny' } })).json();
+  await cdp('Network.setCookie', { name: 'pl_session', value: 't-fanny', url: site });
+  try {
+    await visit(`${site}/?${Math.random()}#l=${shared[0].id}&d=${id}`, '.steps');
+    assert.deepEqual(
+      await page("return ['.steps li', '[data-edit]', '[data-field]'].map(s => document.querySelectorAll(s).length)"),
+      [2, 0, 0],
+    );
+  } finally {
+    await cdp('Network.setCookie', { name: 'pl_session', value: 't-jules', url: site });
   }
 });
 

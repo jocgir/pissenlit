@@ -201,14 +201,15 @@ const typing = (but: Open): boolean =>
   (!inGarden(but.d) && !!readDraft(but.d.id));
 /** Whether something here is still to save, that leaving the page by the arrows would set aside. */
 export const unsaved = (): boolean => live.some(e => !!e.stuck || (!!e.f.panel?.asks && e.raw !== null));
-/** The words of a step, a note or a memory that is no longer there: in the field of a new one, if it is free. A choice is dropped. */
+/** The words of a step, a note or a memory that is no longer there: in the field of a new one, if it is free;
+ * for a step of a dream come true, which gets no new one, in that of a new note. A choice is dropped. */
 function orphan(d: Dream, key: string, raw: string): void {
   if (!/^(step|note|memory|thanks):/.test(key)) {
     unkeep(d, key);
     return;
   }
   const step = key.startsWith('step:'),
-    f = $<HTMLInputElement>(step ? '#addStep input' : '#addNote textarea'),
+    f = (step && $<HTMLInputElement>('#addStep input')) || $<HTMLInputElement>('#addNote textarea'),
     said = raw.trim();
   // Saved just as the page was left: a step has no other name than its words.
   if (!said || (step ? d.steps.some(s => s.text === said) : d.own?.notes.some(n => n.text === said))) {
