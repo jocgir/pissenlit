@@ -50,6 +50,8 @@ before(async () => {
   dir = mkdtempSync(join(tmpdir(), 'pissenlit-inplace-'));
   writeFileSync(join(dir, 'a.png'), PNG);
   await startChrome(site, 't-jules');
+  // As in a window one looks at: leaving a field is told.
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
 });
 after(async () => {
@@ -528,12 +530,14 @@ test('into a locked category: nothing else unsaved is left behind, nor typed mea
   await cut('/dreams/');
   await pen('why');
   await put('why', 'pas encore gardé');
-  await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err')); window.fetch = real");
+  await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
   await pen('category');
   await click(`${at('category')}.querySelector('[value=garden]').closest('label')`);
   await page(`await until(() => ${at('category')}.querySelector('.err'))`);
   assert.equal((await now()).category, 'travel');
-  await page(`${at('category')}.querySelector('[data-no]').click(); ${at('why')}.querySelector('[data-save]').click()`);
+  await page(
+    `window.fetch = real; ${at('category')}.querySelector('[data-no]').click(); ${at('why')}.querySelector('[data-save]').click()`,
+  );
   await shut();
   await pen('category');
   await page(

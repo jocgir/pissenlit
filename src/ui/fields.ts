@@ -95,7 +95,11 @@ const category = (list: ListView): Field =>
       bind: box => {
         const menu = $<HTMLSelectElement>('select', box),
           draw = (id: string): void => {
+            const on = $('.menu', box).contains(document.activeElement);
+            // Taken away with what it is on, the keyboard would leave the panel, which closes it.
+            if (on) $('[data-new]', box).focus({ preventScroll: true });
             $('.menu', box).outerHTML = menuOf(menu, id);
+            if (on) $(':checked', $('.menu', box)).focus({ preventScroll: true });
           };
         // It speaks to this alone.
         for (const e of ['input', 'change']) menu.addEventListener(e, x => x.stopPropagation());

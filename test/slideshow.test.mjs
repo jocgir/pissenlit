@@ -118,6 +118,8 @@ test('in order from the main one, round again; the credit, the mark and the heig
   await open();
   const r = await page(`
     const look = () => [${SEEN}, q('.credits .on').textContent, [...document.querySelectorAll('[data-show]')].findIndex(b => b.getAttribute('aria-current')), q('main').offsetHeight, q('#big').offsetHeight];
+    // Those that come late change the height by themselves, by a pixel.
+    await document.fonts.ready;
     const all = []; for (let i = 0, last = 0; i < 5; i++) { await until(() => at() !== last); last = at(); all.push([last, ...look()]); }
     return { all, wide: document.documentElement.scrollWidth, live: q('[data-at]').getAttribute('aria-live'), marks: document.querySelectorAll('[data-show] img').length }`);
   assert.deepEqual(
