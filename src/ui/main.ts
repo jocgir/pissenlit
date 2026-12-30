@@ -1,7 +1,8 @@
 // Entry point: reads the address's hash and draws the matching view.
 //   (empty) my list, or the welcome page · #c=<category> · #d=<dream>
+//   #all all my dreams on one page, across categories
 //   #as=<member|link> my list as that person sees it · #l=<list> a list shared with me · #s=<token> one behind a secret
-//   link: each alone, or with &c=… or &d=… · #g=<garden> the garden of someone who opened it to me, or with &d=…
+//   link: each alone, or with &c=…, &d=… or &all · #g=<garden> the garden of someone who opened it to me, or with &d=…
 //   #new[&c=<category>] · #edit=<dream> · #import[&url=<page>] « Paste a link »
 //   #i=<garden>.<code> an invitation to someone's garden, at once #invite (invite.ts)
 //   #garden[=<someone's garden>][&step=<what is done with it>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
@@ -17,6 +18,7 @@ import { lang, setLang, useLang, onLang, tx } from './lang.ts';
 import { api } from './api.ts';
 import { known } from './session.ts';
 import { href, placeOf, stale } from './store.ts';
+import { viewAll } from './all.ts';
 import { forgetSearch, viewCategory, viewList, viewShared } from './list.ts';
 import { viewDream } from './dream.ts';
 import { viewForm } from './form.ts';
@@ -84,6 +86,7 @@ function view(): Promise<void> {
   if (manage) return viewManage(manage);
   if (dream) return viewDream(place, dream);
   if (category) return viewCategory(place, category);
+  if (h.has('all')) return viewAll(place);
   return viewList(place);
 }
 // Opened from the system's share menu (the manifest's share_target): what it sent becomes the link to read, before
@@ -97,7 +100,13 @@ document.addEventListener('visibilitychange', () => {
   const writing = [...document.querySelectorAll<HTMLInputElement>('main :is(input, textarea)')].some(
     e => e.value !== e.defaultValue || (e.id === 'noteAlone' && e.checked),
   );
-  if (!document.hidden && stale() && !writing && !document.querySelector('dialog[open]') && /^#?((as|l|s|g|c|d)=.*)?$/.test(location.hash))
+  if (
+    !document.hidden &&
+    stale() &&
+    !writing &&
+    !document.querySelector('dialog[open]') &&
+    /^#?((as|l|s|g|c|d)=.*|all)?$/.test(location.hash)
+  )
     void show();
 });
 const describe = (): void => {

@@ -21,8 +21,8 @@ import { addNote, changeSteps, dropTime, forgetList, href, keepNote, removeNote,
 import { bindTalk, talkPlace } from './talk.ts';
 import { inTurn, orderSteps, stepHandle } from './steps.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
-import { bindSteps, skip, steps as ways } from './trail.ts';
-import { categoryOf, cover, dueOf, longDate, picture, sinceDetail, sinceOf, whoSees } from './words.ts';
+import { bindSteps, fromAll, skip, steps as ways } from './trail.ts';
+import { allTitle, categoryOf, cover, dueOf, LOCKED, longDate, picture, sinceDetail, sinceOf, whoSees } from './words.ts';
 
 /** The photos on their way: one lot after the other. */
 let sending: Promise<void> = Promise.resolve();
@@ -171,7 +171,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   // Neither the browser's history nor its tabs say what is read.
   if (secret) document.title = tx('layout.appName');
   else pageTitle(d.title);
-  app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${secret ? 'data-garden spellcheck="false"' : ''}><p><a href="${p.kind === 'garden' ? href(p) : href(p, 'c', placeIn(list.categories, d))}">‹ ${esc(categoryOf(list, d))}</a></p>${ways(p, d, list)}<div class="dream"><div>
+  app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${secret ? 'data-garden spellcheck="false"' : ''}><p>${fromAll(p, d.id) ? `<a href="${href(p, 'all')}">‹ ${esc(allTitle(p.kind === 'mine', list))}</a> · ` : ''}<a href="${p.kind === 'garden' ? href(p) : href(p, 'c', placeIn(list.categories, d))}">${fromAll(p, d.id) ? '' : '‹ '}${secret ? LOCKED() : ''}${esc(categoryOf(list, d))}</a></p>${ways(p, d, list)}<div class="dream"><div>
   <div id="big"></div>${several && both ? `<p class="hint" id="ofTime">${h('time.shown', { when: timeName(time!) })}</p>` : ''}
   <div class="row mt">${both ? `<button type="button" class="btn ghost" id="flip">${h('dream.seeDream')}</button>` : ''}${
     own
