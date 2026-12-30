@@ -320,6 +320,82 @@ test('the keyboard and a screen reader: the button stays under the focus, and sa
   assert.equal(await title(), 'V2');
 });
 
+/** A key, as pressed; `on`: what has the focus first. */
+async function key(k, { on, modifiers = 0 } = {}) {
+  await page(on ? `q(${JSON.stringify(on)}).focus()` : 'document.activeElement?.blur()');
+  const code = { ArrowLeft: 37, ArrowRight: 39, Home: 36, End: 35, PageDown: 34 }[k];
+  for (const type of ['keyDown', 'keyUp'])
+    await cdp('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: code, modifiers });
+}
+test('the arrow keys, Home and End: the same sequence, to its ends, and the new title is said', { skip }, async () => {
+  await from('', 'V1');
+  await key('ArrowLeft');
+  await sleep(200);
+  assert.equal(await title(), 'V1', 'none before');
+  await key('ArrowRight');
+  await is('J1');
+  assert.equal(await page("return q('.unseen[aria-live]').textContent"), 'J1 · 2 sur 5');
+  await key('End');
+  await is('V3');
+  await key('ArrowRight');
+  await key('End');
+  await sleep(200);
+  assert.deepEqual([await title(), await where(), await page('return scrollY')], ['V3', '5 sur 5', 0]);
+  await key('ArrowLeft');
+  await is('J2');
+  await key('Home');
+  await is('V1');
+  assert.deepEqual(
+    await page("return [...document.querySelectorAll('[data-way]')].map(b => [b.getAttribute('aria-keyshortcuts'), b.title])"),
+    [
+      ['ArrowLeft', 'Touche ←. Premier rêve : touche Début.'],
+      ['ArrowRight', 'Touche →. Dernier rêve : touche Fin.'],
+    ],
+  );
+  // On a button, the focus stays there.
+  await key('ArrowRight', { on: '[data-way="1"]' });
+  await is('J1');
+  assert.equal(await page('return document.activeElement.dataset.way'), '1');
+  // Where the language reads from the right, « next » is on the left.
+  await page("document.documentElement.dir = 'rtl'");
+  await key('ArrowLeft');
+  await is('V2');
+  await page("document.documentElement.dir = ''");
+});
+
+test('the keys are left to what they are for: a field, a menu, a dialog, the photos, the order of the steps, the browser', {
+  skip,
+}, async () => {
+  await call('PUT', '/dreams/' + D.V2, { steps: ['un', 'deux'].map(text => ({ text, done: false })) });
+  await from('c=travel', 'V2');
+  await page("q('[data-play]').click()");
+  const stays = async (what, k, o) => {
+    await key(k, o);
+    await sleep(150);
+    assert.equal(await title(), 'V2', what);
+  };
+  await stays('a field', 'ArrowRight', { on: '#addNote textarea' });
+  await stays('a field', 'Home', { on: '#addStep input' });
+  await stays('the photos', 'ArrowRight', { on: '#big li:not([inert]) [data-open]' });
+  await stays('their marks', 'ArrowRight', { on: '[data-show]' });
+  await stays('the order of the steps', 'ArrowRight', { on: '.steps .moves button:not(:disabled)' });
+  for (const modifiers of [1, 2, 4, 8]) await stays('with another key', 'ArrowRight', { modifiers });
+  await page("q('.as-btn').click()");
+  await stays('a menu', 'ArrowRight');
+  await page("q('.as-btn').click(); q('[data-open]').click(); await until(() => q('dialog[open]'))");
+  await stays('a photo opened large', 'End');
+  await page("q('dialog[open]').close()");
+  await page("type('#addNote textarea', 'en cours')");
+  await stays('what is being written', 'ArrowRight');
+  assert.match(await page("return q('#toast').textContent"), /ce que vous écrivez/);
+  await page("type('#addNote textarea', '')");
+  await stays('down the page', 'PageDown');
+  assert.ok((await page('await wait(300); return scrollY')) > 0, 'it still scrolls');
+  // A box to tick is not a field.
+  await key('ArrowRight', { on: '[data-step]' });
+  await is('V3');
+});
+
 test('with less motion, nothing slides: the dream only changes', { skip }, async () => {
   await media(true);
   await from('c=travel', 'V1');

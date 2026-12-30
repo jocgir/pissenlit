@@ -12,6 +12,7 @@ import { photosOf, today } from '../words.ts';
 import { clean, shotsOf, type Again, type Content, type Credit, type Shot } from './content.ts';
 import { b64, newId, Unopened, type Bytes } from './crypto.ts';
 import { during } from './lock.ts';
+import { mixed } from './mix.ts';
 import {
   catOf,
   decrypt,
@@ -47,6 +48,13 @@ export class Changed extends Error {
 const seen = new Set<string>();
 export const isEntry = (id: string): boolean => seen.has(id);
 export const inGarden = (d: Pick<Dream, 'custom'>): boolean => isLocked(d.custom?.id);
+/**
+ * The dreams of a list that go together, wherever they are shown so: the home page, searches, « All my dreams », and from one to
+ * the next. Neither those to sort nor, unless I chose to mix them in (mix.ts), those of my locked categories. The garden someone
+ * opened to me (`guest`) is a list of its own.
+ */
+export const together = (list: ListView, guest = false): Dream[] =>
+  list.dreams.filter(d => !d.own?.inbox && (guest || mixed() || !inGarden(d)));
 
 export function toDream({ id, content: c }: Entry, g: Garden): Dream {
   seen.add(id);

@@ -13,6 +13,7 @@ import { redraw } from '../nav.ts';
 import { drawing } from '../scenes.ts';
 import { newId, Unopened, type Bytes } from './crypto.ts';
 import { during, unwatch, watch } from './lock.ts';
+import { KEY as MIX, mix, mixOf } from './mix.ts';
 import { Ring } from './ring.ts';
 import { Conflict, Damaged, Older, openTheirs, readGardens, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
@@ -299,6 +300,8 @@ export async function opened(g: Garden, who = ''): Promise<void> {
     return;
   }
   let all: Ring | null = null;
+  // Known before anything is drawn.
+  const mixes = g.owner && (await mixOf(g));
   try {
     all = g.owner ? await Ring.open(g) : null;
     await takeBack(g);
@@ -322,6 +325,7 @@ export async function opened(g: Garden, who = ''): Promise<void> {
   closeGarden();
   besides = null;
   now = { g, who, ring: all, guests, at: Date.now() };
+  mix(mixes);
   left = null;
   watch(() => closeGarden(true));
   // A refusal shown a moment ago (the wrong passphrase) has been answered.
@@ -341,6 +345,7 @@ export function closeGarden(say = false): void {
   if (all) all.close();
   else g.close();
   now = null;
+  mix(false);
   unwatch();
   for (const url of pictures.values()) forget(url);
   pictures.clear();
@@ -409,6 +414,14 @@ addEventListener('hashchange', () => {
   if (named?.plain !== location.hash) named = null;
   // A device being turned on is given up when the page changes.
   for (const g of every()) g.dropKey();
+});
+// Chosen in another tab of this browser: from the next page drawn here.
+addEventListener('storage', e => {
+  const at = now;
+  if (at?.ring && e.key === MIX)
+    void mixOf(at.g).then(yes => {
+      if (now === at) mix(yes);
+    });
 });
 addEventListener('pagehide', () => closeGarden());
 addEventListener('pageshow', e => {
