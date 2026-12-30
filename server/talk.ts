@@ -5,7 +5,7 @@
 // Nobody learns who else sees the dream: only the names of those who wrote are sent, and never an account's id.
 import type { Message, TalkState, TalkView } from '../shared/api.ts';
 import { LIMITS } from '../shared/dream.ts';
-import { reach, SHARED, visible } from './access.ts';
+import { reach, SHARED, shareViews, visible } from './access.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import type { Body, Env } from './types.ts';
 import { fail, json, now, rid } from './util.ts';
@@ -26,12 +26,20 @@ async function taking(env: Env, me: Account): Promise<{ where: string; binds: st
 async function access(env: Env, me: Account, id: string): Promise<Access> {
   const { where, binds } = await taking(env, me);
   const d = await env.DB.prepare(
-    `SELECT d.owner=? owner, ${where} shared, d.talk_closed closed FROM dreams d WHERE d.id=? AND d.deleted IS NULL`,
+    `SELECT d.owner=? owner, ${where} shared, d.talk_closed closed, d.audience FROM dreams d WHERE d.id=? AND d.deleted IS NULL`,
   )
     .bind(me.id, ...binds, id)
-    .first<{ owner: number; shared: number; closed: number }>();
+    .first<{ owner: number; shared: number; closed: number; audience: string }>();
   if (!d || (!d.owner && !d.shared)) return fail(404, 'dream.notFound');
-  return { owner: !!d.owner, shared: !!d.shared, closed: !!d.closed };
+  let shared = !!d.shared;
+  // Its owner is alone once everyone it was shared with has left: those rows stay, and reach nobody.
+  if (d.owner && shared) shared = !!(await shareViews(env, me.id, 'fr')).get(d.audience === 'list' ? '' : id)?.length;
+  return { owner: !!d.owner, shared, closed: !!d.closed };
+}
+/** An account on one dream's page, without its id: the page tells by it that another one has signed in since. */
+async function markOf(me: Account, id: string): Promise<string> {
+  const sum = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`talk:${me.id}:${id}`));
+  return [...new Uint8Array(sum).slice(0, 12)].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 async function view(env: Env, me: Account, id: string): Promise<Response> {
   const a = await access(env, me, id);
@@ -43,35 +51,56 @@ async function view(env: Env, me: Account, id: string): Promise<Response> {
     messages: rows.results.map(m => ({ ...m, mine: !!m.mine })),
     shared: a.shared,
     closed: a.closed,
+    me: await markOf(me, id),
+    name: await displayName(env, me),
   } satisfies TalkView);
 }
 
 /** GET /api/dreams/:id/talk */
 export const readTalk = async (env: Env, req: Request, id: string): Promise<Response> => view(env, await needAccount(env, req), id);
 
-/** POST /api/dreams/:id/talk { text } */
+/** POST /api/dreams/:id/talk { text, me, name }: signed as the page said it would be, or refused. */
 export async function addMessage(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const me = await needAccount(env, req);
-  await access(env, me, id);
+  const a = await access(env, me, id),
+    name = await displayName(env, me);
   const text = typeof b.text === 'string' ? b.text.trim() : '';
   if (!text) fail(400, 'dream.bad');
   // Said, rather than cut short.
   if (text.length > LIMITS.message) fail(400, 'talk.tooLong', { max: LIMITS.message });
+  if (b.me !== (await markOf(me, id)) || b.name !== name) fail(409, 'talk.otherName');
+  if (a.closed) fail(409, 'talk.closed');
+  if (!a.shared) fail(409, 'talk.notShared');
   const { where, binds } = await taking(env, me),
+    message = rid(),
     at = Date.now(),
     since = (ms: number): string => new Date(at - ms).toISOString(),
-    lately = 'SELECT COUNT(*) FROM dream_messages WHERE author=? AND created>?';
+    lately = 'SELECT COUNT(*) FROM dream_sends WHERE account=? AND at>?';
   // All checked as it is written: closed or no longer shared a moment before, nothing goes in.
-  const r = await env.DB.prepare(`INSERT INTO dream_messages (id, dream_id, author, name, text, created)
-    SELECT ?, d.id, ?, ?, ?, ? FROM dreams d WHERE d.id=? AND d.talk_closed=0 AND ${where}
-      AND (SELECT COUNT(*) FROM dream_messages WHERE dream_id=d.id) < ${LIMITS.messages}
-      AND (${lately}) < ${LIMITS.messagesMinute} AND (${lately}) < ${LIMITS.messagesDay}`)
-    .bind(rid(), me.id, await displayName(env, me), text, now(), id, ...binds, me.id, since(60_000), me.id, since(86_400_000))
-    .run();
+  const [r] = await env.DB.batch([
+    env.DB.prepare(`INSERT INTO dream_messages (id, dream_id, author, name, text, created)
+      SELECT ?, d.id, ?, ?, ?, ? FROM dreams d WHERE d.id=? AND d.talk_closed=0 AND ${where}
+        AND (SELECT COUNT(*) FROM dream_messages WHERE dream_id=d.id) < ${LIMITS.messages}
+        AND (${lately}) < ${LIMITS.messagesMinute} AND (${lately}) < ${LIMITS.messagesDay}`).bind(
+      message,
+      me.id,
+      name,
+      text,
+      now(),
+      id,
+      ...binds,
+      me.id,
+      since(60_000),
+      me.id,
+      since(86_400_000),
+    ),
+    env.DB.prepare('INSERT INTO dream_sends (account, at) SELECT author, created FROM dream_messages WHERE id=?').bind(message),
+    env.DB.prepare('DELETE FROM dream_sends WHERE at<?').bind(since(86_400_000)),
+  ]);
   if (!r.meta.changes) {
-    const a = await access(env, me, id);
-    if (a.closed) fail(409, 'talk.closed');
-    if (!a.shared) fail(409, 'talk.notShared');
+    const still = await access(env, me, id);
+    if (still.closed) fail(409, 'talk.closed');
+    if (!still.shared) fail(409, 'talk.notShared');
     const n = await env.DB.prepare('SELECT COUNT(*) n FROM dream_messages WHERE dream_id=?').bind(id).first<{ n: number }>();
     if (n!.n >= LIMITS.messages) fail(400, 'talk.full', { max: LIMITS.messages });
     fail(429, 'talk.tooFast');

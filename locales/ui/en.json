@@ -143,7 +143,7 @@
   "talk.alone": "This dream is no longer shared: only you see these messages. If you share it again, the people who see it will be able to read them.",
   "talk.unread": "New message",
   "talk.lossAsk": "{n, plural, one {# discussion message will be erased for good, for everyone. It may be from someone else.} other {# discussion messages will be erased for good, for everyone. They may be from other people.}}",
-  "talk.lossNew": "New messages have arrived in this dream's discussion. It was not moved: read them, then try again.",
+  "talk.lossNew": "This dream's discussion has changed. The dream was not moved: read it again, then try again.",
   "who.private": "Private: you alone",
   "who.inbox": "To sort: you alone",
   "who.list": "Like my list: {names}",

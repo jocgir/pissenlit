@@ -12,6 +12,7 @@
   "dream.tooMany": "Du hast die Grenze von {max, number} Träumen erreicht.",
   "dream.tooManyNotes": "Das Tagebuch eines Traums hat höchstens {max, number} Notizen.",
   "talk.tooLong": "Deine Nachricht ist zu lang: höchstens {max, number} Zeichen.",
+  "talk.otherName": "Das Konto oder der Name hat sich geändert, seit diese Seite geöffnet wurde. Es wurde nichts gesendet: Prüfe deinen Namen und versuch es noch einmal.",
   "talk.closed": "Die Person, der dieser Traum gehört, hat das Gespräch geschlossen.",
   "talk.notShared": "Dieser Traum ist nicht mehr geteilt: Niemand sonst würde diese Nachricht lesen.",
   "talk.full": "Dieses Gespräch hat die Grenze von {max, number} Nachrichten erreicht.",

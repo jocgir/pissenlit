@@ -14,7 +14,13 @@ CREATE TABLE dream_messages (
   created  TEXT NOT NULL
 );
 CREATE INDEX dream_messages_dream ON dream_messages(dream_id, pos);
-CREATE INDEX dream_messages_author ON dream_messages(author, created);
+
+-- When each person sent a message, for a day: so many in a minute and in a day, those erased since included.
+CREATE TABLE dream_sends (
+  account TEXT NOT NULL,
+  at      TEXT NOT NULL
+);
+CREATE INDEX dream_sends_account ON dream_sends(account, at);
 
 -- How far each person has read a discussion: the pos of the last message seen. Never sent to anyone else.
 CREATE TABLE dream_reads (

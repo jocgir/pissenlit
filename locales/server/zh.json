@@ -12,6 +12,7 @@
   "dream.tooMany": "你已达到 {max, number} 个梦想的上限。",
   "dream.tooManyNotes": "每个梦想的日记最多 {max, number} 条笔记。",
   "talk.tooLong": "消息太长：最多 {max, number} 个字符。",
+  "talk.otherName": "自打开此页面以来，账号或名字已更改。没有发送任何内容：请确认你的名字，然后重试。",
   "talk.closed": "这个梦想的主人已关闭讨论。",
   "talk.notShared": "这个梦想已不再分享：没有其他人会看到这条消息。",
   "talk.full": "这个讨论已达到 {max, number} 条消息的上限。",

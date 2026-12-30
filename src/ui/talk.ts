@@ -8,12 +8,14 @@ import { $, $$, busy, esc } from './dom.ts';
 import { dropDraft, keepDraft, readDraft } from './drafts.ts';
 import { inGarden } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
-import { known } from './session.ts';
 import { seenTalk, type Place } from './store.ts';
 import { namesOf } from './words.ts';
 
-/** The last one read, so that the page drawn again shows it at once. Whose it is: another account may sign in on this page. */
-let kept: { id: string; who: string | null; talk: TalkView } | null = null;
+/** The one on this page, so that it shows at once when the page is drawn again; forgotten when the page is left. */
+let kept: { id: string; talk: TalkView } | null = null;
+addEventListener('hashchange', () => {
+  kept = null;
+});
 const at = (id: string, more = ''): string => `/dreams/${encodeURIComponent(id)}/talk${more}`;
 const draftOf = (id: string): string => 'talk:' + id;
 const when = (s: string): string =>
@@ -35,8 +37,7 @@ const said = (m: Message, erase: boolean): string => {
   }</div><p class="text">${esc(m.text)}</p></li>`;
 };
 /** Who will read what is written, and that it is signed. Someone else is not told who sees the dream, only that others may. */
-function readers(d: Dream, list: ListView): string {
-  const name = known()?.name ?? '';
+function readers(d: Dream, list: ListView, name: string): string {
   if (!d.own) return tx('talk.readBy', { owner: list.name, name });
   return tx('talk.readByOwn', { names: namesOf(d.own.audience === 'some' ? d.own.shares : (list.own?.shares ?? [])), name });
 }
@@ -46,13 +47,13 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
   const host = $('#talk'),
     own = p.kind === 'mine',
     // « See as… » shows what that person reads, and nothing is done there.
-    only = p.kind === 'as',
-    who = known()?.email ?? null;
+    only = p.kind === 'as';
   if (!host) return;
   let shown = '';
   const draw = (talk: TalkView): void => {
-    kept = { id: d.id, who, talk };
-    if (!host.isConnected || shown === JSON.stringify(talk)) return;
+    if (!host.isConnected) return;
+    kept = { id: d.id, talk };
+    if (shown === JSON.stringify(talk)) return;
     shown = JSON.stringify(talk);
     const { messages, shared, closed } = talk,
       write = shared && !closed && !only;
@@ -61,7 +62,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
       messages.length ? `<ul class="talk">${messages.map(m => said(m, !only && (own || m.mine))).join('')}</ul>` : ''
     }${own && !shared ? `<p class="notice mt">${h('talk.alone')}</p>` : closed ? `<p class="soft mt">${h('talk.closed')}</p>` : ''}${
       write
-        ? `<form id="say"><p class="hint" id="sayTo">${esc(readers(d, list))}</p><textarea rows="2" maxlength="${LIMITS.message}" aria-label="${h('talk.new')}" aria-describedby="sayTo" placeholder="${h('talk.new')}" required></textarea><button class="btn ghost">${h('talk.send')}</button></form>`
+        ? `<form id="say"><p class="hint" id="sayTo">${esc(readers(d, list, talk.name))}</p><textarea rows="2" maxlength="${LIMITS.message}" aria-label="${h('talk.new')}" aria-describedby="sayTo" placeholder="${h('talk.new')}" required></textarea><button class="btn ghost">${h('talk.send')}</button></form>`
         : ''
     }${own && shared ? `<p class="mt"><button type="button" class="link" id="talkClose">${h(closed ? 'talk.open' : 'talk.close')}</button></p>` : ''}`;
     bind(talk);
@@ -77,11 +78,12 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
   };
   const read = (): Promise<void> =>
     api<TalkView>('GET', at(d.id)).then(draw, e => {
-      // No longer shared with me: nothing of it stays on the page.
-      if ((e as { status?: number }).status !== 404) return;
+      // No longer shared with me, or signed out elsewhere: nothing of it stays on the page.
+      if (![401, 404].includes((e as { status?: number }).status ?? 0)) return;
       kept = null;
       host.hidden = true;
       host.innerHTML = '';
+      shown = '';
     });
   function bind(talk: TalkView): void {
     const f = $<HTMLFormElement>('#say', host),
@@ -94,8 +96,11 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     if (close) close.onclick = () => busy(close, () => change(api('PUT', at(d.id), { closed: !talk.closed })));
     if (f) {
       const field = $<HTMLTextAreaElement>('textarea', f);
-      field.value = String(readDraft(draftOf(d.id))?.text ?? '');
-      field.oninput = () => (field.value.trim() ? keepDraft(draftOf(d.id), { text: field.value }) : dropDraft(draftOf(d.id)));
+      const left = readDraft(draftOf(d.id));
+      // Someone else's, who used this browser before.
+      if (left && left.me !== talk.me) dropDraft(draftOf(d.id));
+      else field.value = String(left?.text ?? '');
+      field.oninput = () => (field.value.trim() ? keepDraft(draftOf(d.id), { text: field.value, me: talk.me }) : dropDraft(draftOf(d.id)));
       f.onsubmit = e => {
         e.preventDefault();
         const text = field.value.trim();
@@ -105,7 +110,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
           field.readOnly = true;
           try {
             await change(
-              api<TalkView>('POST', at(d.id), { text }).then(x => {
+              api<TalkView>('POST', at(d.id), { text, me: talk.me, name: talk.name }).then(x => {
                 dropDraft(draftOf(d.id));
                 return x;
               }),
@@ -129,7 +134,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     });
     eye.observe(last);
   }
-  if (kept?.id === d.id && kept.who === who) draw(kept.talk);
+  if (kept?.id === d.id) draw(kept.talk);
   void read();
 }
 /** What marks a tile that has a message not read yet. */

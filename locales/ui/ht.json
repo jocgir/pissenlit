@@ -143,7 +143,7 @@
   "talk.alone": "Rèv sa a pa pataje ankò: se ou sèl ki wè mesaj sa yo. Si ou pataje l ankò, moun ki wè l yo ap ka li yo.",
   "talk.unread": "Nouvo mesaj",
   "talk.lossAsk": "{n, plural, one {# mesaj diskisyon ap efase nèt, pou tout moun. Se ka yon lòt moun ki ekri l.} other {# mesaj diskisyon ap efase nèt, pou tout moun. Se ka lòt moun ki ekri yo.}}",
-  "talk.lossNew": "Gen nouvo mesaj nan diskisyon rèv sa a. Li pa deplase: li mesaj yo, epi eseye ankò.",
+  "talk.lossNew": "Diskisyon rèv sa a chanje. Rèv la pa deplase: li diskisyon an ankò, epi eseye ankò.",
   "who.private": "Prive: ou sèl",
   "who.inbox": "Pou triye: ou sèl",
   "who.list": "Menm jan ak lis mwen: {names}",

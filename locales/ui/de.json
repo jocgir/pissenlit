@@ -143,7 +143,7 @@
   "talk.alone": "Dieser Traum ist nicht mehr geteilt: Nur du siehst diese Nachrichten. Wenn du ihn wieder teilst, können alle, die ihn sehen, sie lesen.",
   "talk.unread": "Neue Nachricht",
   "talk.lossAsk": "{n, plural, one {# Gesprächsnachricht wird endgültig und für alle gelöscht. Sie kann von jemand anderem sein.} other {# Gesprächsnachrichten werden endgültig und für alle gelöscht. Sie können von anderen sein.}}",
-  "talk.lossNew": "Im Gespräch zu diesem Traum gibt es neue Nachrichten. Er wurde nicht verschoben: Lies sie und versuch es noch einmal.",
+  "talk.lossNew": "Das Gespräch zu diesem Traum hat sich geändert. Er wurde nicht verschoben: Lies es noch einmal und versuch es dann erneut.",
   "who.private": "Privat: nur du",
   "who.inbox": "Zu sortieren: nur du",
   "who.list": "Wie meine Liste: {names}",

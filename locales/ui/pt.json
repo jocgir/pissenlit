@@ -143,7 +143,7 @@
   "talk.alone": "Este sonho não está mais compartilhado: só você vê estas mensagens. Se você o compartilhar de novo, quem o vir poderá lê-las.",
   "talk.unread": "Nova mensagem",
   "talk.lossAsk": "{n, plural, one {# mensagem de conversa será apagada de vez, para todos. Pode ser de outra pessoa.} other {# mensagens de conversa serão apagadas de vez, para todos. Podem ser de outras pessoas.}}",
-  "talk.lossNew": "Chegaram novas mensagens na conversa deste sonho. Ele não foi movido: leia-as e tente de novo.",
+  "talk.lossNew": "A conversa deste sonho mudou. Ele não foi movido: leia-a de novo e tente outra vez.",
   "who.private": "Privado: só você",
   "who.inbox": "A organizar: só você",
   "who.list": "Como minha lista: {names}",

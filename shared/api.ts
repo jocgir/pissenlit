@@ -75,6 +75,9 @@ export interface TalkView {
   /** False for its owner alone, once nobody else sees the dream: nobody writes then. */
   shared: boolean;
   closed: boolean;
+  /** Which account this is (opaque, and another on each dream), and the name it signs with: sent back with a message. */
+  me: string;
+  name: string;
 }
 /** How many messages a dream of mine has, and the id of the last one. */
 export interface TalkState {

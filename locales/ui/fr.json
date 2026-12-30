@@ -143,7 +143,7 @@
   "talk.alone": "Ce rêve n'est plus partagé : vous seul voyez ces messages. Si vous le partagez de nouveau, les personnes qui le verront pourront les lire.",
   "talk.unread": "Nouveau message",
   "talk.lossAsk": "{n, plural, one {# message de discussion sera effacé pour de bon, pour tout le monde. Il peut être de quelqu'un d'autre.} other {# messages de discussion seront effacés pour de bon, pour tout le monde. Ils peuvent être d'autres personnes.}}",
-  "talk.lossNew": "De nouveaux messages sont arrivés dans la discussion de ce rêve. Il n'a pas été déplacé : lisez-les, puis recommencez.",
+  "talk.lossNew": "La discussion de ce rêve a changé. Il n'a pas été déplacé : relisez-la, puis recommencez.",
   "who.private": "Privé : vous seul",
   "who.inbox": "À trier : vous seul",
   "who.list": "Comme ma liste : {names}",

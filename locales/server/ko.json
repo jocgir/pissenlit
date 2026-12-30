@@ -12,6 +12,7 @@
   "dream.tooMany": "꿈 한도({max, number}개)에 도달했어요.",
   "dream.tooManyNotes": "꿈 하나의 일기에는 메모를 {max, number}개까지 쓸 수 있어요.",
   "talk.tooLong": "메시지가 너무 길어요. 최대 {max, number}자까지 쓸 수 있어요.",
+  "talk.otherName": "이 페이지를 연 뒤에 계정이나 이름이 바뀌었어요. 아무것도 보내지 않았어요. 이름을 확인한 다음 다시 시도하세요.",
   "talk.closed": "이 꿈의 주인이 대화를 닫았어요.",
   "talk.notShared": "이 꿈은 더 이상 공유되지 않아서 이 메시지를 읽을 다른 사람이 없어요.",
   "talk.full": "이 대화는 메시지 {max, number}개 한도에 도달했어요.",

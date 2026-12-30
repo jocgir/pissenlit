@@ -12,6 +12,7 @@
   "dream.tooMany": "Você atingiu o limite de {max, number} sonhos.",
   "dream.tooManyNotes": "O diário de um sonho tem no máximo {max, number} notas.",
   "talk.tooLong": "Sua mensagem é longa demais: no máximo {max, number} caracteres.",
+  "talk.otherName": "A conta ou o nome mudou desde que esta página foi aberta. Nada foi enviado: confira seu nome e tente de novo.",
   "talk.closed": "A pessoa dona deste sonho encerrou a conversa.",
   "talk.notShared": "Este sonho não está mais compartilhado: ninguém mais leria esta mensagem.",
   "talk.full": "Esta conversa atingiu o limite de {max, number} mensagens.",

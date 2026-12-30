@@ -32,7 +32,11 @@ const wire = { call: (m, p, b, t) => call(m, p, b, undefined, t), bytes: (p, b, 
 const plant = async (title, more = { audience: 'list' }) => {
   D[title] = (await call('POST', '/dreams', { title, category: 'joy', since: { kind: 'unknown', at: null }, ...more })).id;
 };
-const say = (title, text, who = 't-fanny') => call('POST', `/dreams/${D[title]}/talk`, { text }, who);
+const say = async (title, text, who = 't-fanny') => {
+  const at = `/dreams/${D[title]}/talk`,
+    { me, name } = await call('GET', at, undefined, who);
+  return call('POST', at, { text, me, name }, who);
+};
 const kept = title => app.sql('DB', `SELECT text FROM dream_messages WHERE dream_id='${D[title]}' ORDER BY pos`).map(m => m.text);
 const as = who => cdp('Network.setCookie', { name: 'pl_session', value: who, url: site });
 const speak = lang => cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
@@ -65,7 +69,7 @@ after(async () => {
 });
 beforeEach(async () => {
   if (skip) return;
-  app.sql('DB', "UPDATE dream_messages SET created='2026-01-02T15:04:05.000Z'");
+  app.sql('DB', 'DELETE FROM dream_sends');
   await cdp('Storage.clearDataForOrigin', { origin: site, storageTypes: 'local_storage' });
   await as('t-jules');
   await speak('fr');
@@ -123,6 +127,25 @@ test('what is being written waits, from page to page, and after a refusal', { sk
   await page("q('#say button').click(); await until(() => !q('#say') && q('#toast.bad'))");
   await page("q('#talkClose').click(); await until(() => q('#say'))");
   assert.equal(await page("return q('#say textarea').value"), 'Pas fini');
+});
+
+test('another account in the same browser: neither the text, nor the name, nor the messages cross', { skip }, async () => {
+  const at = `${site}/#d=${D.Aurores}`,
+    hers = `${site}/#l=${list}&d=${D.Aurores}`,
+    before = kept('Aurores');
+  await visit(at, '#say');
+  await page("type('#say textarea', 'Brouillon de Jules')");
+  // Jules's session ended elsewhere; Fanny signs in here.
+  await as('t-fanny');
+  await page("q('#say button').click(); await until(() => q('#toast.bad')); await settled()");
+  assert.deepEqual(kept('Aurores'), before, 'nothing goes under a name that was not said');
+  await visit(hers, '#say');
+  assert.equal(await page("return q('#say textarea').value"), '');
+  assert.ok(!(await page('return JSON.stringify({ ...localStorage })')).includes('Brouillon'));
+  // Signed out in another app: nothing stays to be read, on this page or back on it.
+  await page("type('#say textarea', 'Encore là')");
+  await as('t-nobody');
+  await page("q('#say button').click(); await until(() => q('#talk').hidden && !q('.said'))");
 });
 
 test('the owner: whom it is read by, closed and open again, and alone once it is private', { skip }, async () => {

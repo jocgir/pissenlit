@@ -12,6 +12,7 @@
   "dream.tooMany": "Vous avez atteint la limite de {max, number} rêves.",
   "dream.tooManyNotes": "Le journal d'un rêve a au plus {max, number} notes.",
   "talk.tooLong": "Votre message est trop long : {max, number} caractères au plus.",
+  "talk.otherName": "Le compte ou le nom a changé depuis l'ouverture de cette page. Rien n'a été envoyé : vérifiez votre nom, puis recommencez.",
   "talk.closed": "La personne à qui est ce rêve a fermé la discussion.",
   "talk.notShared": "Ce rêve n'est plus partagé : personne d'autre ne lirait ce message.",
   "talk.full": "Cette discussion a atteint la limite de {max, number} messages.",
