@@ -43,7 +43,8 @@ before(async () => {
     ['jules', 'fanny'],
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
-      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);`,
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);
+    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny');`,
   );
   site = app.base.replace('127.0.0.1', 'localhost');
   own = (await wire.call('POST', '/categories', { name: 'Mes marmottes', drawing: 'summit' })).id;
@@ -344,7 +345,7 @@ test('the person invited to one sees that one only', { skip }, async () => {
   const F = wireOf('fanny'),
     all = await now(),
     joy = all.others.find(g => g.entries.size === 4),
-    code = await joy.invite('m-fanny', true);
+    code = await joy.invite({ member: 'm-fanny' });
   await acceptInvite(F, none, (await readGardens(F)).others[0], code, 'un sentier dans la brume');
   await visit('');
   await page(`await tap('.tile[href="#c=garden"]'); ${enter} return 1`);

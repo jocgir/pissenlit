@@ -7,7 +7,7 @@ import './keys.mjs';
 import { startApp } from './server.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 import { TOKEN_HEADER } from '../shared/garden.ts';
-import { b64, guestToken, newCode, random, Unopened } from '../src/ui/garden/crypto.ts';
+import { b64, codeProof, guestToken, newCode, random, Unopened } from '../src/ui/garden/crypto.ts';
 import {
   acceptInvite,
   changeGuestPassphrase,
@@ -19,6 +19,7 @@ import {
   openMine,
   openTheirs,
   readGardens,
+  Unread,
 } from '../src/ui/garden/vault.ts';
 
 const PASS = 'quatre canards sous la pluie',
@@ -63,9 +64,9 @@ let g, hers;
 const herGarden = async (secret = { passphrase: HERS }) => openMine(F, none, (await readGardens(F)).mine, secret);
 /** Invited, and accepted this way. */
 async function given(way) {
-  const code = await g.invite('m-fanny', true),
+  const code = await g.invite({ member: 'm-fanny' }),
     v = await view();
-  return guestKey(F, none, v, await openInvite(v, code), way);
+  return guestKey(F, none, v, await openInvite(v, code), way, code);
 }
 const byMine = async () => openTheirs(F, none, await view(), { mine: await herGarden() });
 
@@ -75,12 +76,14 @@ before(async () => {
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
       ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW),
-      ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,$NOW);`,
+      ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,$NOW);
+    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny');`,
   );
 });
 after(() => app?.stop());
 beforeEach(async () => {
   app.sql('DB', 'PRAGMA foreign_keys=ON; DELETE FROM dream_garden_keys; DELETE FROM dream_garden_guests; DELETE FROM dream_gardens;');
+  app.sql('PL', 'DELETE FROM throttle');
   g = await createGarden(J, none, PASS, newCode());
   await g.save(null, 0, content('Danser sous la pluie'), []);
   hers = await createGarden(F, none, HERS, CODE);
@@ -159,11 +162,12 @@ test('moved from a passphrase and passkeys to her own garden: those open it no m
 });
 
 test('only who is invited accepts, once, in time, and with a garden that is theirs and in use', async () => {
-  const code = await g.invite('m-fanny', true),
+  const code = await g.invite({ member: 'm-fanny' }),
     v = await view(),
     raw = await openInvite(v, code),
-    token = await guestToken(raw);
-  const put = (w, body, t = token) => w.call('PUT', `/garden/${g.id}/guest`, { gen: v.gen, ...body }, t);
+    token = await guestToken(raw),
+    proof = await codeProof(code, g.id);
+  const put = (w, body, t = token) => w.call('PUT', `/garden/${g.id}/guest`, { gen: v.gen, proof, ...body }, t);
   const own = { garden: hers.id, wrap: await (await herGarden()).sealGuest(v, raw) };
   // The link in the wrong hands: another account has nothing, even with the key.
   await refused('garden.notFound', put(M, { mine: own }));
@@ -184,19 +188,19 @@ test('only who is invited accepts, once, in time, and with a garden that is thei
   app.sql('DB', "UPDATE dream_garden_guests SET expires='2020-01-01T00:00:00.000Z'");
   assert.equal(await view(), undefined, 'expired: as if there were none');
   await refused('garden.changed', put(F, { mine: own }));
-  await refused('garden.changed', guestKey(F, none, v, raw, passkey().named()));
+  await refused('garden.changed', guestKey(F, none, v, raw, passkey().named(), code));
   assert.deepEqual(envelopes(), []);
   app.sql('DB', `UPDATE dream_garden_guests SET expires='${kept}'`);
   await put(F, { mine: own });
   // Used: a passkey is now added the ordinary way only, and the code opens nothing.
-  await refused('garden.changed', guestKey(F, none, v, raw, passkey().named()));
+  await refused('garden.changed', guestKey(F, none, v, raw, passkey().named(), code));
   await assert.rejects(openInvite(await view(), code), Unopened);
   assert.equal(envelopes().length, 1);
 });
 
 test('no answer when accepting: it is asked whether it is done', async () => {
   for (const way of [passkey().named(), { mine: await herGarden() }]) {
-    const code = await g.invite('m-fanny', true),
+    const code = await g.invite({ member: 'm-fanny' }),
       v = await view();
     const deaf = {
       ...F,
@@ -206,12 +210,14 @@ test('no answer when accepting: it is asked whether it is done', async () => {
         return r;
       },
     };
-    assert.equal((await guestKey(deaf, none, v, await openInvite(v, code), way)).entries.size, 1);
+    assert.equal((await guestKey(deaf, none, v, await openInvite(v, code), way, code)).entries.size, 1);
   }
 });
 
-test('a page from before this one still accepts by a passphrase, and changes it', async () => {
-  const code = await g.invite('m-fanny', true);
+test('an invitation from before the proofs still opens with its code alone', async () => {
+  const code = await g.invite({ member: 'm-fanny' });
+  // As it was kept then: the key only.
+  app.sql('DB', 'UPDATE dream_garden_guests SET invite=substr(invite,1,61)');
   await acceptInvite(F, none, await view(), code, FANNY);
   await changeGuestPassphrase(F, none, await view(), FANNY, HERS);
   assert.equal((await openTheirs(F, none, await view(), HERS)).entries.size, 1);
@@ -293,13 +299,13 @@ test('he ends the access: every envelope goes at once, and none opens the new ke
 test('he invites again: nothing from before comes back to life', async () => {
   await given({ mine: await herGarden() });
   const kept = await view(),
-    code = await g.invite('m-fanny', true);
+    code = await g.invite({ member: 'm-fanny' });
   assert.deepEqual(envelopes(), []);
   const v = await view();
   assert.deepEqual([v.mine, v.devices, v.pass], [null, [], null]);
   // The data key is the same until an access ends: she still holds it, and may accept, but reads nothing before.
   await refused('garden.notFound', openTheirs(F, none, kept, { mine: await herGarden() }));
-  await guestKey(F, none, v, await openInvite(v, code), { passphrase: FANNY });
+  await guestKey(F, none, v, await openInvite(v, code), { passphrase: FANNY }, code);
   assert.deepEqual([(await view()).mine, envelopes()], [null, []]);
 });
 
@@ -309,4 +315,49 @@ test('he turns his garden off, then brings it back: nothing meanwhile, then as b
   assert.deepEqual((await readGardens(F)).others, []);
   await J.call('POST', `/garden/${g.id}/restore`, {});
   assert.equal((await byMine()).entries.size, 1);
+});
+
+// ---- What the security review found ----
+
+test('accepted, and then not read: it is said apart, and the envelope that is there is the one that opens', async () => {
+  const code = await g.invite({ member: 'm-fanny' }),
+    v = await view(),
+    k = passkey();
+  const cut = {
+    ...F,
+    call: (m, p, b, t) =>
+      p.endsWith('/entries') ? Promise.reject(Object.assign(new Error('silence'), { status: 0, code: '' })) : F.call(m, p, b, t),
+  };
+  await assert.rejects(guestKey(cut, none, v, await openInvite(v, code), k.named(), code), Unread);
+  assert.equal((await openTheirs(F, none, await view(), k.say())).entries.size, 1);
+});
+
+test('two acceptances at once: one is made, and only its envelope is kept', async () => {
+  for (let i = 0; i < 8; i++) {
+    const code = await g.invite({ member: 'm-fanny' }),
+      v = await view(),
+      raw = await openInvite(v, code),
+      own = await herGarden();
+    const r = await Promise.allSettled([
+      guestKey(F, none, v, raw, { mine: own }, code),
+      guestKey(F, none, v, raw, passkey().named(), code),
+      guestKey(F, none, v, raw, passkey().named(), code),
+    ]);
+    assert.equal(r.filter(x => x.status === 'fulfilled').length, 1, `${i}`);
+    assert.equal(envelopes().length, 1, `${i}`);
+  }
+});
+
+test('a new invitation is accepted with its code only, not by what opened the garden before', async () => {
+  await given({ passphrase: FANNY });
+  const kept = await view(),
+    code = await g.invite({ member: 'm-fanny' });
+  await refused('garden.locked', changeGuestPassphrase(F, none, kept, FANNY, HERS));
+  await refused('garden.locked', changeGuestWay(F, none, kept, { passphrase: FANNY }, { mine: await herGarden() }));
+  const v = await view();
+  await refused('garden.locked', guestKey(F, none, v, await openInvite(v, code), { passphrase: FANNY }, newCode()));
+  assert.ok((await view()).invite, 'it still waits');
+  await acceptInvite(F, none, v, code, FANNY);
+  // The proof is kept as a hash, and what is sent out is the key alone.
+  assert.equal(Buffer.from(v.invite, 'base64url').length, 61);
 });

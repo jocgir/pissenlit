@@ -220,8 +220,8 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
   return !who || confirm(tx('garden.moveSeen', { name: who })) ? into : null;
 }
 
-export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open'): string =>
-  deviceButton(v.devices) + passForm('gOpen', passField('gPass', 'garden.pass'), h(button), { more });
+export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open', label: MessageKey = 'garden.pass'): string =>
+  deviceButton(v.devices) + passForm('gOpen', passField('gPass', label), h(button), { more });
 /** `self`: see wireDevice. */
 export function wireOpen(v: GardenView, then: Then, self = true): void {
   onSubmit('gOpen', async () => through(await openMine(wire, seen, v, { passphrase: val('#gPass') }), '', then), 'garden.wrong');
@@ -368,7 +368,7 @@ async function drawByMine(v: GuestView, all: GardensView, then: Then): Promise<v
     }
   app.innerHTML = frame(
     h('garden.of', { name: v.name }),
-    `<div class="card mt"><p class="soft">${h('garden.byMine')}</p><div class="mt">${openForm(all.mine, '')}</div></div>`,
+    `<div class="card mt"><p class="soft">${h('garden.byMine')}</p><div class="mt">${openForm(all.mine, '', 'garden.open', 'garden.passMine')}</div></div>`,
   );
   wireOpen(all.mine, enter);
 }

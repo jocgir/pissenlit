@@ -65,7 +65,7 @@ export async function memberOfMine(
   env: Env,
   me: Account,
   memberId: string,
-): Promise<{ member: { id: string; group_id: string }; account: string | null }> {
+): Promise<{ member: { id: string; group_id: string }; account: string | null; email: string | null }> {
   const db = env.PL ?? fail(404, 'share.bad');
   const m = await db
     .prepare('SELECT id, group_id, email, account_id FROM members WHERE id=? AND active=1')
@@ -75,7 +75,7 @@ export async function memberOfMine(
   const byEmail = m.email
     ? await db.prepare('SELECT account_id FROM account_emails WHERE email=lower(?)').bind(m.email).first<{ account_id: string }>()
     : null;
-  return { member: m, account: byEmail?.account_id ?? (m.email ? null : m.account_id) };
+  return { member: m, account: byEmail?.account_id ?? (m.email ? null : m.account_id), email: m.email?.toLowerCase() || null };
 }
 
 /** The SQL condition « someone with these targets sees dream d », and its values. The owner is not a case of it. */

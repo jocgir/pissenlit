@@ -45,7 +45,8 @@ before(async () => {
     ['jules', 'fanny'],
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
-      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);`,
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);
+    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny');`,
   );
   // Passkeys want a name, not an address made of numbers.
   site = app.base.replace('127.0.0.1', 'localhost');
@@ -457,7 +458,7 @@ test('the person invited finds it beside the lists shared with them, to read onl
     { ...e.content, notes: [{ id: 'n', text: 'pour moi seulement', created: '2026-02-03T00:00:00.000Z' }] },
     shotsOf(e.content),
   );
-  const invite = await g.invite('m-fanny', true),
+  const invite = await g.invite({ member: 'm-fanny' }),
     F = wireOf('fanny');
   await acceptInvite(F, none, (await readGardens(F)).others[0], invite, 'la rivière est douce en juin');
   const as = session => cdp('Network.setCookie', { name: 'pl_session', value: session, url: site });

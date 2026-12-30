@@ -60,7 +60,7 @@ const faceId = async (options = {}) => {
 };
 /** The code of a new invitation, without its dashes, and its link. */
 const invite = async () => {
-  const code = (await g.invite('m-fanny', true)).replaceAll('-', '');
+  const code = (await g.invite({ member: 'm-fanny' })).replaceAll('-', '');
   return { code, link: `${site}/#i=${g.id}.${code}` };
 };
 const enter = pass => `await until(() => q('#gPass')); type('#gPass', ${JSON.stringify(pass)}); q('#gOpen .btn').click(); `;
@@ -79,7 +79,8 @@ before(async () => {
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
       ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW),
-      ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,$NOW);`,
+      ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,$NOW);
+    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny');`,
   );
   site = app.base.replace('127.0.0.1', 'localhost');
   await startChrome(site, 't-fanny');
@@ -95,6 +96,7 @@ beforeEach(async () => {
   // Nothing of the test before still asks for anything.
   await cdp('Page.navigate', { url: 'about:blank' });
   app.sql('DB', 'PRAGMA foreign_keys=ON; DELETE FROM dream_garden_keys; DELETE FROM dream_garden_guests; DELETE FROM dream_gardens;');
+  app.sql('PL', 'DELETE FROM throttle');
   g = await createGarden(J, none, PASS, newCode());
   await g.save(null, 0, content('Danser sous la pluie'), []);
   hers = null;
@@ -107,7 +109,7 @@ const herGarden = async () => {
 const acceptedBy = async way => {
   const { code } = await invite(),
     v = await view();
-  await guestKey(F, none, v, await openInvite(v, code), way);
+  await guestKey(F, none, v, await openInvite(v, code), way, code);
 };
 
 test('the owner is given a link and its QR code, on this page only; the code to type is folded', { skip }, async () => {
@@ -116,12 +118,13 @@ test('the owner is given a link and its QR code, on this page only; the code to 
   await page(`${enter(PASS)} await until(() => q('#gGuest summary'))`);
   await isSound('without a guest');
   const r = await page(`window.confirm = () => true; window.shared = []; navigator.share = async x => void shared.push(x);
-    q('#gGuest summary').click(); q('#gWho').selectedIndex = [...q('#gWho').options].findIndex(o => o.value === 'm-fanny'); q('#gWho').dispatchEvent(new Event('change'));
-    q('#gInvite button').click(); (await until(() => q('dialog .btn:not([data-no])'))).click(); await until(() => q('.qr'));
+    q('[data-partner]').click(); await until(() => q('.qr'));
     const code = q('.gcode').textContent; q('#gShare').click(); await wait(50);
     return { code, shown: q('.gcode').checkVisibility(), shared, size: q('.qr').getBoundingClientRect().width, kept: JSON.stringify([{ ...localStorage }, { ...sessionStorage }]) }`);
   assert.equal(r.shown, false, 'the code is folded');
-  assert.deepEqual(r.shared, [{ url: `${site}/#i=${g.id}.${r.code.replaceAll('-', '')}` }], 'nothing else is said with the link');
+  assert.equal(r.shared.length, 1);
+  assert.equal(r.shared[0].url, `${site}/#i=${g.id}.${r.code.replaceAll('-', '')}`);
+  assert.doesNotMatch(r.shared[0].text, /Fanny|Jules|Jardin|@/, 'neither a name nor the category goes with the link');
   assert.ok(r.size >= 200, `${r.size}`);
   assert.ok(!r.kept.includes(r.code.slice(0, 9)));
   await isSound('the link');
@@ -147,13 +150,14 @@ test('the link: out of the address and of the history before anything is asked, 
     sent.push(...r.firsts.flat());
     for (const x of [...sent, r.title, r.page, r.kept]) assert.ok(!x.includes(code) && !x.includes(code.slice(0, 12)), x.slice(0, 300));
     assert.equal(r.dbs, 0, 'signed in, nothing is written down');
-    const { entries } = await cdp('Page.getNavigationHistory');
-    assert.ok(!JSON.stringify(entries).includes(code), JSON.stringify(entries));
+    // Its addresses: until the page has loaded, Chrome also notes for itself what was typed (`userTypedURL`), out of our reach.
+    const history = async () => (await cdp('Page.getNavigationHistory')).entries.map(e => e.url).join(' ');
+    assert.ok(!(await history()).includes(code), await history());
     // Pasted in a page already open, the same.
     await page(
       `location.hash = 'settings'; await until(() => q('#cats')); location.hash = ${JSON.stringify(link.split('#')[1])}; await until(() => q('#gWithKey'))`,
     );
-    assert.ok(!JSON.stringify((await cdp('Page.getNavigationHistory')).entries).includes(code));
+    assert.ok(!(await history()).includes(code));
     // Left, it is forgotten.
     await page(`location.hash = 'settings'; await until(() => q('#cats')); location.hash = 'invite'; await until(() => q('#gStop'))`);
   } finally {

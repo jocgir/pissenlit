@@ -41,7 +41,8 @@ before(async () => {
     ['jules', 'fanny'],
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
-      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);`,
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);
+    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny');`,
   );
   site = app.base.replace('127.0.0.1', 'localhost');
   await startChrome(site, 't-jules');
@@ -126,7 +127,7 @@ test('the first passphrase', { skip }, async () => {
 
 test('the door, on its page and over a form; a passphrase forgotten', { skip }, async () => {
   garden = await createGarden(wireOf('jules'), none, PASS, newCode());
-  invite = await garden.invite('m-fanny', true);
+  invite = await garden.invite({ member: 'm-fanny' });
   await visit(site + '/#c=garden', '#gOpen');
   await box('gOpen', 'gPass');
   await click('#gForgot');

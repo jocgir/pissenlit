@@ -1,5 +1,5 @@
 // The menus that choose one person, in a Chrome without a window: nobody is chosen beforehand, even when there is only one, and
-// the invitation to a locked category names the person and the category before anything is sent.
+// the invitation to a locked category, to my partner by name or to anyone by an address, says whom and what before anything is sent.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
@@ -77,7 +77,7 @@ const state = form => `(() => { const f = q('${form}'), m = f.querySelector('sel
 const nobody = (r, says, people) =>
   assert.deepEqual(r, { value: '', says, choice: false, label: 'Personne', off: true, people: people ?? ['Fanny'] });
 
-test('« See as… » and the invitation open on nobody, in every language, and fit a phone', { skip }, async () => {
+test('« See as… » opens on nobody, in every language, and fit a phone', { skip }, async () => {
   assert.equal(LANGS.length, 12);
   const said = new Set();
   const look = async (form, lang) => {
@@ -92,11 +92,6 @@ test('« See as… » and the invitation open on nobody, in every language, and 
     await speak(lang);
     await visit(site + '/#share', '#seeAs');
     await look('#seeAs', lang);
-    // The same menu: its door is slow to open, so the longest words only.
-    if (!['fr', 'de', 'ru'].includes(lang)) continue;
-    await manage();
-    await page(unfold);
-    await look('#gInvite', lang);
   }
   assert.equal(said.size, 12, [...said].join(' '));
   await speak('fr');
@@ -133,29 +128,37 @@ test('sharing: nothing is ticked beforehand, and what was saved still shows', { 
   nobody(await page(`return ${state('#seeAs')}`), 'Choisir une personne…', ['Lien secret', 'Fanny']);
 });
 
-test('no partner known: it is said, and someone else is chosen on purpose, after a graver question', { skip }, async () => {
+test('no partner known: it is said, and an address is asked, then read again with what it opens', { skip }, async () => {
+  for (const lang of ['de', 'ru', 'ja', 'fr']) {
+    await speak(lang);
+    await manage();
+    const over = await page(
+      `${unfold} type('#gMail', 'une.adresse.vraiment.tres.longue.pour.un.telephone@exemple.test'); const a = document.documentElement.scrollWidth - innerWidth;
+      q('#gInvite .btn').click(); const d = await until(() => q('dialog')); const b = [...d.querySelectorAll('*')].some(e => e.getBoundingClientRect().right > innerWidth); q('[data-no]').click(); return [a, b]`,
+    );
+    assert.deepEqual(over, [0, false], lang);
+  }
   await manage();
   const first = await page(
-    `return { text: q('#gGuest').innerText, open: q('#gGuest details').open, buttons: [...document.querySelectorAll('#gGuest [data-partner]')].length }`,
+    `return { text: q('#gGuest').innerText, open: q('#gGuest details').open, buttons: document.querySelectorAll('#gGuest [data-partner]').length, menu: !!q('#gGuest select'), all: q('#gGuest').textContent }`,
   );
   assert.match(first.text, /pas de partenaire/);
-  assert.deepEqual([first.open, first.buttons], [false, 0]);
-  await page(`${unfold} return 1`);
-  nobody(await page(`return ${state('#gInvite')}`), 'Choisir une personne…');
-  const pick = `const m = q('#gWho'); m.value = 'm-fanny'; m.dispatchEvent(new Event('change', { bubbles: true })); `;
+  assert.deepEqual([first.open, first.buttons, first.menu], [false, 0, false]);
+  assert.ok(!first.all.includes('Fanny'), 'nobody of my groups is shown');
   const no =
-    await page(`q('#gInvite').dispatchEvent(new Event('submit', { cancelable: true })); await wait(100); const early = !!q('dialog');
-    ${pick} q('#gInvite button').click(); await until(() => q('dialog')); const ask = q('dialog').innerText, on = document.activeElement.hasAttribute('data-no'),
-    over = document.documentElement.scrollWidth - innerWidth; return { early, ask, on, over }`);
-  assert.deepEqual([no.early, no.on, no.over], [false, true, 0], 'Enter alone does not invite');
-  assert.match(no.ask, /Inviter Fanny\?[\s\S]*Fanny n'est pas votre partenaire[\s\S]*« Jardin »[\s\S]*Inviter quand même/);
+    await page(`${unfold} const hint = q('#gInvite').innerText; q('#gInvite .btn').click(); await wait(100); const early = !!q('dialog');
+    type('#gMail', ' Lea@Exemple.test '); type('#gCall', 'Léa'); q('#gInvite .btn').click(); await until(() => q('dialog'));
+    return { hint, early, ask: q('dialog').innerText, on: document.activeElement.hasAttribute('data-no') }`);
+  assert.deepEqual([no.early, no.on], [false, true], 'Enter alone does not invite');
+  assert.match(no.hint, /serveur[\s\S]*efface[\s\S]*7 jours/);
+  assert.match(no.ask, /lea@exemple\.test[\s\S]*« Jardin »[\s\S]*jusqu'à ce que vous y mettiez fin[\s\S]*votre nom : Jules/);
   await key('Enter', 13, '\r');
-  const after = await page(`await until(() => !q('dialog')); await wait(200); return ${state('#gInvite')}`);
-  assert.deepEqual([after.value, after.off, await guest()], ['m-fanny', false, null], 'the choice stays; nobody is invited');
-  // Closing the garden takes the question away with the name it holds.
+  const after = await page(`await until(() => !q('dialog')); await wait(200); return q('#gMail').value`);
+  assert.deepEqual([after, await guest()], ['Lea@Exemple.test', null], 'what was typed stays; nobody is invited');
+  // Closing the garden takes the question away with the address it holds.
   assert.equal(
     await page(
-      `q('#gInvite button').click(); await until(() => q('dialog')); q('[data-shut]').click(); await until(() => q('#gPass')); return !!q('dialog')`,
+      `q('#gInvite .btn').click(); await until(() => q('dialog')); q('[data-shut]').click(); await until(() => q('#gPass')); return !!q('dialog')`,
     ),
     false,
   );
@@ -172,26 +175,26 @@ test('a partner known: their name, no menu, and a question that names the catego
     );
     assert.ok(r.over === 0 && r.end <= 375 && /Fanny/.test(r.says) && !r.focus, `${lang}: ${JSON.stringify(r)}`);
   }
-  // Nobody else is in the groups: no menu, no link.
+  // Nobody else of the groups: no menu.
   const no = await page(`window.asks = []; window.confirm = m => { asks.push(m); return false; }; const text = q('#gGuest').innerText;
-    q('[data-partner]').click(); await wait(200); return { asks, text, menu: !!q('#gGuest select, #gGuest details') }`);
+    q('[data-partner]').click(); await wait(200); return { asks, text, menu: !!q('#gGuest select') }`);
   assert.match(no.text, /Fanny est votre partenaire[\s\S]*Inviter Fanny/);
   assert.equal(no.menu, false);
   assert.equal(no.asks.length, 1);
-  assert.match(no.asks[0], /Fanny.*« Jardin »/);
+  assert.match(no.asks[0], /Fanny.*« Jardin »[\s\S]*même groupe/);
   assert.equal(await guest(), null);
   const code = await page(`window.confirm = () => true; q('[data-partner]').click(); return (await until(() => q('.gcode'))).textContent`);
   assert.ok(code.length > 10);
   assert.equal((await guest()).member, 'm-fanny');
 });
 
-test('no longer a couple: the invitation stays as it was, and a new one asks the graver question', { skip }, async () => {
+test('no longer a couple: the invitation stays as it was, and she can be given another link', { skip }, async () => {
   couple(false);
   await manage();
   const r = await page(
-    `const text = q('#gGuest').innerText; await tap('#gInviteAgain'); await until(() => q('dialog')); const ask = q('dialog').innerText; q('[data-no]').click(); return { text, ask }`,
+    `const text = q('#gGuest').innerText; await tap('#gInviteAgain'); await until(() => q('.qr')); return { text, then: q('#gGuest').innerText }`,
   );
-  assert.match(r.text, /Fanny a une invitation/);
-  assert.match(r.ask, /n'est pas votre partenaire/);
-  assert.equal((await guest()).state, 'invited');
+  assert.match(r.text, /Fanny a une invitation[\s\S]*même groupe/);
+  assert.match(r.then, /L'invitation pour Fanny/);
+  assert.deepEqual([(await guest()).state, (await guest()).member], ['invited', 'm-fanny']);
 });

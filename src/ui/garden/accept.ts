@@ -12,7 +12,7 @@ import { leftOver, newPasskey, words } from './device.ts';
 import { APART, frame, newPass, newPassFields, onSubmit, openForm, passForm, wireCode, wireOpen } from './door.ts';
 import { attempt, mine, opened } from './open.ts';
 import { deviceName, possible } from './passkey.ts';
-import { guestKey, openInvite, readGardens, type DeviceSecret, type Way } from './vault.ts';
+import { type Garden, guestKey, openInvite, readGardens, type DeviceSecret, Unread, unsure, type Way } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
 const here = (): boolean => location.hash === '#invite';
@@ -22,7 +22,8 @@ const stop = (why: string, more = ''): void => {
 };
 /** Refused by the server since the page was drawn: used, expired, replaced, or ended. */
 const gone = (e: unknown): never => {
-  if (/^garden\.(notFound|changed|locked)$/.test((e as { code?: string }).code ?? '')) throw new Error(tx('garden.inviteGone'));
+  if (/^garden\.(notFound|changed|locked)$/.test((e as { code?: string }).code ?? ''))
+    throw Object.assign(new Error(tx('garden.inviteGone')), { code: 'garden.gone' });
   throw e;
 };
 
@@ -42,7 +43,7 @@ export async function viewInvite(): Promise<void> {
   if (!s || !here()) return;
   let v: GardensView, can: boolean;
   try {
-    [v, can] = await Promise.all([readGardens(wire), possible()]);
+    [v, can] = await Promise.all([readGardens(wire, i.garden), possible()]);
   } catch (e) {
     if (here()) fatal((e as Error).message, navLinks(s));
     return;
@@ -52,7 +53,7 @@ export async function viewInvite(): Promise<void> {
   if (!g) {
     // Whose it was is not said: the link may be in the wrong hands.
     stop(
-      h('garden.inviteNotYou', { email: s.email ?? '' }),
+      `${h('garden.inviteNotYou', { email: s.email ?? '' })}</p><p class="mt">${h('garden.inviteAddress')}`,
       `<div class="row mt"><button type="button" class="btn" id="gOther">${h('garden.inviteAccount')}</button><a class="btn ghost" href="#">${h('common.cancel')}</a></div>`,
     );
     $('#gOther').onclick = () => void otherAccount(i).catch(oops);
@@ -78,19 +79,44 @@ async function otherAccount(i: Invite): Promise<void> {
   await keepInvite();
 }
 
+/** An acceptance was sent, and nothing says whether it was received: asked before anything is tried again. */
+let doubt = false;
+/** Whether it was, after all: its page is then the next one. */
+async function settled(i: Invite): Promise<boolean> {
+  if (!doubt) return false;
+  const g = (await readGardens(wire, i.garden)).others.find(o => o.id === i.garden);
+  if (!g) throw new Error(tx('garden.inviteGone'));
+  doubt = false;
+  if (g.invite) return false;
+  done(g.id);
+  return true;
+}
+/** Accepted, for good: whatever comes next, the link has nothing left to do. */
+function done(garden: string): void {
+  forgetInvite();
+  if (!here()) return;
+  go('g=' + garden);
+  toast(tx('garden.accepted'));
+}
 /** Accepts, then the page of what was opened. */
 async function accept(g: GuestView, i: Invite, way: Way): Promise<void> {
+  if (await settled(i)) return;
   const raw = await openInvite(g, i.code);
+  let open: Garden;
   try {
-    const open = await guestKey(wire, seen, g, raw, way).catch(gone);
-    forgetInvite();
-    if (!here()) return open.close();
-    await opened(open, g.name);
-    go('g=' + g.id);
-    toast(tx('garden.accepted'));
+    open = await guestKey(wire, seen, g, raw, way, i.code);
+  } catch (e) {
+    // Accepted, and not read yet: its door will.
+    if (e instanceof Unread) return done(g.id);
+    doubt = unsure(e);
+    return gone(e);
   } finally {
     raw.fill(0);
   }
+  // Closed meanwhile, my garden takes with it what it opens.
+  if (!here() || ('mine' in way && mine() !== way.mine)) open.close();
+  else await opened(open, g.name);
+  done(g.id);
 }
 /** On an iPhone, a link opens in Safari, never in the app of the home screen. */
 const besideApp = (): boolean =>
@@ -99,6 +125,7 @@ const besideApp = (): boolean =>
   !(navigator as { standalone?: boolean }).standalone;
 
 function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
+  doubt = false;
   const name = g.name,
     label = tx('garden.of', { name }),
     lose = `<p class="hint">${h('garden.keyLose', { name })}</p>`,
@@ -111,7 +138,7 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
     ways = `<p class="mt">${h('garden.acceptMineHint')}</p>${
       mine()
         ? `<button type="button" class="btn mt" id="gWithMine">${h('garden.accept')}</button>`
-        : `<div class="mt">${openForm(v.mine, '', 'garden.acceptMine')}</div>`
+        : `<div class="mt">${openForm(v.mine, '', 'garden.acceptMine', 'garden.passMine')}</div>`
     }${fold('garden.acceptOther', `<p class="soft mt">${h('garden.acceptApart')}</p>${can ? byKey : ''}${byPass}${lose}`)}`;
   else if (can)
     ways = `<p class="mt">${h('garden.acceptKeyHint')}</p>${byKey}${lose}<p class="hint">${h('garden.deviceWarn')}</p>${fold('garden.acceptPass', byPass)}`;
@@ -119,7 +146,8 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
   app.innerHTML = frame(
     esc(label),
     `<div class="card mt" id="gWays"><p>${h('garden.invitedBy', { name })}</p>${ways}</div>${
-      besideApp()
+      // One sent to an address is opened by its link only.
+      besideApp() && !g.byMail
         ? `<p class="hint mt">${h('garden.inviteSafari')}</p><button type="button" class="chip" id="gCopy">${h('garden.copy')}</button>`
         : ''
     }<p class="mt"><button type="button" class="chip" id="gLater">${h('garden.inviteLater')}</button></p>`,
@@ -144,28 +172,30 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
   else if (v.mine) wireOpen(v.mine, async () => accept(g, i, { mine: mine()! }).catch(again), false);
   onSubmit('gAccept', () => accept(g, i, { passphrase: newPass('gAccept') }), 'garden.inviteGone', false);
   if (!$('#gWithKey')) return;
-  // Tried again, the passkey takes the place of the one that was of no use.
-  const who = random(32),
-    done = async (s: DeviceSecret): Promise<void> => {
-      try {
-        await accept(g, i, { ...s, name: deviceName() });
-      } catch (e) {
-        throw leftOver(e);
-      } finally {
-        s.prf.fill(0);
-      }
-    };
+  // Tried again, the passkey takes the place of one that was refused, never of one that may have been accepted.
+  let who = random(32);
+  const use = async (s: DeviceSecret): Promise<void> => {
+    try {
+      await accept(g, i, { ...s, name: deviceName() });
+    } catch (e) {
+      if (doubt) who = random(32);
+      throw leftOver(e);
+    } finally {
+      s.prf.fill(0);
+    }
+  };
   $('#gWithKey').onclick = e =>
-    void attempt(e.currentTarget as HTMLButtonElement, () =>
-      words(
+    void attempt(e.currentTarget as HTMLButtonElement, async () => {
+      if (await settled(i)) return;
+      await words(
         newPasskey(g.id, who, label, [], second => {
           if (!here()) return;
           $('#gWays').innerHTML =
             `<p>${h('garden.deviceAgain')}</p><button type="button" class="btn mt" id="gWithKey">${h('garden.deviceConfirm')}</button>`;
-          $('#gWithKey').onclick = x => void attempt(x.currentTarget as HTMLButtonElement, () => words(second().then(done)));
-        }).then(s => (s ? done(s) : undefined)),
-      ),
-    );
+          $('#gWithKey').onclick = x => void attempt(x.currentTarget as HTMLButtonElement, () => words(second().then(use)));
+        }).then(s => (s ? use(s) : undefined)),
+      );
+    });
 }
 
 /** The garden's page while its invitation waits: the link is the way in, and the code can still be typed (or the link pasted). */

@@ -79,15 +79,27 @@ export const attempt = (b: HTMLButtonElement | null, fn: () => Promise<void>, un
 
 // ---- The photos: each asked for, decrypted, and kept while the garden is open ----
 
-/** By id: addresses that mean something to this page only. */
+/** A photo, and the garden that says it holds it: never by its id alone, which another garden could say too. */
+export type Pic = readonly [g: Garden, photo: string];
+const shot = ([g, id]: Pic): string => `${g.id}/${id}`;
+/** By garden and id: addresses that mean something to this page only. */
 const pictures = new Map<string, string>();
 const asked = new Map<string, Promise<void>>();
 let queue: (() => Promise<void>)[] = [],
   running = 0;
 /** Until it is there: the garden's drawing. */
-export const pictureOf = (id: string): string => pictures.get(id) ?? drawing('sprout');
-export function keepPicture(id: string, bytes: Blob | Bytes): void {
-  if (!pictures.has(id)) pictures.set(id, URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })));
+export const pictureOf = (g: Garden, id: string): string => pictures.get(shot([g, id])) ?? drawing('sprout');
+export function keepPicture(g: Garden, id: string, bytes: Blob | Bytes): void {
+  const key = shot([g, id]);
+  if (!pictures.has(key)) pictures.set(key, URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })));
+}
+/** Those of a garden that is no longer open to me. */
+function dropPictures(garden: string): void {
+  for (const all of [pictures, asked])
+    for (const key of [...all.keys()].filter(k => k.startsWith(garden + '/'))) {
+      if (all === pictures) URL.revokeObjectURL(pictures.get(key)!);
+      all.delete(key);
+    }
 }
 const next = (): void => {
   while (running < 5 && queue.length) {
@@ -99,23 +111,23 @@ const next = (): void => {
   }
 };
 /** Decrypts these, before those that wait. One that does not open keeps the drawing: true when all of them opened. */
-export async function decrypt(ids: string[], first = false): Promise<boolean> {
+export async function decrypt(shots: Pic[], first = false): Promise<boolean> {
   const at = now;
   if (!at) return false;
-  const from = new Map(every().flatMap(g => [...g.entries.values()].flatMap(e => e.content.photos.map(p => [p, g] as const))));
-  const jobs = ids
-    .filter(id => !pictures.has(id) && (first || !asked.has(id)))
-    .map(id => {
+  const jobs = shots
+    .filter(x => !pictures.has(shot(x)) && (first || !asked.has(shot(x))))
+    .map(x => {
+      const [g, id] = x;
       let resolve = (): void => {};
-      asked.set(id, new Promise<void>(r => (resolve = r)));
+      asked.set(shot(x), new Promise<void>(r => (resolve = r)));
       return async () => {
         try {
-          if (now === at && !pictures.has(id)) {
-            const bytes = await (from.get(id) ?? at.g).photo(id);
-            if (now === at) keepPicture(id, bytes);
+          if (now === at && !pictures.has(shot(x))) {
+            const bytes = await g.photo(id);
+            if (now === at && isOpen(g)) keepPicture(g, id, bytes);
           }
         } catch {
-          asked.delete(id);
+          asked.delete(shot(x));
         } finally {
           resolve();
         }
@@ -123,10 +135,20 @@ export async function decrypt(ids: string[], first = false): Promise<boolean> {
     });
   queue = first ? [...jobs, ...queue] : [...queue, ...jobs];
   next();
-  await Promise.all(ids.map(id => asked.get(id)));
-  return now === at && ids.every(id => pictures.has(id));
+  await Promise.all(shots.map(x => asked.get(shot(x))));
+  return now === at && decrypted(shots);
 }
-export const decrypted = (ids: string[]): boolean => ids.every(id => pictures.has(id));
+export const decrypted = (shots: Pic[]): boolean => shots.every(x => pictures.has(shot(x)));
+/** The same for some photos of one entry. */
+export function decryptOf(entry: string, photos: { id: string }[], first = false): Promise<boolean> {
+  const g = holder(entry);
+  return g
+    ? decrypt(
+        photos.map(p => [g, p.id] as const),
+        first,
+      )
+    : Promise.resolve(false);
+}
 
 // ---- What is being written: in clear while the garden is open, encrypted in memory once it closes, never kept elsewhere ----
 
@@ -363,6 +385,7 @@ export async function fresh(): Promise<void> {
             if (!over(e)) return;
             g.close();
             at.guests.delete(id);
+            dropPictures(id);
           }),
         ),
       ]);

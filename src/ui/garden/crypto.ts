@@ -154,6 +154,12 @@ export const lockWithCode = async (code: string, what: Place, raw: Bytes): Promi
   b64(await seal(await codeKey(code, what), what, raw));
 export const openWithCode = async (code: string, what: Place, sealed: string): Promise<Bytes> =>
   unseal(await codeKey(code, what), what, unb64(sealed));
+/** From an invitation's code, apart from the key it gives: shown to the server to accept, and nothing can be opened with it. */
+export async function codeProof(code: string, garden: string): Promise<string> {
+  const c = readCode(code);
+  if (!c) throw new Unopened();
+  return b64(await hkdf(utf8.encode(c), 'invite-proof:' + garden));
+}
 
 /** What a passkey is asked for (src/ui/garden/passkey.ts): the same for a garden always, so nobody chooses it. */
 export const prfInput = (garden: string): Bytes => context(['device', garden]);

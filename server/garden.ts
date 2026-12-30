@@ -6,11 +6,15 @@
 // - the owner reads with their session. To change anything they also show the token derived from the garden's master key: a
 //   session left open on a device is not enough to damage a closed garden. Turning it off is the exception (someone who
 //   forgot everything must be able to start again); it can be undone for 30 days;
-// - the guest reads, as long as they and the owner are in the same group, and chooses what opens it for them (a passphrase,
+// - the guest reads: my partner, chosen by name, as long as they and the owner are in the same group; anyone else, invited by
+//   an address of theirs, until the owner ends it, with no group in common. They choose what opens it for them (a passphrase,
 //   a passkey, their own garden), showing a token derived from the data key: their session alone cannot shut them out. Which
 //   way they chose, and whether they have a garden, is never said to the owner: an access is accepted, or not yet;
 // - each turns on their own passkeys, showing the same tokens; a passkey's envelope is one more way to the same key, and it
 //   goes away with that person's access;
+// - an invitation is accepted with its code, which is never sent here: a proof derived from it is. One bound to an address is
+//   for the account that has confirmed it, whoever that is when it accepts. Whether an address has an account is never said,
+//   nor looked for: the answer is the same;
 // - one of the owner's gardens, the root, opens the others: they are told of, made and turned off only for someone who shows
 //   the root's token. A guest of one of them is told nothing of the rest;
 // - for anyone else a garden does not exist: 404, whether it does or not.
@@ -19,9 +23,10 @@
 // from: another device's change in between makes the whole batch do nothing, and the page is told (409).
 import type { DeviceSlot, EntriesView, GardenGuest, GardensView, GuestView, PassSlot, RingsView } from '../shared/garden.ts';
 import { GARDEN, isDeviceId, isGardenId, TOKEN_HEADER } from '../shared/garden.ts';
+import { cleanEmail, throttle } from 'descaps-common';
 import { memberOfMine, partnersOf, reach } from './access.ts';
 import { displayName, needAccount, type Account } from './account.ts';
-import { fail, inJson, json, now, rid } from './util.ts';
+import { fail, HttpError, inJson, json, now, rid } from './util.ts';
 import type { Body, Env } from './types.ts';
 
 type Blob = ArrayBuffer | number[];
@@ -92,10 +97,12 @@ function bytes(x: unknown): Uint8Array {
 }
 /** Encrypted bytes: the format's number, the IV and the tag, 29 bytes in all, around what is hidden. */
 const HEAD = 29;
+/** A key of 32 bytes, encrypted: how long it is. In an invitation, what its code proves comes after it, as it is kept. */
+const KEY = HEAD + 32;
 /** A key of 32 bytes, encrypted. */
 const sealedKey = (x: unknown): Uint8Array => {
   const b = bytes(x);
-  return b[0] === 1 && b.length === HEAD + 32 ? b : bad();
+  return b[0] === 1 && b.length === KEY ? b : bad();
 };
 /** An index or an entry, encrypted: whole kilobytes. */
 const sealedText = (x: unknown, max: number): Uint8Array => {
@@ -122,9 +129,10 @@ const slot = (wrap: Blob, salt: Blob, iterations: number): PassSlot => ({ wrap: 
 const tokenHash = (req: Request): Promise<string> => hashOf(req.headers.get(TOKEN_HEADER));
 async function hashOf(t: unknown): Promise<string> {
   if (typeof t !== 'string' || !/^[\w-]{43}$/.test(t)) return fail(403, 'garden.locked');
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)));
-  return Array.from(h, x => x.toString(16).padStart(2, '0')).join('');
+  return hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t))));
 }
+const hex = (b: Uint8Array): string => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+const unhex = (s: string): number[] => (s.match(/../g) ?? []).map(x => Number.parseInt(x, 16));
 /**
  * The gardens in use, each with its real owner: one opened by another (`root`) is its root's owner's, and goes away with it.
  * What reads a garden for someone starts here.
@@ -151,12 +159,33 @@ const ACCEPTED = 'invite IS NULL AND ended IS NULL';
 /** The id, among the guest's passkeys, of the envelope that their own garden opens: « : » is in no passkey's id. */
 const OWN = 'own:';
 
-/** A guest still sees the garden while they are that active person, in a group its owner is in too. */
+/**
+ * Whom an invitation waits for when it is for an address: this and the address, in place of the account, until that one
+ * accepts it; this alone once the address is erased. And, in place of the member, someone who is not invited as one. « : » is
+ * in no account's nor member's id: code from before sees nobody there.
+ */
+const MAIL = 'mail:';
+/** An SQL condition: the row still says an address. Written so that the index on the accounts serves. */
+const ADDRESSED = `account>'${MAIL}' AND account<'mail;'`;
+/** What a row may say in place of its account and still mean me: my confirmed addresses. */
+const addressesOf = async (env: Env, account: string): Promise<string[]> =>
+  env.PL
+    ? (await env.PL.prepare('SELECT email FROM account_emails WHERE account_id=?').bind(account).all<{ email: string }>()).results.map(
+        r => r.email,
+      )
+    : [];
+const asMe = async (env: Env, me: Account): Promise<string> => JSON.stringify((await addressesOf(env, me.id)).map(e => MAIL + e));
+
+/**
+ * A guest still sees the garden: invited by an address, until the owner ends it; as a person of a group, while they are that
+ * active person, in a group its owner is in too.
+ */
 async function sees(env: Env, owner: string, guest: Pick<GuestRow, 'account' | 'member' | 'ended'>): Promise<boolean> {
   if (guest.ended || !env.PL) return false;
-  const theirs = await reach(env, guest.account);
-  if (!theirs.members.includes(guest.member)) return false;
-  const at = await env.PL.prepare('SELECT group_id FROM members WHERE id=?').bind(guest.member).first<{ group_id: string }>();
+  if (guest.member === MAIL) return true;
+  // Not accepted yet by whoever has that address: the group's own word is enough to name them.
+  if (!guest.account.startsWith(MAIL) && !(await reach(env, guest.account)).members.includes(guest.member)) return false;
+  const at = await env.PL.prepare('SELECT group_id FROM members WHERE id=? AND active=1').bind(guest.member).first<{ group_id: string }>();
   return !!at && (await reach(env, owner)).groups.includes(at.group_id);
 }
 /** A garden I may read, mine or opened to me; 404 otherwise. */
@@ -191,13 +220,21 @@ async function sweep(env: Env): Promise<void> {
     ),
     env.DB.prepare(`DELETE FROM dream_gardens WHERE root IS NOT NULL AND id IN (${gone})`).bind(old),
     env.DB.prepare('DELETE FROM dream_gardens WHERE deleted<?').bind(old),
+    // An address is kept as long as someone may accept with it.
+    env.DB.prepare(
+      `UPDATE dream_garden_guests SET account='${MAIL}', invite=x'' WHERE ${ADDRESSED} AND (expires IS NULL OR expires<=?)`,
+    ).bind(now()),
     // What a garden gone for good opened: nothing can open it any more.
     env.DB.prepare(`DELETE FROM dream_garden_keys WHERE guest=1 AND id LIKE '${OWN}%'
       AND substr(id, ${OWN.length + 1}) NOT IN (SELECT id FROM dream_gardens)`),
   ]);
 }
 
-/** GET /api/garden: mine (the root: that there are others is said once it is open), those turned off lately, and those opened to me. */
+/**
+ * GET /api/garden[?invite=<id>]: mine (the root: that there are others is said once it is open), those turned off lately, and
+ * those opened to me. One that someone outside my groups invites my address to is there only when asked for, as its link does:
+ * nobody can show me something by typing my address.
+ */
 export async function gardensView(env: Env, req: Request): Promise<Response> {
   const me = await needAccount(env, req);
   await sweep(env);
@@ -206,21 +243,24 @@ export async function gardensView(env: Env, req: Request): Promise<Response> {
     .bind(me.id)
     .all<{ id: string; deleted: string }>();
   const guests = await env.DB.prepare(`SELECT u.*, g.whose owner, g.gen current FROM dream_garden_guests u JOIN ${LIVE} g ON g.id=u.garden
-    WHERE u.account=? AND u.ended IS NULL ORDER BY u.created, u.garden`)
-    .bind(me.id)
+    WHERE (u.account=?1 OR (u.account IN (SELECT value FROM json_each(?2)) AND (u.member<>'${MAIL}' OR u.garden=?3)))
+      AND g.whose<>?1 AND u.ended IS NULL ORDER BY u.created, u.garden`)
+    .bind(me.id, await asMe(env, me), new URL(req.url).searchParams.get('invite') ?? '')
     .all<GuestRow & { owner: string; current: number }>();
   const others: GuestView[] = [];
   for (const u of guests.results) {
-    if (!(await sees(env, u.owner, u))) continue;
-    const invite = u.invite && (u.expires ?? '') > now() ? out(u.invite) : null;
+    if (!(await sees(env, u.owner, { ...u, account: me.id }))) continue;
+    const invite = u.invite && (u.expires ?? '') > now() ? out(new Uint8Array(u.invite).slice(0, KEY).buffer) : null;
     if (!invite && u.invite) continue;
     const keys = u.invite ? [] : await devicesOf(env, u.garden, true),
       own = keys.find(d => d.id.startsWith(OWN));
     others.push({
       id: u.garden,
-      name: await displayName(env, { id: u.owner, email: null }),
+      // Without a group, the owner signs as they do everywhere: with the start of their address.
+      name: await displayName(env, { id: u.owner, email: u.member === MAIL ? await primaryOf(env, u.owner) : null }),
       gen: u.current,
       invite,
+      byMail: u.member === MAIL,
       pass: u.wrap ? slot(u.wrap, u.salt!, u.iterations!) : null,
       devices: keys.filter(d => d !== own),
       mine: own ? { garden: own.id.slice(OWN.length), wrap: own.wrap } : null,
@@ -242,6 +282,8 @@ export async function gardensView(env: Env, req: Request): Promise<Response> {
     others,
   } satisfies GardensView);
 }
+const primaryOf = async (env: Env, account: string): Promise<string | null> =>
+  (await env.PL!.prepare('SELECT email FROM accounts WHERE id=?').bind(account).first<{ email: string | null }>())?.email ?? null;
 /** The passkeys of the owner, or of the guest. */
 async function devicesOf(env: Env, garden: string, guest: boolean): Promise<DeviceSlot[]> {
   const r = await env.DB.prepare('SELECT id, wrap, name, created FROM dream_garden_keys WHERE garden=? AND guest=? ORDER BY created, id')
@@ -253,9 +295,12 @@ async function devicesOf(env: Env, garden: string, guest: boolean): Promise<Devi
 async function guestOf(env: Env, g: Pick<Live, 'id' | 'whose'>): Promise<GardenGuest | null> {
   const u = await env.DB.prepare('SELECT * FROM dream_garden_guests WHERE garden=?').bind(g.id).first<GuestRow>();
   if (!u) return null;
-  const m = await env.PL?.prepare('SELECT name FROM members WHERE id=?').bind(u.member).first<{ name: string }>();
+  const byMail = u.member === MAIL,
+    m = byMail ? null : await env.PL?.prepare('SELECT name FROM members WHERE id=?').bind(u.member).first<{ name: string }>();
   return {
-    member: u.member,
+    // Neither the address nor who accepted: the owner has their own name for them, encrypted (src/ui/garden/ring.ts).
+    member: byMail ? '' : u.member,
+    byMail,
     name: u.ended || (await sees(env, g.whose, u)) ? (m?.name ?? '') : '',
     state: u.ended ? 'ended' : !u.invite ? 'open' : (u.expires ?? '') > now() ? 'invited' : 'expired',
   };
@@ -676,69 +721,117 @@ export async function putPhoto(env: Env, req: Request, id: string, photo: string
   return json({ ok: true });
 }
 
+/** Whom an invitation is for, as a row says it. */
+type Invited = Pick<GuestRow, 'account' | 'member'>;
+/** My partner. Without an account yet, by the address the group knows: the answer is the same. */
+async function partner(env: Env, me: Account, id: unknown): Promise<Invited> {
+  const { member, account, email } = await memberOfMine(env, me, typeof id === 'string' ? id : bad());
+  if (account === me.id) bad();
+  if (!(await partnersOf(env, me)).some(p => p.ids.includes(member.id))) fail(409, 'garden.notPartner');
+  return { member: member.id, account: account ?? (email ? MAIL + email : fail(409, 'garden.noAddress')) };
+}
+/** Anyone, by an address. Only mine are looked at. */
+async function someone(env: Env, me: Account, address: unknown): Promise<Invited> {
+  const email = cleanEmail(address);
+  if ((await addressesOf(env, me.id)).includes(email)) fail(400, 'garden.ownAddress');
+  return { member: MAIL, account: MAIL + email };
+}
 /**
- * POST /api/garden/:id/guest: invites my partner, or someone else of my groups when the request says that it is on purpose; or the
- * same person again (a code lost, a passphrase forgotten). An access already given does not depend on it.
+ * POST /api/garden/:id/guest: invites my partner (`member`), or anyone by an address (`email`); or the same person again
+ * (`again`: a link lost, a passphrase forgotten), whoever they are: they had been invited already.
  */
 export async function invite(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  // A page from before invited anyone of the groups, and gave no proof.
+  if (b.other !== undefined || b.proof === undefined) fail(409, 'garden.oldPage');
   const { me, g } = await opened(env, req, id),
-    x = only(b, ['member', 'gen', 'invite', 'token', 'other']),
-    { member, account } = await memberOfMine(env, me, typeof x.member === 'string' ? x.member : bad());
-  if (account === me.id) bad();
-  if (!account || !(await reach(env, account)).members.includes(member.id)) return fail(409, 'garden.noAccount');
-  if (x.other !== undefined && x.other !== true) bad();
-  if (!x.other && !(await partnersOf(env, me)).some(p => p.ids.includes(member.id))) fail(409, 'garden.notPartner');
-  const key = sealedKey(x.invite),
+    x = only(b, ['member', 'email', 'again', 'gen', 'invite', 'proof', 'token']);
+  if ([x.member, x.email, x.again].filter(y => y !== undefined).length !== 1 || (x.again !== undefined && x.again !== true)) bad();
+  const who = x.member !== undefined ? await partner(env, me, x.member) : x.email !== undefined ? await someone(env, me, x.email) : null,
     gen = count(x.gen),
-    token = await hashOf(x.token);
-  // Someone else had the key, or could have: it must change first (the end of their access does it).
-  const add = env.DB.prepare(`INSERT INTO dream_garden_guests (garden, account, member, gen, invite, expires, token, created)
-    SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND deleted IS NULL)
-    ON CONFLICT (garden) DO UPDATE SET member=excluded.member, invite=excluded.invite, expires=excluded.expires, token=excluded.token, wrap=NULL, salt=NULL, iterations=NULL
-      WHERE account=excluded.account AND gen=excluded.gen AND ended IS NULL`).bind(
-    id,
-    account,
-    member.id,
-    gen,
-    key,
-    new Date(Date.now() + GARDEN.inviteDays * DAY).toISOString(),
-    token,
-    now(),
-    id,
-    gen,
-  );
+    key = Uint8Array.from([...sealedKey(x.invite), ...unhex(await hashOf(x.proof))]),
+    token = await hashOf(x.token),
+    expires = new Date(Date.now() + GARDEN.inviteDays * DAY).toISOString();
+  await throttle(env.PL!, `garden-invite:${me.id}`, GARDEN.invites, DAY, 'account.tooManyCodes').catch(e => {
+    throw (e as { status?: number }).status === 429 ? new HttpError(429, 'garden.tooManyInvites') : e;
+  });
+  const there = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND deleted IS NULL)',
+    afresh = 'wrap=NULL, salt=NULL, iterations=NULL';
+  let add: D1PreparedStatement;
+  if (who)
+    // Someone else had the key, or could have: it must change first (the end of their access does it). My partner is the same
+    // one with an account made since, or once the address of an invitation that expired is erased.
+    add = env.DB.prepare(`INSERT INTO dream_garden_guests (garden, account, member, gen, invite, expires, token, created)
+      SELECT ?1,?2,?3,?4,?5,?6,?7,?8 WHERE EXISTS (SELECT 1 FROM dream_gardens WHERE id=?1 AND gen=?4 AND deleted IS NULL)
+      ON CONFLICT (garden) DO UPDATE SET account=excluded.account, member=excluded.member, invite=excluded.invite, expires=excluded.expires, token=excluded.token, ${afresh}
+        WHERE gen=excluded.gen AND ended IS NULL AND ((account=excluded.account AND (member='${MAIL}')=(excluded.member='${MAIL}'))
+          OR (member=excluded.member AND member<>'${MAIL}' AND substr(account,1,${MAIL.length})='${MAIL}'))`).bind(
+      id,
+      who.account,
+      who.member,
+      gen,
+      key,
+      expires,
+      token,
+      now(),
+    );
+  else {
+    const u = await env.DB.prepare('SELECT * FROM dream_garden_guests WHERE garden=?').bind(id).first<GuestRow>();
+    if (!u || !(await sees(env, g.whose, u))) return fail(409, 'garden.changed');
+    // An address erased is typed again, once the key has changed.
+    add =
+      env.DB.prepare(`UPDATE dream_garden_guests SET invite=?, expires=?, token=?, ${afresh} WHERE garden=? AND gen=? AND account=? AND ended IS NULL
+      AND account<>'${MAIL}' AND NOT (${ADDRESSED} AND expires<=?) AND ${there}`).bind(
+        key,
+        expires,
+        token,
+        id,
+        gen,
+        u.account,
+        now(),
+        id,
+        gen,
+      );
+  }
   // Invited again, the guest starts afresh: neither their passphrase nor their passkeys open it any more.
   const [r] = await env.DB.batch([
     add,
     env.DB.prepare(`DELETE FROM dream_garden_keys WHERE garden=? AND guest=1
       AND EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=? AND invite IS NOT NULL)`).bind(id, id),
   ]);
-  if (!r.meta.changes) fail(409, gen === g.gen ? 'garden.guestTaken' : 'garden.changed');
+  if (!r.meta.changes) fail(409, who && gen === g.gen ? 'garden.guestTaken' : 'garden.changed');
   return json({ ok: true });
 }
 /**
  * PUT /api/garden/:id/guest: as the guest, the data key under what opens it for me: my passphrase, a passkey, or my own garden,
- * which takes the place of the rest. The invitation is then used up.
+ * which takes the place of the rest. The invitation is then used up. While one waits, the proof of its code is needed: what
+ * opened the garden before it no longer does.
  */
 export async function accept(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const me = await needAccount(env, req),
-    x = only(b, ['gen', 'pass', 'device', 'mine']),
+    x = only(b, ['gen', 'proof', 'pass', 'device', 'mine']),
     gen = count(x.gen);
   if ([x.pass, x.device, x.mine].filter(y => y !== undefined).length !== 1) bad();
   const u = await env.DB.prepare(`SELECT u.*, g.whose owner FROM dream_garden_guests u JOIN ${LIVE} g ON g.id=u.garden
-    WHERE u.garden=? AND u.account=?`)
-    .bind(id, me.id)
+    WHERE u.garden=? AND (u.account=? OR u.account IN (SELECT value FROM json_each(?)))`)
+    .bind(id, me.id, await asMe(env, me))
     .first<GuestRow & { owner: string }>();
-  if (!u || !(await sees(env, u.owner, u))) return none();
+  if (!u || u.owner === me.id || !(await sees(env, u.owner, { ...u, account: me.id }))) return none();
   const token = await tokenHash(req),
     at = now();
   if (token !== u.token) fail(403, 'garden.locked');
-  const mine = `garden=? AND account=? AND token=? AND gen=? AND ended IS NULL AND (invite IS NULL OR expires>?)`,
-    ask = [id, me.id, token, gen, at],
+  // Kept as it was read: one from before the proofs has none.
+  const was = u.invite && new Uint8Array(u.invite);
+  if (was && was.length > KEY && hex(was.slice(KEY)) !== (await hashOf(x.proof))) fail(403, 'garden.locked');
+  // The invitation as it was read, or none: whoever comes second, or after another invitation, changes nothing.
+  const same = 'token=? AND gen=? AND ended IS NULL AND invite IS ? AND (invite IS NULL OR expires>?)',
+    mine = `garden=? AND account=? AND ${same}`,
+    ask = [id, me.id, token, gen, was, at],
     key = (device: string, wrap: Uint8Array, name: Uint8Array, more: string, ...binds: unknown[]): D1PreparedStatement =>
       env.DB.prepare(`INSERT INTO dream_garden_keys (garden, id, guest, gen, wrap, name, created) SELECT ?,?,1,?,?,?,?
         WHERE EXISTS (SELECT 1 FROM dream_garden_guests WHERE ${mine}) ${more}`).bind(id, device, gen, wrap, name, at, ...ask, ...binds);
-  let steps: D1PreparedStatement[];
+  let steps: D1PreparedStatement[],
+    onlyIf = '',
+    ifBinds: unknown[] = [];
   if (x.pass !== undefined) {
     const p = passSlot(x.pass);
     steps = [
@@ -762,6 +855,8 @@ export async function accept(env: Env, req: Request, id: string, b: Body): Promi
       // Mine, in use, and the one that opens the others.
       there = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND owner=? AND root IS NULL AND deleted IS NULL)',
       both = `EXISTS (SELECT 1 FROM dream_garden_guests WHERE ${mine}) AND ${there}`;
+    onlyIf = `AND ${there}`;
+    ifBinds = [root, me.id];
     steps = [
       env.DB.prepare(`DELETE FROM dream_garden_keys WHERE garden=? AND guest=1 AND ${both}`).bind(id, ...ask, root, me.id),
       key(OWN + root, sealedKey(o.wrap), new Uint8Array(0), `AND ${there}`, root, me.id),
@@ -769,6 +864,13 @@ export async function accept(env: Env, req: Request, id: string, b: Body): Promi
         WHERE ${mine} AND ${there}`).bind(...ask, root, me.id),
     ];
   }
+  // From here on it is that account's, whatever becomes of the address, which is erased.
+  if (u.account !== me.id)
+    steps.unshift(
+      env.DB.prepare(
+        `UPDATE dream_garden_guests SET account=? WHERE garden=? AND account=? AND ${same} AND invite IS NOT NULL ${onlyIf}`,
+      ).bind(me.id, id, u.account, ...ask.slice(2), ...ifBinds),
+    );
   const done = await env.DB.batch(steps);
   if (!done.at(-1)!.meta.changes) fail(409, 'garden.changed');
   return json({ ok: true });
@@ -787,12 +889,8 @@ export async function startRotation(env: Env, req: Request, id: string, b: Body)
   const begun = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND rotation=?)';
   const done = await env.DB.batch([
     env.DB.prepare('UPDATE dream_gardens SET rotation=? WHERE id=? AND gen=?').bind(rotation, id, gen),
-    env.DB.prepare(`UPDATE dream_garden_guests SET ended=COALESCE(ended, ?), invite=NULL, wrap=NULL WHERE garden=? AND ${begun}`).bind(
-      now(),
-      id,
-      id,
-      rotation,
-    ),
+    env.DB.prepare(`UPDATE dream_garden_guests SET ended=COALESCE(ended, ?), invite=NULL, wrap=NULL,
+      account=CASE WHEN ${ADDRESSED} THEN '${MAIL}' ELSE account END WHERE garden=? AND ${begun}`).bind(now(), id, id, rotation),
     env.DB.prepare(`DELETE FROM dream_garden_keys WHERE garden=? AND guest=1 AND ${begun}`).bind(id, id, rotation),
     ...['entries', 'photos'].map(t =>
       env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen>? AND ${begun}`).bind(id, gen, id, rotation),
