@@ -658,6 +658,8 @@
   "garden.deviceNotMade": "Non è stato attivato nulla: la richiesta è stata annullata o ha richiesto troppo tempo.",
   "garden.deviceAlready": "Questo dispositivo apre già il giardino con una passkey dell'elenco, forse sincronizzata da un altro dispositivo.",
   "garden.deviceNoPrf": "Questo dispositivo o browser non può aprire così il giardino: non fornisce il segreto necessario. La frase segreta funziona sempre.",
+  "garden.deviceWhyPrf": "La passkey non ha potuto aprire il giardino in questo browser: qui non fornisce il segreto necessario.",
+  "garden.deviceWhyNot": "L'ultima richiesta della passkey non ha aperto il giardino in questo browser.",
   "garden.deviceNoPrfMade": "Questo dispositivo o browser non può aprire così il giardino: non fornisce il segreto necessario. Non è stato attivato nulla.",
   "garden.deviceNone": "Questo dispositivo o browser non offre questa apertura.",
   "garden.deviceGone": "Questa passkey non apre più questo giardino. Scriva la frase segreta.",

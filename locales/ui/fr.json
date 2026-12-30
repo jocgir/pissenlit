@@ -658,6 +658,8 @@
   "garden.deviceNotMade": "Rien n'a été activé : la demande a été annulée ou a pris trop de temps.",
   "garden.deviceAlready": "Cet appareil ouvre déjà le jardin avec une clé d'accès de la liste, peut-être synchronisée depuis un autre appareil.",
   "garden.deviceNoPrf": "Cet appareil ou ce navigateur ne permet pas cette ouverture : il ne donne pas le secret nécessaire. Votre phrase secrète fonctionne toujours.",
+  "garden.deviceWhyPrf": "La clé d'accès n'a pas pu ouvrir le jardin dans ce navigateur : elle n'y donne pas le secret nécessaire.",
+  "garden.deviceWhyNot": "La dernière demande de clé d'accès n'a pas ouvert le jardin dans ce navigateur.",
   "garden.deviceNoPrfMade": "Cet appareil ou ce navigateur ne permet pas cette ouverture : il ne donne pas le secret nécessaire. Rien n'a été activé.",
   "garden.deviceNone": "Cet appareil ou ce navigateur n'offre pas cette ouverture.",
   "garden.deviceGone": "Cette clé d'accès n'ouvre plus ce jardin. Entrez votre phrase secrète.",

@@ -128,6 +128,39 @@ export async function ask(garden: string, devices: string[]): Promise<DeviceSecr
   };
 }
 
+const LAST = 'pissenlit-ask';
+/** How it went in this browser the last time: a garden opened, nothing was given or it opened nothing, or no secret (NoPrf). */
+export type Last = 'yes' | 'no' | 'cannot';
+/** What the browser refused to keep: good until the page is left. */
+let unkept: Last | null = null;
+export function lastTime(): Last | null {
+  if (unkept) return unkept;
+  try {
+    const kept = localStorage.getItem(LAST);
+    return kept === 'yes' || kept === 'no' || kept === 'cannot' ? kept : null;
+  } catch {
+    return null;
+  }
+}
+/** Kept as one word, of this browser only: neither the passkey nor the garden is in it. Null forgets it (session.ts). */
+export function setLast(l: Last | null): void {
+  unkept = null;
+  try {
+    if (l) localStorage.setItem(LAST, l);
+    else localStorage.removeItem(LAST);
+  } catch {
+    unkept = l;
+  }
+}
+/**
+ * Whether the passkey comes before the passphrase: where it opened a garden, and, while nothing is known, on a phone or a
+ * tablet, where it mostly does. On a computer it is often a window to close before one can type.
+ */
+export const keyFirst = (): boolean => {
+  const l = lastTime();
+  return l ? l === 'yes' : matchMedia('(pointer: coarse)').matches;
+};
+
 const NAMED = 'pissenlit-key-names';
 /** Whether this browser has not named this passkey yet; it has, from now on. A mark is kept, not the passkey's id. */
 async function firstTime(device: string): Promise<boolean> {

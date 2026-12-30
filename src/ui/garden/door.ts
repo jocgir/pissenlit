@@ -14,7 +14,7 @@ import { forgetList, load, MINE } from '../store.ts';
 import { longDate } from '../words.ts';
 import { newCode, readCode, Unopened, weakness } from './crypto.ts';
 import { drawInvite } from './accept.ts';
-import { deviceButton, wireDevice } from './device.ts';
+import { wireDevice, withKey } from './device.ts';
 import { drawCategory, drawManage, drawTheirKeys } from './manage.ts';
 import {
   attempt,
@@ -114,8 +114,8 @@ export function onSubmit(id: string, fn: () => Promise<void>, unopened: MessageK
     e.preventDefault();
     void attempt($<HTMLButtonElement>('.btn', f), fn, unopened);
   };
-  // With a button to open without typing, the keyboard of a phone stays down.
-  if (focus && !$('#gKeyBox')) $<HTMLInputElement>('input:not([hidden])', f).focus();
+  // With a button first to open without typing, the keyboard of a phone stays down.
+  if (focus && !$('#gKeyBox:not([data-quiet])')) $<HTMLInputElement>('input:not([hidden])', f).focus();
 }
 
 /**
@@ -170,6 +170,12 @@ export async function askDoor(): Promise<boolean> {
   const g = document.createElement('dialog');
   g.innerHTML = `<h2>${h('garden.title')}</h2><p class="soft">${h('garden.doorHint')}</p>${openForm(v, `<button type="button" class="btn ghost" data-no>${h('common.cancel')}</button>`)}`;
   document.body.append(g);
+  // Nor does it come up because a dialog gives the focus to its first field.
+  if ($('#gKeyBox:not([data-quiet])', g)) {
+    const title = $('h2', g);
+    title.tabIndex = -1;
+    title.autofocus = true;
+  }
   const leave = (): void => g.close();
   addEventListener('hashchange', leave);
   const done = new Promise<boolean>(r => {
@@ -236,15 +242,16 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
 }
 
 export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open', label: MessageKey = 'garden.pass'): string =>
-  deviceButton(v.devices) + passForm('gOpen', passField('gPass', label), h(button), { more });
+  withKey(v.devices, passForm('gOpen', passField('gPass', label), h(button), { more }));
 /** `self`: see wireDevice. */
 export function wireOpen(v: GardenView, then: Then, self = true): void {
   onSubmit('gOpen', async () => through(await openMine(wire, seen, v, { passphrase: val('#gPass') }), '', then), 'garden.wrong');
-  const byDevice = async (s: DeviceSecret): Promise<void> => {
+  const byDevice = async (s: DeviceSecret): Promise<() => Promise<void>> => {
     // Read again: one taken out from another device since this page was drawn opens nothing.
     const { mine: is } = await readGardens(wire);
     if (is?.id !== v.id) throw new Unopened();
-    await through(await openMine(wire, seen, is, s), '', then);
+    const g = await openMine(wire, seen, is, s);
+    return () => through(g, '', then);
   };
   void wireDevice(v.id, v.devices, byDevice, { self });
 }
@@ -354,13 +361,14 @@ function drawTheirs(v: GuestView, then: Then): void {
     title = tx('garden.of', { name });
   app.innerHTML = frame(
     esc(title),
-    `${doorNote(v.id)}<div class="card mt">${deviceButton(v.devices, alone)}${alone ? '' : passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), { who: title })}<p class="hint">${h(alone ? 'garden.deviceOnly' : 'garden.forgotGuest', { name })}</p></div>`,
+    `${doorNote(v.id)}<div class="card mt">${withKey(v.devices, alone ? '' : passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), { who: title }), alone)}<p class="hint">${h(alone ? 'garden.deviceOnly' : 'garden.forgotGuest', { name })}</p></div>`,
   );
   if (!alone) onSubmit('gOpen', async () => through(await openTheirs(wire, seen, v, val('#gPass')), name, then), 'garden.wrong');
-  const byDevice = async (s: DeviceSecret): Promise<void> => {
+  const byDevice = async (s: DeviceSecret): Promise<() => Promise<void>> => {
     const is = (await readGardens(wire)).others.find(o => o.id === v.id);
     if (!is) throw new Error(tx('garden.gone'));
-    await through(await openTheirs(wire, seen, is, s), is.name, then);
+    const g = await openTheirs(wire, seen, is, s);
+    return () => through(g, is.name, then);
   };
   void wireDevice(v.id, v.devices, byDevice, { alone, whose: name });
 }

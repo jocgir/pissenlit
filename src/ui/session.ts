@@ -9,6 +9,7 @@ import { api } from './api.ts';
 import { app, esc } from './dom.ts';
 import { dropDrafts } from './drafts.ts';
 import { closeGarden, forgetDrafts } from './garden/open.ts';
+import { setLast } from './garden/passkey.ts';
 import { fatal } from './layout.ts';
 import { go } from './nav.ts';
 import { forgetList } from './store.ts';
@@ -46,6 +47,8 @@ export async function getSession(): Promise<SessionView | 'down' | 'away'> {
   }
   // Signed in: without a lang cookie, the language chosen on the account (on another device) wins over the browser's.
   if (s.signedIn && choose(s.lang) !== lang()) await useLang(choose(s.lang));
+  // Signed out elsewhere, in another app or by the server: the next account starts from nothing.
+  if (!s.signedIn) setLast(null);
   session = s;
   // An old account without a confirmed address: first, add one (the account page says why).
   if (s.signedIn && s.needsEmail && !/^#(account|signin)\b/.test(location.hash)) {
@@ -68,6 +71,7 @@ export function signedOut(): void {
   forget();
   forgetDrafts();
   dropDrafts();
+  setLast(null);
   go('');
 }
 /** Tells the other tabs of this browser, whose garden could stay open for long. */

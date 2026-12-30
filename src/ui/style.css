@@ -1872,6 +1872,14 @@ main > p .lock {
   font-weight: 800;
   padding: 10px 0;
 }
+/* The passkey, where the passphrase comes first. */
+#gKeyBox .link {
+  min-height: 44px;
+  text-align: start;
+}
+#gKeyWhy .hint {
+  margin-top: 14px;
+}
 /* What is rarely wanted, and on purpose. */
 .garden .quiet summary {
   font-size: 15px;
@@ -1879,7 +1887,7 @@ main > p .lock {
   color: var(--soft);
 }
 /* A title that takes the focus to be read aloud: it is not something to use. */
-.garden h1:focus {
+:is(.garden h1, dialog h2):focus {
   outline: none;
 }
 /* The menu of « Manage ». */
