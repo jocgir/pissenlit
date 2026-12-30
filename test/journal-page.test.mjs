@@ -26,7 +26,10 @@ const read = async () => {
   const [{ id }] = await call('fanny', 'GET', '/shared');
   return (await call('fanny', 'GET', '/shared/' + id)).dreams.flatMap(d => (d.journal ?? []).map(n => n.text));
 };
-const share = journal => call('jules', 'PUT', '/list', { shares: [{ kind: 'member', id: 'm-fanny', journal }] });
+const share = async all => {
+  const notes = all ? (await call('jules', 'GET', '/list')).dreams.flatMap(d => d.own.notes.filter(n => !n.alone).map(n => n.id)) : [];
+  await call('jules', 'PUT', '/list', { shares: [{ kind: 'member', id: 'm-fanny', ...(all ? { journal: { notes } } : {}) }] });
+};
 const BOX = 'q(\'[data-journal="m-fanny"]\')';
 
 before(async () => {
@@ -72,11 +75,11 @@ test('off at first; ticked, it asks, and gives the notes to come unless all is c
   );
   await page("await until(() => q('#toast').textContent)");
   assert.deepEqual(await read(), []);
-  assert.ok((await call('jules', 'GET', '/list')).own.shares[0].journal.startsWith('20'));
+  assert.equal((await call('jules', 'GET', '/list')).own.shares[0].journal, true);
   await shot('shared');
   // Off again: at once, without a question.
   await page(`q('#toast').textContent = ''; ${BOX}.click(); await until(() => q('#toast').textContent)`);
-  assert.equal((await call('jules', 'GET', '/list')).own.shares[0].journal, null);
+  assert.equal((await call('jules', 'GET', '/list')).own.shares[0].journal, false);
   await page(
     `${BOX}.click(); const g = await until(() => q('dialog[open]')); q('dialog [value=all]').click(); q('#toast').textContent = ''; q('dialog [value=yes]').click(); await until(() => q('#toast').textContent)`,
   );
@@ -84,7 +87,7 @@ test('off at first; ticked, it asks, and gives the notes to come unless all is c
 });
 
 test('a note says who will read it before it is written, and may stay for oneself', { skip }, async () => {
-  await share('all');
+  await share(true);
   await visit(`${site}/?a#d=${dream.id}`, '#noteTo');
   assert.match(await page("return q('#noteTo').textContent"), /Fanny/);
   const said = await page(`q('#noteAlone').click(); q('#addNote textarea').value = 'Rien que moi'; const said = q('#noteTo').textContent;
@@ -102,6 +105,43 @@ test('a note says who will read it before it is written, and may stay for onesel
   assert.equal((await read()).length, 2);
   await page(`const b = ${open}; b.click(); await until(() => !b.isConnected)`);
   assert.equal((await read()).length, 1);
+});
+
+test('« for me alone » and what is typed outlast what draws the page again', { skip }, async () => {
+  await share(true);
+  await visit(`${site}/?e#d=${dream.id}`, '#noteTo');
+  const r = await page(`q('#noteAlone').click(); q('#addNote textarea').value = 'à finir'; const old = q('#noteAlone');
+    q('#addStep input').value = 'Le billet'; q('#addStep button').click(); await until(() => !old.isConnected && q('.steps li'));
+    return [q('#noteAlone').checked, q('#addNote textarea').value, q('#addStep input').value, q('#noteTo').textContent.includes('Fanny')]`);
+  assert.deepEqual(r, [true, 'à finir', '', false]);
+});
+
+test('a page left open opens a note to those it named only, not to someone added since', { skip }, async () => {
+  await share(true);
+  await visit(`${site}/?f#d=${dream.id}`, '#noteTo');
+  const { shares } = (await call('jules', 'GET', '/list')).own;
+  await call('jules', 'PUT', '/list', {
+    shares: [...shares.map(s => ({ kind: s.kind, id: s.id, journal: 'keep' })), { kind: 'group', id: 'PG', journal: { notes: [] } }],
+  });
+  await page(
+    "q('#addNote textarea').value = 'Pour Fanny'; q('#addNote button').click(); await until(() => [...document.querySelectorAll('.note')].some(n => n.textContent.includes('Pour Fanny')))",
+  );
+  const n = (await call('jules', 'GET', '/list')).dreams[0].own.notes.find(x => x.text === 'Pour Fanny');
+  assert.deepEqual(n.readers, ['m-fanny']);
+  await call('jules', 'DELETE', `/dreams/${dream.id}/notes/${n.id}`);
+});
+
+test('a draft from before does not say that a journal closed since is read', { skip }, async () => {
+  await call('jules', 'PUT', '/dreams/' + dream.id, {
+    audience: 'some',
+    shares: [{ kind: 'member', id: 'm-fanny', journal: { notes: [] } }],
+  });
+  await visit(`${site}/?g#edit=${dream.id}`, '#dreamForm');
+  assert.equal(await page(`type('#due', 'Un jour'); return ${BOX}.checked`), true);
+  await call('jules', 'PUT', '/dreams/' + dream.id, { shares: [{ kind: 'member', id: 'm-fanny' }] });
+  await visit(`${site}/?h#edit=${dream.id}`, '#dreamForm');
+  assert.deepEqual(await page(`const r = [q('#due').value, ${BOX}.checked]; q('#cancel').click(); return r`), ['Un jour', false]);
+  await call('jules', 'PUT', '/dreams/' + dream.id, { audience: 'list', shares: [] });
 });
 
 test('one dream for certain people: its own box, kept with the draft and saved with the form', { skip }, async () => {
@@ -125,7 +165,7 @@ test('one dream for certain people: its own box, kept with the draft and saved w
 });
 
 test('in every language it fits a phone, the reader’s page too', { skip }, async () => {
-  await share('all');
+  await share(true);
   const wide = 'document.documentElement.scrollWidth',
     said = new Set();
   for (const lang of readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''))) {
@@ -135,7 +175,7 @@ test('in every language it fits a phone, the reader’s page too', { skip }, asy
       const g = await until(() => q('dialog[open]')); a.push(g.scrollWidth <= g.clientWidth); q('dialog [value=""]').click(); await until(() => !q('dialog')); return a`);
     assert.deepEqual([r[0], r[2]], [375, true], lang);
     said.add(r[1]);
-    await share('all');
+    await share(true);
     await visit(`${site}/?2${lang}#d=${dream.id}`, '#noteTo');
     assert.equal(await page(`return ${wide}`), 375, lang);
     await visit(`${site}/?3${lang}#as=m-fanny&d=${dream.id}`, 'h1');

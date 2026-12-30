@@ -32,7 +32,7 @@ import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { filesOf, sendPhotos } from './photo.ts';
-import { bindJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
+import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
 import { pickerValue, sharePicker, wirePickers } from './share.ts';
 import { create, href, MINE, shareGroups, update } from './store.ts';
 import { firstAudience, listSeers, sinceText, today } from './words.ts';
@@ -211,6 +211,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
     write(draft);
+    checkJournals($('#some'), e.own?.shares ?? []);
     // It said « like my list » by itself, and new dreams no longer do.
     if (!d && first === 'list' && audience === 'private' && audienceValue() === 'list') $<HTMLInputElement>('#a-private').checked = true;
     // The one chosen then is gone.
@@ -266,7 +267,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   });
   bindNew(menu, o.list);
   if (!d) takePhotos(f, '#file', { waits: true, web: () => !isLocked(menu.value) });
-  bindJournals($('#some'), () => (d ? (d.own?.notes ?? []).map(note => ({ title: d.title, note })) : []), false, keep);
+  bindJournals($('#some'), () => (d ? (d.own?.notes ?? []).map(note => ({ title: d.title, note })) : []), keep);
   f.addEventListener('input', keep);
   files?.addEventListener('change', keep);
   $('#cancel').onclick = forget;

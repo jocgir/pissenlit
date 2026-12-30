@@ -163,6 +163,7 @@ export async function viewShare(): Promise<void> {
   if ($('#with')) {
     // One save at a time, in order: the last one sent is what is on screen.
     let saving = Promise.resolve();
+    let listed = o.list.dreams;
     const root = $('#with'),
       sync = (): void => syncJournals(root, groups, pickerValue(root));
     sync();
@@ -191,6 +192,7 @@ export async function viewShare(): Promise<void> {
             5000,
           );
           const now = await load(MINE);
+          listed = now.dreams;
           savedJournals(root, sent, now.own!.shares);
           sync();
           if ($('#openTo')) $('#openTo').textContent = openTo(now);
@@ -201,8 +203,8 @@ export async function viewShare(): Promise<void> {
     root.onchange = save;
     bindJournals(
       root,
-      () => dreams.filter(d => d.own!.audience === 'list').flatMap(d => d.own!.notes.map(note => ({ title: d.title, note }))),
-      true,
+      () =>
+        listed.filter(d => d.own!.audience === 'list' && !d.own!.inbox).flatMap(d => d.own!.notes.map(note => ({ title: d.title, note }))),
       save,
     );
   }

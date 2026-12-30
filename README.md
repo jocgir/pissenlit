@@ -48,7 +48,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 | for certain people | yes | no | yes | no |
 | private, to sort, or deleted | yes | no | no | no |
 
-A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal goes to someone else only when a share that shows them the dream says so (`dream_shares.journal`), which none does at first: from the day it is chosen, or whole. When several reach the same person, one that gives it is enough. A note kept for oneself (`dream_notes.alone`) never goes, nor any by the secret link. Who is in a group is read at each request:
+A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal goes to someone else only when a share that shows them the dream says so (`dream_shares.journal`), which none does at first, and then only the notes its owner opened to that share (`dream_note_readers`): those written with it on screen, or chosen since. A dream made visible later, or to others, opens none by itself. When several shares reach the same person, one that gives a note is enough. The secret link never gives any. Who is in a group is read at each request:
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
 

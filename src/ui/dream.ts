@@ -12,7 +12,7 @@ import { Changed, dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
-import { noteReaders, willRead } from './journal.ts';
+import { noteReaders, readers, willRead } from './journal.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { arrange, gallery } from './gallery.ts';
@@ -93,10 +93,10 @@ const journal = (d: Dream, list: ListView): string =>
     )}<form class="add" id="addNote"><textarea rows="2" maxlength="4000" aria-label="${h('dream.newNote')}" placeholder="${h('dream.newNote')}" required></textarea><button class="btn ghost">${h('dream.addNote')}</button></form>${noteTo(d, list)}</section>`;
 /** Under the field of a new note: who will read it, and the box that keeps it for oneself; or that nobody does. */
 function noteTo(d: Dream, list: ListView): string {
-  const to = inGarden(d) ? null : willRead(d, list, false);
-  return to === null
+  const to = inGarden(d) ? [] : readers(d, list);
+  return !to.length
     ? `<p class="hint">${h(inGarden(d) ? 'garden.journalHint' : 'dream.journalHint')}</p>`
-    : `<p class="hint" id="noteTo" aria-live="polite">${esc(to)}</p><label class="chk"><input type="checkbox" id="noteAlone"><span>${h('note.alone')}</span></label>`;
+    : `<p class="hint" id="noteTo" aria-live="polite">${esc(willRead(to, false))}</p><label class="chk"><input type="checkbox" id="noteAlone"><span>${h('note.alone')}</span></label>`;
 }
 /** The journal of someone else's dream, as far as they let it be read. */
 const given = (d: Dream): string =>
@@ -214,11 +214,10 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
     };
   const here = location.hash;
   if (!own) return;
-  /** Draws the page again with the dream as the server has it now, unless it was left meanwhile. */
+  /** Draws the page again with the dream as the server has it now, unless it was left meanwhile; what is being typed stays. */
   function again(x: Dream): void {
-    if (location.hash === here) draw(p, x, list, nav, bar);
+    if (location.hash === here) keeping(() => draw(p, x, list, nav, bar));
   }
-  const keepingNew = (x: Dream): void => keeping(() => again(x));
   /** After a change of order, a credit, a photo removed: only the photos are drawn again, not what is being typed. */
   function arranged(x: Dream): void {
     if (location.hash !== here || (secret && !dreamNow(d.id))) return;
@@ -244,7 +243,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
         if (dream && location.hash === here) {
           // What is being typed stays, unless the page has a new photo to turn to.
           if (kind === 'dream' || (both && $('#flip').dataset.on !== '1')) arranged(dream);
-          else keeping(() => again(dream));
+          else again(dream);
         }
         if (failed) toast(failed, 8000, true);
       }).finally(() => {
@@ -274,7 +273,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
               return l.map((s, i) => (i === n ? { ...s, done: next[at].done } : s));
             });
           // Another device's steps came with it.
-          if (secret && JSON.stringify(x.steps.map(s => s.text)) !== JSON.stringify(next.map(s => s.text))) keeping(() => again(x));
+          if (secret && JSON.stringify(x.steps.map(s => s.text)) !== JSON.stringify(next.map(s => s.text))) again(x);
         } catch (e) {
           c.checked = !c.checked;
           d.steps = next.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
@@ -297,12 +296,17 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
     b.onclick = () => {
       if (confirm(tx('dream.removeNoteAsk'))) void busy(b, async () => again(await removeNote(d.id, b.dataset.unnote!)));
     };
+  /** Whom this page says reads the journal: a note goes to them, whoever was added elsewhere since. */
+  const shownTo = secret ? [] : readers(d, list).map(s => s.id);
   for (const b of $$<HTMLButtonElement>('[data-alone]'))
-    b.onclick = () => busy(b, async () => keepingNew(await keepNote(d.id, b.dataset.alone!, b.dataset.to === '1')));
+    b.onclick = () =>
+      busy(b, async () =>
+        again(await keepNote(d.id, b.dataset.alone!, b.dataset.to ? { alone: true } : { alone: false, readers: shownTo })),
+      );
   const alone = $<HTMLInputElement>('#noteAlone');
   if (alone)
     alone.onchange = () => {
-      $('#noteTo').textContent = willRead(d, list, alone.checked);
+      $('#noteTo').textContent = willRead(readers(d, list), alone.checked);
     };
   /** A one-field form: what is typed stays there when the server refuses it, and the field is ready for the next one. */
   const adding = (form: string, field: string, send: (text: string) => Promise<Dream>): void => {
@@ -315,13 +319,16 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       void busy($<HTMLButtonElement>('button', f), async () => {
         const x = await send(text);
         keepTyped(d, { [form.slice(1)]: '' });
+        // Sent: the next one starts from nothing.
+        $<HTMLInputElement>(field, f).value = '';
+        if (form === '#addNote' && alone) alone.checked = false;
         again(x);
         $<HTMLInputElement>(`${form} ${field}`)?.focus();
       });
     };
   };
   adding('#addStep', 'input', text => changeSteps(d, l => [...l, { text, done: false }]));
-  adding('#addNote', 'textarea', text => addNote(d.id, text, alone?.checked));
+  adding('#addNote', 'textarea', text => addNote(d.id, text, alone?.checked ? { alone: true } : { readers: shownTo }));
   if ($('#undone'))
     $('#undone').onclick = e =>
       busy(e.currentTarget as HTMLButtonElement, async () => {

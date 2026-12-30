@@ -1,30 +1,25 @@
 // The journal, shared if its owner chooses to: per share, on the page of the list and in the form of a dream, whether those
-// people read it; on a dream's page, who reads each note. The server decides (server/access.ts, journalOf): this says the same.
-import type { Dream, ListView, Note, ShareGroup, ShareTarget, ShareView } from '../../shared/api.ts';
+// people read it; on a dream's page, who reads each note. A note is read only by those its owner had on screen when writing it,
+// or chose since: the page says whom it showed, and the server opens it to them alone (server/access.ts, dream_note_readers).
+import type { Dream, JournalInput, ListView, Note, ShareGroup, ShareInput, ShareTarget, ShareView } from '../../shared/api.ts';
 import { $, $$, esc } from './dom.ts';
 import { h, tx } from './lang.ts';
 import { longDate, namesOf } from './words.ts';
 
-/** What is chosen for a share: as it is on the server (`from`: ShareView.journal), or what to make of it. */
-interface Choice {
-  j: 'new' | 'all' | 'keep';
-  from?: string;
-}
-type Choices = Record<string, Choice>;
+type Choices = Record<string, JournalInput>;
 /** A note already written, and the dream it is about. */
 export interface Written {
   title: string;
   note: Note;
 }
 
-const choicesOf = (shares: ShareView[]): Choices =>
-  Object.fromEntries(shares.flatMap(s => (s.journal ? [[s.id, { j: 'keep', from: s.journal } as const]] : [])));
+const choicesOf = (shares: ShareView[]): Choices => Object.fromEntries(shares.filter(s => s.journal).map(s => [s.id, 'keep']));
 const state = (root: ParentNode): HTMLInputElement => $<HTMLInputElement>('#journals', root);
 /** A draft may hold anything: what is not a choice shares nothing. */
 function read(root: ParentNode): Choices {
   try {
     const x = JSON.parse(state(root).value) as Choices;
-    return Object.fromEntries(Object.entries(x).filter(([, c]) => ['new', 'all', 'keep'].includes(c?.j)));
+    return Object.fromEntries(Object.entries(x).filter(([, c]) => c === 'keep' || Array.isArray(c?.notes)));
   } catch {
     return {};
   }
@@ -42,14 +37,8 @@ const nameOf = (groups: ShareGroup[], t: ShareTarget): string => {
   }
   return '';
 };
-const said = (c: Choice | undefined): string =>
-  !c
-    ? tx('journal.off')
-    : c.j === 'new'
-      ? tx('journal.askNew')
-      : c.j === 'all' || c.from === 'all'
-        ? tx('journal.all')
-        : tx('journal.from', { when: longDate(c.from ?? '') });
+const said = (c: JournalInput | undefined): string =>
+  tx(!c ? 'journal.off' : c === 'keep' ? 'journal.on' : c.notes.length ? 'journal.all' : 'journal.askNew');
 
 /** Draws the boxes for what the picker holds now. */
 export function syncJournals(root: ParentNode, groups: ShareGroup[], targets: ShareTarget[]): void {
@@ -65,9 +54,9 @@ export function syncJournals(root: ParentNode, groups: ShareGroup[], targets: Sh
     .join('');
 }
 /** The picker's shares, with what each does of the journal. */
-export const withJournals = (root: ParentNode, targets: ShareTarget[]): ShareTarget[] => {
+export const withJournals = (root: ParentNode, targets: ShareTarget[]): ShareInput[] => {
   const now = read(root);
-  return targets.map(t => ({ ...t, journal: now[t.id]?.j ?? null }));
+  return targets.map(t => ({ ...t, ...(now[t.id] ? { journal: now[t.id] } : {}) }));
 };
 /** Once saved: what the server has, unless something else was chosen meanwhile. */
 export function savedJournals(root: ParentNode, sent: string, shares: ShareView[]): void {
@@ -75,8 +64,14 @@ export function savedJournals(root: ParentNode, sent: string, shares: ShareView[
 }
 export const journalsNow = (root: ParentNode): string => state(root).value;
 
+/** A draft brought back: what it says is kept as it is must still be so on the server. */
+export function checkJournals(root: ParentNode, shares: ShareView[]): void {
+  const is = choicesOf(shares);
+  state(root).value = JSON.stringify(Object.fromEntries(Object.entries(read(root)).filter(([id, c]) => c !== 'keep' || is[id])));
+}
+
 /** Asks, when a box is ticked, what of the notes already written goes with it; `changed` comes once it is settled. */
-export function bindJournals(root: ParentNode, written: () => Written[], more: boolean, changed: () => void): void {
+export function bindJournals(root: ParentNode, written: () => Written[], changed: () => void): void {
   const box = $('.journals', root);
   if (!box) return;
   // Heard by the form, it would draw the boxes again under the finger.
@@ -89,14 +84,15 @@ export function bindJournals(root: ParentNode, written: () => Written[], more: b
     e.stopPropagation();
     const on = c.checked,
       old = written().filter(w => !w.note.alone),
-      j = !on ? null : old.length ? await askWhich($('span', c.parentElement!).firstChild!.textContent!, old, more) : 'new';
+      j = !on ? null : old.length ? await askWhich($('span', c.parentElement!).firstChild!.textContent!, old) : 'new';
     if (!box.isConnected) return;
     if (on && !j) {
       c.checked = false;
       return;
     }
     const now = read(root);
-    if (j) now[id] = { j };
+    // Those shown just now, and no other.
+    if (j) now[id] = { notes: j === 'all' ? old.map(w => w.note.id) : [] };
     else delete now[id];
     state(root).value = JSON.stringify(now);
     changed();
@@ -104,11 +100,11 @@ export function bindJournals(root: ParentNode, written: () => Written[], more: b
   };
 }
 /** The notes to come only, unless all is chosen; those already written can be read there. */
-function askWhich(name: string, old: Written[], more: boolean): Promise<'new' | 'all' | null> {
+function askWhich(name: string, old: Written[]): Promise<'new' | 'all' | null> {
   const g = document.createElement('dialog');
   g.innerHTML = `<form method="dialog"><h2>${h('journal.askTitle', { name })}</h2><p class="soft">${h('journal.askHint')}</p>
   <label class="chk"><input type="radio" name="which" value="new" checked><span>${h('journal.askNew')}</span></label>
-  <label class="chk"><input type="radio" name="which" value="all"><span>${h('journal.askAll', { n: old.length })}${more ? `<small>${h('journal.askAllHint')}</small>` : ''}</span></label>
+  <label class="chk"><input type="radio" name="which" value="all"><span>${h('journal.askAll', { n: old.length })}</span></label>
   <details class="sgroup"><summary>${h('journal.reread', { n: old.length })}</summary>${old
     .map(
       w =>
@@ -130,37 +126,20 @@ function askWhich(name: string, old: Written[], more: boolean): Promise<'new' | 
   });
 }
 
-/** The shares through which a dream's journal is read; `later`: only once the dream follows the list. */
-function readers(d: Dream, list: ListView): { shares: ShareView[]; later: boolean } {
+/** The shares that read the journal of this dream, as things are: none while it is private or to sort. */
+export function readers(d: Dream, list: ListView): ShareView[] {
   const own = d.own!,
-    given = (l: ShareView[] = []): ShareView[] => l.filter(s => s.journal);
-  if (!own.inbox && own.audience === 'some') return { shares: given(own.shares), later: false };
-  return { shares: given(list.own?.shares), later: own.inbox || own.audience === 'private' };
+    all = own.inbox || own.audience === 'private' ? [] : own.audience === 'some' ? own.shares : (list.own?.shares ?? []);
+  return all.filter(s => s.journal);
 }
-const reads = (s: ShareView, at: string): boolean => s.journal === 'all' || at >= s.journal!;
-
-/** Who will read a note written now: null when no journal is shared there. Plain text. */
-export function willRead(d: Dream, list: ListView, alone: boolean): string | null {
-  const { shares, later } = readers(d, list);
-  if (!shares.length) return null;
-  if (alone) return tx('note.you');
-  return tx(later ? 'note.later' : 'note.will', { names: namesOf(shares) });
-}
+/** Who will read a note written now. Plain text. */
+export const willRead = (to: ShareView[], alone: boolean): string => (alone ? tx('note.you') : tx('note.will', { names: namesOf(to) }));
 /** Who reads this note, and the button that changes it. */
 export function noteReaders(d: Dream, list: ListView, n: Note): string {
-  const { shares, later } = readers(d, list),
-    who = shares.filter(s => reads(s, n.created));
-  if (!shares.length && !n.alone) return '';
-  const text = n.alone
-    ? tx('note.you')
-    : who.length
-      ? tx(later ? 'note.later' : 'note.readBy', { names: namesOf(who) })
-      : tx('note.before');
-  const button =
-    n.alone || who.length
-      ? `<button type="button" class="chip" data-alone="${esc(n.id)}" data-to="${n.alone ? '' : '1'}">${h(n.alone ? 'note.open' : 'note.keep')}</button>`
-      : '';
-  return `<div class="row between"><small>${esc(text)}</small>${button}</div>`;
+  const to = readers(d, list),
+    who = to.filter(s => n.readers?.includes(s.id));
+  if (!to.length) return '';
+  return `<div class="row between"><small>${esc(who.length ? tx('note.readBy', { names: namesOf(who) }) : tx('note.you'))}</small><button type="button" class="chip" data-alone="${esc(n.id)}" data-to="${who.length ? '1' : ''}">${who.length ? h('note.keep') : h('note.open', { names: namesOf(to) })}</button></div>`;
 }
 /** Those who read the journal of what follows the list, in a sentence; empty when nobody does. Plain text. */
 export const listReaders = (list: ListView): string => {
