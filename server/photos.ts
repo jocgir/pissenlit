@@ -8,6 +8,7 @@ import type { Photo } from '../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../shared/dream.ts';
 import { imageType, readGif } from '../shared/image.ts';
 import { clip, fail, rid, safeUrl } from './util.ts';
+import { readWeb } from './web.ts';
 import type { Body, DreamRow, Env } from './types.ts';
 
 export const isKind = (x: unknown): x is PhotoKind => x === 'dream' || x === 'memory';
@@ -116,18 +117,6 @@ export async function photoResponse(env: Env, dream: string, id: string, seconds
 }
 /** A photo's bytes from the web, or null: no answer, more than `max`, or not a photo. */
 export async function webPhoto(raw: unknown, max: number = LIMITS.photoBytes): Promise<Uint8Array | null> {
-  const url = safeUrl(raw);
-  if (!url) return null;
-  try {
-    const r = await fetch(url, {
-      headers: { accept: 'image/*', 'user-agent': 'Mozilla/5.0 (compatible; Pissenlit; +https://pissenlit.descaps.ca)' },
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!r.ok || Number(r.headers.get('content-length') || 0) > max) return null;
-    const bytes = new Uint8Array(await r.arrayBuffer());
-    return bytes.length <= max && imageType(bytes) ? bytes : null;
-  } catch (e) {
-    console.log('photo:', (e as Error).message);
-    return null;
-  }
+  const got = await readWeb(raw, { accept: 'image/*', max, ms: 10_000 });
+  return got && imageType(got.bytes) ? got.bytes : null;
 }
