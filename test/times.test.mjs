@@ -4,7 +4,8 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { PNG } from './chrome.mjs';
 import { startApp } from './server.mjs';
-import { LIMITS } from '../shared/dream.ts';
+import { LIMITS, UNKNOWN } from '../shared/dream.ts';
+import { clean } from '../src/ui/garden/content.ts';
 
 let app;
 async function call(method, path, body, who = 'jules') {
@@ -268,4 +269,12 @@ test('a new dream may come with all its times, as one out of a locked category d
     doneOn: '2020',
     times: [{}],
   });
+});
+
+test('a day with a mistyped year, from before the form refused it, is kept, in a locked category too', async () => {
+  const { id } = await plant('Mal tapé');
+  app.sql('DB', `UPDATE dreams SET done_on='0202-05-04' WHERE id='${id}'`);
+  const d = await ok('POST', `/dreams/${id}/times`, { on: '2024' });
+  assert.deepEqual(said(d)[1], ['0202-05-04', 'un', 0]);
+  assert.equal(clean({ title: 'x', since: UNKNOWN, status: 'done', doneOn: '0202-05-04' }).doneOn, '0202-05-04');
 });

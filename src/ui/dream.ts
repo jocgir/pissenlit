@@ -252,7 +252,8 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   /** After a change of order, a credit, a photo removed: only the photos are drawn again, not what is being typed. */
   function arranged(x: Dream): void {
     if (location.hash !== here || (secret && !dreamNow(d.id))) return;
-    if ((both && !timeShown(x)?.photos.length) || x.times.length !== d.times.length) {
+    // Drawn since, for another time say: this one's list and label are no longer there.
+    if ($('main').dataset.of !== mark || (both && !timeShown(x)?.photos.length) || x.times.length !== d.times.length) {
       again(x);
       return;
     }

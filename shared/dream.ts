@@ -149,10 +149,10 @@ export function isDay(x: unknown): x is string {
 
 /**
  * When a dream came true: a day (2024-08-17), a month (2024-08) or a year (2024); « ~ » before a month or a year: about then.
- * « About so long ago » is kept as the month it was, so that it stays true later.
+ * « About so long ago » is kept as the month it was, so that it stays true later. Any day will do, a mistyped year too: the
+ * form asks for a likely one, but what was saved before it did is not dropped.
  */
-export const isWhen = (x: unknown): x is string =>
-  isDay(x) ? x >= '1900' : typeof x === 'string' && /^~?(19|20)\d\d(-(0[1-9]|1[0-2]))?$/.test(x);
+export const isWhen = (x: unknown): x is string => isDay(x) || (typeof x === 'string' && /^~?(19|20)\d\d(-(0[1-9]|1[0-2]))?$/.test(x));
 /** The same without « about »: what sorts, and what years are counted to. */
 export const whenAt = (on: string): string => on.replace('~', '');
 /** The day it starts on: for a page from before, which only knows days. */
