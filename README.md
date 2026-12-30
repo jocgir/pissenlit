@@ -93,7 +93,8 @@ They are invited by their address (`POST /api/guests`, [server/guests.ts](server
 - Nothing says whether an address has an account. Only whoever typed it and whoever confirmed it see it.
 - Until it is accepted, the invitation goes with the address; after that the access stays with the account, and the address is erased. So it
   is after 30 days without an answer, with the invitation.
-- Someone invited can refuse or leave; whoever shares can remove them from one share, or from all. Access ends at once.
+- Someone invited can refuse or leave, even with nothing to see for now. A refusal is not told: the invitation goes on waiting for whoever sent
+  it, or it would say that the address has an account. The same person invited twice is one guest; whoever shares can remove them from one share, or from all. Access ends at once.
 - At most 20 invitations a day, 20 waiting and 50 people.
 
 ### The discussion

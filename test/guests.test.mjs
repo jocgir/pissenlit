@@ -237,12 +237,102 @@ test('ended: by one share, everywhere at once, refused, or left; by nobody else'
   const again = (await together()).g;
   await ok('lea', 'DELETE', '/guests/' + encodeURIComponent(again.id));
   assert.deepEqual([await sees('lea'), (await ok('jules', 'GET', '/list')).own.shares], [[], []]);
-  // Refused.
+  // Refused: not asked again, and whoever invited them is told nothing, since only an account can refuse.
   const third = await invite();
   await ok('jules', 'PUT', '/list', { shares: [guest(third)] });
   await no(404, 'guest.notFound', 'paul', 'DELETE', '/guests/' + encodeURIComponent(third.id));
   await ok('lea', 'DELETE', '/guests/' + encodeURIComponent(third.id));
-  assert.deepEqual([await waiting('lea'), kept()], [[], '[]']);
+  assert.deepEqual(await waiting('lea'), []);
+  assert.deepEqual(await ok('jules', 'GET', '/guests'), [third]);
+  await no(404, 'guest.notFound', 'lea', 'POST', '/invitations/' + encodeURIComponent(third.id));
+  await no(404, 'guest.notFound', 'lea', 'DELETE', '/guests/' + encodeURIComponent(third.id));
+  assert.deepEqual([(await invite()).id, await waiting('lea')], [third.id, []]);
+});
+
+test('invited twice, they are one guest: ending it ends all, and the journal opens no wider', async () => {
+  const { g, d } = await together(),
+    other = await plant({ audience: 'private' }),
+    note = await ok('jules', 'POST', `/dreams/${d.id}/notes`, { text: 'À moi seul' });
+  assert.ok(note);
+  const twice = await invite();
+  await ok('jules', 'PUT', '/list', { shares: [guest(g), guest(twice, { journal: { notes: [] } })] });
+  await ok('jules', 'PUT', '/dreams/' + other.id, { audience: 'some', shares: [guest(twice)] });
+  await accept('lea');
+  assert.deepEqual(
+    (await ok('jules', 'GET', '/guests')).map(x => x.id),
+    [g.id],
+  );
+  assert.deepEqual((await sees('lea')).sort(), [d.id, other.id].sort());
+  assert.ok(!(await ok('jules', 'GET', '/list')).own.shares[0].journal);
+  await ok('jules', 'DELETE', '/guests/' + encodeURIComponent(g.id));
+  assert.deepEqual([await sees('lea'), kept(), app.sql('DB', 'SELECT * FROM dream_shares')], [[], '[]', []]);
+});
+
+test('a photo is theirs to see while the dream is, and no longer after', async () => {
+  const { g, d } = await together(),
+    png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), c =>
+      c.charCodeAt(0),
+    ),
+    r = await fetch(`${app.base}/api/dreams/${d.id}/photo/dream`, {
+      method: 'PUT',
+      headers: { cookie: 'pl_session=t-jules', 'content-type': 'image/png' },
+      body: png,
+    }),
+    { url } = (await r.json()).photos[0],
+    status = async () => (await fetch(app.base + url, { headers: { cookie: 'pl_session=t-lea' } })).status;
+  assert.equal(await status(), 200);
+  await ok('jules', 'DELETE', '/guests/' + encodeURIComponent(g.id));
+  assert.equal(await status(), 404);
+});
+
+test('with nothing to see for now, they can still leave', async () => {
+  const { g } = await together(),
+    quiet = async () => (await ok('lea', 'GET', '/invitations')).quiet;
+  assert.deepEqual(await quiet(), []);
+  await ok('jules', 'PUT', '/list', { shares: [] });
+  assert.deepEqual(
+    (await quiet()).map(l => [l.count, l.guest]),
+    [[0, [g.id]]],
+  );
+  await ok('lea', 'DELETE', '/guests/' + encodeURIComponent(g.id));
+  assert.deepEqual([await quiet(), kept()], [[], '[]']);
+});
+
+test('over, an invitation is erased, and the address invited again starts from nothing', async () => {
+  const over = () => app.sql('DB', "UPDATE dream_guests SET expires='2020-01-01T00:00:00.000Z'");
+  for (const [who, path] of [
+    ['jules', '/list'],
+    ['paul', '/invitations'],
+  ]) {
+    await invite();
+    over();
+    await ok(who, 'GET', path);
+    assert.equal(kept(), '[]', path);
+  }
+  const g = await invite();
+  await ok('jules', 'PUT', '/list', { shares: [guest(g, { journal: { notes: [] } })] });
+  await plant({ audience: 'list' });
+  over();
+  assert.notEqual((await invite()).id, g.id);
+  assert.deepEqual([app.sql('DB', 'SELECT * FROM dream_shares'), await waiting('lea')], [[], []]);
+});
+
+test('the name is the one they accepted with; « See as… » shows what they see; nothing without an account', async () => {
+  const { g, d } = await together();
+  app.sql('PL', "UPDATE account_emails SET email='surnom@exemple.test' WHERE email='lea@exemple.test'");
+  try {
+    await sees('lea');
+    assert.deepEqual(await ok('jules', 'GET', '/guests'), [{ id: g.id, name: 'lea' }]);
+  } finally {
+    app.sql('PL', "UPDATE account_emails SET email='lea@exemple.test' WHERE email='surnom@exemple.test'");
+  }
+  await plant({ audience: 'private' });
+  const as = await ok('jules', 'GET', '/list/as/' + encodeURIComponent(g.id));
+  assert.deepEqual(
+    as.dreams.map(x => x.id),
+    [d.id],
+  );
+  for (const path of ['/guests', '/invitations']) await no(401, 'account.loginRequired', null, 'GET', path);
 });
 
 test('a guest is only of whoever invited them, and a guest is no member', async () => {

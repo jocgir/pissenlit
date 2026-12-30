@@ -38,7 +38,7 @@ import {
   shareViews,
   visible,
 } from './access.ts';
-import { guestLists, renameGuest } from './guests.ts';
+import { guestLists, sweepGuests } from './guests.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
@@ -129,6 +129,7 @@ async function answer(env: Env, me: Account, id: string, lang: Lang): Promise<Re
 export async function listView(env: Env, req: Request, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
+  await sweepGuests(env);
   const before = new Date(Date.now() - LIMITS.binDays * 86_400_000).toISOString(),
     old = 'SELECT id FROM dreams WHERE owner=? AND deleted<?';
   await env.DB.batch([
@@ -255,8 +256,7 @@ export async function sharedLists(env: Env, req: Request): Promise<Response> {
     .bind(me.id, ...binds)
     .all<SharedList>();
   const said = new Set((await unread(env, me, `d.owner<>? AND ${where}`, [me.id, ...binds])).map(x => x.list)),
-    // The name I go by may have changed since I accepted.
-    [invited] = await Promise.all([guestLists(env, me.id), displayName(env, me).then(name => renameGuest(env, me.id, name))]);
+    invited = await guestLists(env, me.id);
   return json(
     rows.results.map(l => ({
       ...l,

@@ -45,6 +45,8 @@ export async function load(p: Exclude<Place, { kind: 'garden' }>): Promise<ListV
   const id = p.kind === 'mine' ? '' : encodeURIComponent(p.id),
     path = { mine: '/list', as: '/list/as/' + id, list: '/shared/' + id, link: '/link/' + id }[p.kind];
   if (kept?.path === path && !past()) return kept.list;
+  // Whom it is shared with may have changed with it, on another device or by a guest who accepted.
+  if (p.kind === 'mine') groups = null;
   const list = await api<ListView>('GET', path);
   kept = { path, at: Date.now(), list };
   return list;
@@ -60,7 +62,7 @@ export async function see(p: Place): Promise<ListView> {
   const [list] = await Promise.all([load(p), fresh()]);
   return garden.withGarden(list);
 }
-/** My groups, to share with, then those I invited by an address, as if they were one more; asked once per visit. */
+/** My groups, to share with, then those I invited by an address, as if they were one more; asked again with my list. */
 export const shareGroups = (): Promise<ShareGroup[]> => {
   groups ??= Promise.all([api<ShareGroup[]>('GET', '/share-options'), api<GuestView[]>('GET', '/guests')]).then(
     ([l, members]) => [...l, { id: GUEST, name: tx('whom.guests'), families: [], members }],

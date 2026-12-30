@@ -65,6 +65,8 @@ export interface GuestInvitation {
 export interface InvitationsView {
   invitations: GuestInvitation[];
   me: string;
+  /** Where I accepted one, and see nothing for now. */
+  quiet: SharedList[];
 }
 /** One of my groups, to share with. */
 export interface ShareGroup {

@@ -142,13 +142,48 @@ test('refused by the one invited; ended everywhere by the owner', { skip }, asyn
   await as('lea');
   await at('shared', '[data-invited]');
   await page("window.confirm = () => true; q('[data-refuse]').click(); await until(() => !q('[data-invited]'))");
-  assert.deepEqual(await call('jules', 'GET', '/guests'), []);
+  // Not told to whoever invited them; and nothing waits here any more.
+  assert.equal((await call('jules', 'GET', '/guests')).length, 1);
   await invited([{ kind: 'member', id: 'm-fanny' }]);
   await as('jules');
   await at('share', '#guests');
+  await page("q('#guests').scrollIntoView({ block: 'center' }); await settled()");
   await shot('personnes-invitees');
   await page("window.confirm = () => true; q('[data-end]').click(); await until(() => !q('#guests'))");
   assert.deepEqual([(await shares()).map(s => s.name), await page("return chosen('#with')")], [['Fanny'], ['m-fanny']]);
+});
+
+test('not saved: the link is not left to be sent; saved: the card of those invited comes with them', { skip }, async () => {
+  await at('share', '.whom');
+  await page(`const real = window.fetch; window.fetch = (u, o) => o?.method === 'PUT' ? Promise.resolve(new Response('{"error":"Non","code":"x"}', { status: 500 })) : real(u, o);
+    pick('#with', '${LEA}'); await until(() => q('#toast').classList.contains('bad') && !q('dialog') && !chosen('#with').length); window.fetch = real`);
+  assert.deepEqual(await shares(), []);
+  await at('share', '.whom');
+  await page("pick('#with', 'paul@exemple.test'); await until(() => q('dialog[open]') && /paul@exemple/.test(q('#guests').innerText))");
+  // Another page: its dialog goes with it.
+  await page("location.hash = '#shared'; await until(() => !q('dialog') && !q('#guests'))");
+});
+
+test('accepted meanwhile, on a page read a while ago: their name, and nothing taken away by the next change', { skip }, async () => {
+  const g = await invited();
+  await at('share', '#guests');
+  await call('lea', 'POST', '/invitations/' + encodeURIComponent(g.id));
+  // As after a while elsewhere: the list is read again, and those it is shared with too.
+  await page(`const now = Date.now; Date.now = () => now() + 60000; location.hash = '#shared'; await until(() => !q('#guests'));
+    location.hash = '#share'; await until(() => /lea Retirer|lea\\s+Retirer/.test(q('#guests')?.innerText ?? '')); Date.now = now`);
+  await page("pick('#with', 'fanny'); await until(() => /enregistr/.test(q('#toast').innerText)); await settled()");
+  assert.deepEqual((await shares()).map(s => s.name).sort(), ['Fanny', 'lea']);
+});
+
+test('with nothing to see any more, the one invited can still leave', { skip }, async () => {
+  const g = await invited();
+  await call('lea', 'POST', '/invitations/' + encodeURIComponent(g.id));
+  await call('jules', 'PUT', '/list', { shares: [] });
+  await as('lea');
+  await at('shared', '[data-leave]');
+  assert.match(await text('main'), /Jules/);
+  await page("window.confirm = () => true; q('[data-leave]').click(); await until(() => !q('[data-leave]'))");
+  assert.deepEqual(await call('jules', 'GET', '/guests'), []);
 });
 
 test('in every language, all of it fits a phone, and each button has a name', { skip }, async () => {

@@ -5,13 +5,14 @@
 // - Until it is accepted, the invitation goes with the address; after that the access stays with the account, and the address is
 //   erased. It is shown to whoever typed it, and to those who have confirmed it.
 // - Nothing is emailed: the owner sends the link themselves, and it opens nothing by itself.
-// - Either one ends it, at once.
+// - Either one ends it, at once. An invitation refused goes on waiting for its owner's eyes: only an account can refuse.
 import { cleanEmail, throttle } from 'descaps-common';
 import type { GuestInvitation, GuestView, InvitationsView } from '../shared/api.ts';
 import { GUEST, LIMITS } from '../shared/dream.ts';
+import { reach, visible } from './access.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import type { Body, Env } from './types.ts';
-import { fail, HttpError, inJson, json, now, rid } from './util.ts';
+import { fail, HttpError, inJson, json, now, parseList, rid } from './util.ts';
 
 const DAY = 86_400_000;
 interface Row {
@@ -35,6 +36,9 @@ const ended = (env: Env, which: string, ...binds: unknown[]): D1PreparedStatemen
 ];
 /** An address is kept as long as someone may accept with it. */
 const sweep = (env: Env): D1PreparedStatement[] => ended(env, 'expires<=?', now());
+export async function sweepGuests(env: Env): Promise<void> {
+  if (await env.DB.prepare('SELECT 1 FROM dream_guests WHERE expires<=? LIMIT 1').bind(now()).first()) await env.DB.batch(sweep(env));
+}
 
 /** What a share may name for this account: the places it has accepted. */
 export async function guestTargets(env: Env, account: string): Promise<string[]> {
@@ -70,7 +74,7 @@ export async function guestOfMine(env: Env, me: Account, id: string): Promise<st
 /** GET /api/guests: mine. */
 export async function guests(env: Env, req: Request): Promise<Response> {
   const me = await needAccount(env, req);
-  await env.DB.batch(sweep(env));
+  await sweepGuests(env);
   return json([...(await guestsOf(env, me.id)).values()]);
 }
 /** POST /api/guests { email }: waits for whoever has confirmed that address; asked again, for as long anew. */
@@ -94,36 +98,83 @@ export async function inviteGuest(env: Env, req: Request, b: Body): Promise<Resp
   const r = steps.at(-1)!.results[0] ?? fail(400, 'guest.tooMany');
   return json({ id: r.id, name: r.email!, waiting: r.expires! } satisfies GuestView);
 }
-/** GET /api/invitations: what waits for an address of mine, once something is shared with it. */
+/**
+ * GET /api/invitations: what waits for an address of mine, once something is shared with it; and where I am a guest with nothing
+ * to see now, to leave it: otherwise something could be shared with me again without a word.
+ */
 export async function invitations(env: Env, req: Request): Promise<Response> {
-  const me = await needAccount(env, req),
-    rows = await env.DB.prepare(`SELECT g.id, g.email, l.name FROM dream_guests g JOIN dream_lists l ON l.owner=g.owner
-      WHERE g.email ${inJson} AND g.expires>? AND g.owner<>? AND EXISTS (SELECT 1 FROM dream_shares s WHERE s.owner=g.owner AND s.target=g.id)
+  const me = await needAccount(env, req);
+  await sweepGuests(env);
+  const rows = await env.DB.prepare(`SELECT g.id, g.email, l.name FROM dream_guests g JOIN dream_lists l ON l.owner=g.owner
+      WHERE g.email ${inJson} AND g.refused=0 AND g.expires>? AND g.owner<>? AND EXISTS (SELECT 1 FROM dream_shares s WHERE s.owner=g.owner AND s.target=g.id)
       ORDER BY g.created, g.id`)
-      .bind(JSON.stringify(await addressesOf(env, me)), now(), me.id)
-      .all<GuestInvitation>();
+    .bind(JSON.stringify(await addressesOf(env, me)), now(), me.id)
+    .all<GuestInvitation>();
+  const { where, binds } = visible((await reach(env, me.id)).targets),
+    quiet =
+      await env.DB.prepare(`SELECT l.id, l.name, json_group_array(g.id) guest FROM dream_guests g JOIN dream_lists l ON l.owner=g.owner
+      WHERE g.account=? AND NOT EXISTS (SELECT 1 FROM dreams d WHERE d.owner=g.owner AND ${where}) GROUP BY l.id ORDER BY l.name`)
+        .bind(me.id, ...binds)
+        .all<{ id: string; name: string; guest: string }>();
   // What whoever invited them will call them, said before they accept.
-  return json({ invitations: rows.results, me: rows.results.length ? await displayName(env, me) : '' } satisfies InvitationsView);
+  return json({
+    quiet: quiet.results.map(l => ({ id: l.id, name: l.name, count: 0, guest: parseList<string>(l.guest) })),
+    invitations: rows.results,
+    me: rows.results.length ? await displayName(env, me) : '',
+  } satisfies InvitationsView);
 }
-/** POST /api/invitations/:id: accepted, by an account that has confirmed the address. Once: it is then theirs alone. */
+/** The place this account (?2) had already with whoever invited it as ?1, once it accepted. */
+const BEFORE = `(SELECT o.id FROM dream_guests n JOIN dream_guests o ON o.owner=n.owner AND o.account=n.account AND o.id<>n.id
+  WHERE n.id=?1 AND n.account=?2 ORDER BY o.created, o.id LIMIT 1)`;
+/**
+ * POST /api/invitations/:id: accepted, by an account that has confirmed the address. Once: it is then theirs alone. One already
+ * there by another invitation stays one guest, or ending one would leave the other: what is shared goes to the first place,
+ * whose journal stays as it is wherever both were.
+ */
 export async function acceptInvitation(env: Env, req: Request, id: string): Promise<Response> {
   const me = await needAccount(env, req),
-    r = await env.DB.prepare(`UPDATE dream_guests SET account=?1, name=?2, email=NULL, expires=NULL
-      WHERE id=?3 AND owner<>?1 AND email ${inJson.replace('?', '?4')} AND expires>?5`)
-      .bind(me.id, await displayName(env, me), id, JSON.stringify(await addressesOf(env, me)), now())
-      .run();
-  if (!r.meta.changes) fail(404, 'guest.notFound');
+    name = await displayName(env, me),
+    addresses = JSON.stringify(await addressesOf(env, me));
+  const steps = await env.DB.batch([
+    env.DB.prepare(`UPDATE dream_guests SET account=?1, name=?2, email=NULL, expires=NULL
+      WHERE id=?3 AND owner<>?1 AND email ${inJson.replace('?', '?4')} AND expires>?5 AND refused=0`).bind(
+      me.id,
+      name,
+      id,
+      addresses,
+      now(),
+    ),
+    env.DB.prepare(`INSERT OR IGNORE INTO dream_note_readers (note_id, scope, target) SELECT r.note_id, r.scope, b.id FROM dream_note_readers r
+      JOIN dream_guests n ON n.id=r.target JOIN dream_guests b ON b.id=${BEFORE}
+      JOIN dream_notes k ON k.id=r.note_id JOIN dreams d ON d.id=k.dream_id AND d.owner=b.owner
+      WHERE r.target=?1 AND NOT EXISTS (SELECT 1 FROM dream_shares s WHERE s.owner=b.owner AND s.dream_id=r.scope AND s.target=b.id)`).bind(
+      id,
+      me.id,
+    ),
+    env.DB.prepare(`INSERT OR IGNORE INTO dream_shares (owner, dream_id, kind, target, group_id, journal)
+      SELECT s.owner, s.dream_id, s.kind, b.id, s.group_id, s.journal FROM dream_shares s JOIN dream_guests b ON b.id=${BEFORE} WHERE s.target=?1`).bind(
+      id,
+      me.id,
+    ),
+    env.DB.prepare(`DELETE FROM dream_note_readers WHERE target=?1 AND ${BEFORE} IS NOT NULL`).bind(id, me.id),
+    env.DB.prepare(`DELETE FROM dream_shares WHERE target=?1 AND ${BEFORE} IS NOT NULL`).bind(id, me.id),
+    env.DB.prepare(`DELETE FROM dream_guests WHERE id=?1 AND ${BEFORE} IS NOT NULL`).bind(id, me.id),
+  ]);
+  if (!steps[0].meta.changes) fail(404, 'guest.notFound');
   return json({ ok: true });
 }
-/** DELETE /api/guests/:id: by who invited, everywhere at once; or by the guest, who refuses it or leaves. */
+/** DELETE /api/guests/:id: by who invited, everywhere at once; or by the guest, who leaves, or refuses: they are not asked again. */
 export async function endGuest(env: Env, req: Request, id: string): Promise<Response> {
   const me = await needAccount(env, req),
-    steps = await env.DB.batch(
-      ended(env, `id=? AND (owner=? OR account=? OR email ${inJson})`, id, me.id, me.id, JSON.stringify(await addressesOf(env, me))),
-    );
-  if (!steps.at(-1)!.meta.changes) fail(404, 'guest.notFound');
+    steps = await env.DB.batch([
+      env.DB.prepare(`UPDATE dream_guests SET refused=1 WHERE id=? AND owner<>? AND refused=0 AND expires>? AND email ${inJson}`).bind(
+        id,
+        me.id,
+        now(),
+        JSON.stringify(await addressesOf(env, me)),
+      ),
+      ...ended(env, 'id=? AND (owner=? OR account=?)', id, me.id, me.id),
+    ]);
+  if (!steps[0].meta.changes && !steps.at(-1)!.meta.changes) fail(404, 'guest.notFound');
   return json({ ok: true });
 }
-/** The name I go by now, where I am a guest. */
-export const renameGuest = (env: Env, account: string, name: string): Promise<unknown> =>
-  env.DB.prepare('UPDATE dream_guests SET name=? WHERE account=? AND name<>?').bind(name, account, name).run();

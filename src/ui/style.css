@@ -1568,7 +1568,7 @@ dialog .whom {
   min-height: 32px;
   font-size: 15px;
 }
-.people a + .chip {
+.people li > :is(a, small) + .chip {
   margin-top: 10px;
 }
 .people .between {

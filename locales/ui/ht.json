@@ -351,6 +351,7 @@
   "whom.waiting": "Ap tann jiska {date}",
   "guest.tellTitle": "Voye lyen an bay {email}",
   "guest.tell": "Pissenlit pa voye okenn imèl: voye lyen an ou menm. Moun nan konekte, oswa kreye kont li, ak adrès sa a, epi li aksepte. Anvan sa, li pa wè anyen.",
+  "guest.yourName": "Moun sa a ap wè non ou: {name}.",
   "guest.message": "M ap pataje rèv mwen avèk ou nan Pissenlit. Konekte, oswa kreye kont ou, ak adrès {email}, epi aksepte envitasyon an:",
   "guest.hint": "Yo wè sèlman sa ou pataje avèk yo, epi yo pa nan okenn gwoup ou.",
   "guest.remove": "Retire toupatou",

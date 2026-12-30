@@ -6,6 +6,7 @@ import { api } from './api.ts';
 import { $, $$, busy, copy, esc, toast } from './dom.ts';
 import { h, tx } from './lang.ts';
 import { redraw } from './nav.ts';
+import { known } from './session.ts';
 import { forgetList } from './store.ts';
 import { longDate } from './words.ts';
 
@@ -16,21 +17,26 @@ export function tellGuest(email: string): void {
     words = tx('guest.message', { email }),
     shares = typeof navigator.share === 'function';
   g.setAttribute('aria-labelledby', 'tellTitle');
-  g.innerHTML = `<form method="dialog"><h2 id="tellTitle">${h('guest.tellTitle', { email })}</h2><p class="mt">${h('guest.tell')}</p><div class="row mt">${
+  g.innerHTML = `<form method="dialog"><h2 id="tellTitle">${h('guest.tellTitle', { email })}</h2><p class="mt">${h('guest.tell')}</p><p class="mt">${h('guest.yourName', { name: known()?.name ?? '?' })}</p><div class="row mt">${
     shares
       ? `<button type="button" class="btn" data-send>${h('garden.linkShare')}</button>`
       : `<a class="btn" data-send href="${esc(`mailto:${encodeURIComponent(email).replace('%40', '@')}?subject=${encodeURIComponent(tx('garden.sendSubject'))}&body=${encodeURIComponent(`${words}\n\n${link}`)}`)}">${h('garden.linkShare')}</a>`
   }<button type="button" class="btn ghost" data-copy>${h('garden.linkCopy')}</button></div><div class="row mt"><button class="btn ghost">${h('garden.inviteDone')}</button></div></form>`;
   document.body.append(g);
-  g.onclose = () => g.remove();
+  const close = (): void => g.close();
+  addEventListener('hashchange', close, { once: true });
+  g.onclose = () => {
+    removeEventListener('hashchange', close);
+    g.remove();
+  };
   // Closing the system's menu is not a failure.
   if (shares) $('[data-send]', g).onclick = () => void navigator.share({ text: words, url: link }).catch(() => {});
   $('[data-copy]', g).onclick = () => void copy(link);
   g.showModal();
 }
 
-/** On the page that shares: all of them, whatever each one sees. */
-export function guestsCard(groups: ShareGroup[]): string {
+/** On the page that shares, drawn again as they come: all of them, whatever each one sees. */
+function guestsCard(groups: ShareGroup[]): string {
   const l = groups.find(g => g.id === GUEST)?.members ?? [];
   return l.length
     ? `<section class="card mt" id="guests"><h2>${h('whom.guests')}</h2><p class="soft">${h('guest.hint')}</p><ul class="people">${l
@@ -41,7 +47,8 @@ export function guestsCard(groups: ShareGroup[]): string {
         .join('')}</ul></section>`
     : '';
 }
-export function bindGuests(groups: ShareGroup[]): void {
+export function drawGuests(groups: ShareGroup[]): void {
+  $('#invited').innerHTML = guestsCard(groups);
   for (const b of $$<HTMLButtonElement>('#guests [data-end]'))
     b.onclick = () => {
       const name = groups.find(g => g.id === GUEST)!.members.find(m => m.id === b.dataset.end)!.name;

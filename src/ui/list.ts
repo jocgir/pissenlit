@@ -309,20 +309,23 @@ export async function viewShared(): Promise<void> {
     return;
   }
   if (location.hash !== '#shared') return;
+  const all = [...lists, ...waiting.quiet];
   pageTitle(tx('shared.title'));
   app.innerHTML = `${top(navLinks(s, 'shared'))}<main class="wrap narrow"><h1>${h('shared.title')}</h1>${invitationsCards(waiting)}${
-    lists.length || gardens.length
+    all.length || gardens.length
       ? `<ul class="people">${lists
           .map(
             l =>
               `<li><a href="${href({ kind: 'list', id: l.id })}">${unreadDot(l.unread)}<b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: l.count })}</small></a>${leaveButton(l)}</li>`,
           )
+          .join('')}${waiting.quiet
+          .map(l => `<li><b>${h('home.titleOf', { name: l.name })}</b><small>${h('home.count', { n: 0 })}</small>${leaveButton(l)}</li>`)
           .join('')}${gardens.join('')}</ul>`
       : waiting.invitations.length
         ? ''
         : `<p class="soft none">${h('shared.none')}</p>`
   }</main>${footer()}`;
-  bindInvitations(waiting, lists);
+  bindInvitations(waiting, all);
 }
 
 function viewWelcome(): void {

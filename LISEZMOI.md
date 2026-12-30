@@ -97,7 +97,8 @@ On l'invite par son adresse (`POST /api/guests`, [server/guests.ts](server/guest
 - Rien ne dit si une adresse a un compte. Seuls qui l'a tapée et qui l'a confirmée la voient.
 - Avant l'acceptation, l'invitation suit l'adresse; après, l'accès reste au compte, et l'adresse est effacée. Elle l'est aussi au bout de
   30 jours sans réponse, avec l'invitation.
-- Une personne invitée peut refuser ou quitter; qui partage peut la retirer d'un partage, ou de tous. L'accès cesse tout de suite.
+- Une personne invitée peut refuser ou quitter, même quand elle n'a rien à voir pour l'instant. Un refus n'est pas annoncé : l'invitation reste
+  en attente pour qui l'a envoyée, sinon elle dirait que l'adresse a un compte. La même personne invitée deux fois est un seul invité; qui partage peut la retirer d'un partage, ou de tous. L'accès cesse tout de suite.
 - Au plus 20 invitations par jour, 20 en attente et 50 personnes.
 
 ### La discussion

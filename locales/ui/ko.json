@@ -351,6 +351,7 @@
   "whom.waiting": "{date}까지 대기 중",
   "guest.tellTitle": "{email}에 링크 보내기",
   "guest.tell": "Pissenlit은 이메일을 보내지 않습니다. 링크를 직접 보내세요. 상대방은 이 주소로 로그인하거나 계정을 만든 뒤 수락합니다. 그때까지는 아무것도 보이지 않습니다.",
+  "guest.yourName": "이 사람에게 내 이름이 보입니다: {name}.",
   "guest.message": "Pissenlit에서 제 꿈을 공유합니다. {email} 주소로 로그인하거나 계정을 만든 뒤 초대를 수락하세요:",
   "guest.hint": "공유한 것만 볼 수 있으며, 어떤 그룹에도 속하지 않습니다.",
   "guest.remove": "모두에서 빼기",

@@ -351,6 +351,7 @@
   "whom.waiting": "Waiting until {date}",
   "guest.tellTitle": "Send the link to {email}",
   "guest.tell": "Pissenlit sends no email: send the link yourself. The person signs in, or creates their account, with this address, then accepts. Until then they see nothing.",
+  "guest.yourName": "This person will see your name: {name}.",
   "guest.message": "I'm sharing my dreams with you in Pissenlit. Sign in, or create your account, with the address {email}, then accept the invitation:",
   "guest.hint": "They see only what you share with them, and are in none of your groups.",
   "guest.remove": "Remove everywhere",
