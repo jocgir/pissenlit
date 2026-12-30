@@ -18,6 +18,7 @@ import {
   type Audience,
   type Since,
   type Status,
+  stepsInOrder,
 } from '../shared/dream.ts';
 import { imageType } from '../shared/image.ts';
 import type { Lang } from 'descaps-common';
@@ -539,6 +540,20 @@ export async function sortPhotos(env: Env, req: Request, id: string, b: Body, la
   await mine(env, me, id);
   await orderPhotos(env, id, b.order);
   return answer(env, me, id, lang);
+}
+/** PUT /api/dreams/:id/steps { order }: the steps there are now, in this order; those it does not name come last. */
+export async function sortSteps(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
+  const me = await needAccount(env, req),
+    order = JSON.parse(steps(b.order)) as Step[];
+  // Another device may change them between the reading and the writing: then again, from what it left.
+  for (let i = 0; i < 5; i++) {
+    const { steps: was } = await mine(env, me, id),
+      r = await env.DB.prepare('UPDATE dreams SET steps=?, updated=? WHERE id=? AND owner=? AND steps IS ?')
+        .bind(JSON.stringify(stepsInOrder(parseList<Step>(was), order)), now(), id, me.id, was)
+        .run();
+    if (r.meta.changes) return answer(env, me, id, lang);
+  }
+  return fail(409, 'dream.bad');
 }
 /** PUT /api/dreams/:id/photos/:photo { author, license, source } */
 export async function putCredit(env: Env, req: Request, id: string, photo: string, b: Body, lang: Lang): Promise<Response> {

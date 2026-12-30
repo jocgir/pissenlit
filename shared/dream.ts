@@ -358,3 +358,17 @@ export function guessCategory(text: string): Category {
     .replace(/[-_/.+]/g, ' ');
   return HINTS.find(([, re]) => re.test(t))?.[0] ?? 'travel';
 }
+
+/**
+ * The steps there are now, in the order a page asks for: none comes back and none is lost, whatever another device did
+ * meanwhile. Those the page did not know come last. Two that say the same are told apart by their tick.
+ */
+export function stepsInOrder<S extends { text: string; done: boolean }>(now: S[], order: S[]): S[] {
+  const left = [...now],
+    take = (is: (s: S) => boolean): S[] => {
+      const i = left.findIndex(is);
+      return i < 0 ? [] : left.splice(i, 1);
+    };
+  const same = order.map(o => take(s => s.text === o.text && s.done === o.done));
+  return [...order.flatMap((o, i) => (same[i].length ? same[i] : take(s => s.text === o.text))), ...left];
+}
