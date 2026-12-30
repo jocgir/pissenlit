@@ -7,7 +7,7 @@ import { startApp } from './server.mjs';
 let app;
 before(async () => {
   app = await startApp(
-    ['jules', 'fan'],
+    ['jules', 'fan', 'lea', 'paul'],
     `INSERT INTO groups (id,name,created,created_by) VALUES ('G','Famille',$NOW,'acc-jules');
      INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
       ('m-jules','G','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fan','G','Fanny','fan@exemple.test',NULL,0,1,0,$NOW);`,
@@ -106,8 +106,21 @@ test('how likely: three words, or nothing', async () => {
   await no(400, 'dream.bad', 'jules', 'PUT', '/dreams/' + ids.A, { odds: '50%' });
 });
 
-test('nobody else gets either, nor an order that tells: a list shared, « See as… », the secret link', async () => {
-  await ok('jules', 'PUT', '/list', { shares: [{ kind: 'member', id: 'm-fan' }] });
+test('nobody else gets either, nor an order that tells: a list shared, « See as… », the secret link, a guest invited by an address', async () => {
+  // Léa accepts; Paul is asked, and has not answered yet.
+  const [lea, paul] = [
+    await ok('jules', 'POST', '/guests', { email: 'lea@exemple.test' }),
+    await ok('jules', 'POST', '/guests', { email: 'paul@exemple.test' }),
+  ];
+  await ok('jules', 'PUT', '/list', {
+    shares: [
+      { kind: 'member', id: 'm-fan' },
+      { kind: 'guest', id: lea.id },
+      { kind: 'guest', id: paul.id },
+    ],
+  });
+  await ok('lea', 'POST', '/invitations/' + lea.id);
+  await no(404, 'list.notFound', 'paul', 'GET', '/shared/' + (await ok('lea', 'GET', '/shared'))[0].id);
   const { link } = await ok('jules', 'PUT', '/list/link', { on: true }),
     [{ id }] = await ok('fan', 'GET', '/shared'),
     seen = async () =>
@@ -116,10 +129,18 @@ test('nobody else gets either, nor an order that tells: a list shared, « See as
         await ok('jules', 'GET', '/list/as/m-fan'),
         await ok('jules', 'GET', '/list/as/link'),
         await ok(null, 'GET', '/link/' + link),
+        await ok('lea', 'GET', '/shared'),
+        await ok('lea', 'GET', '/shared/' + id),
+        await ok('lea', 'GET', `/dreams/${ids.A}/talk`),
+        await ok('jules', 'GET', '/list/as/' + lea.id),
+        await ok('paul', 'GET', '/shared'),
+        await ok('paul', 'GET', '/invitations'),
       ]),
     was = await seen(),
     before = await order();
   assert.match(was, /"title":"Meanwhile"/);
+  assert.equal((await ok('lea', 'GET', '/shared/' + id)).dreams.length, (await ok('fan', 'GET', '/shared/' + id)).dreams.length);
+  assert.equal((await ok('paul', 'GET', '/invitations')).invitations.length, 1);
   // Every dream with a word, and the whole category turned round.
   for (const [i, t] of ['A', 'B', 'D', 'Old', 'Found', 'Meanwhile'].entries())
     await change(t, { odds: ['near', 'possible', 'crazy'][i % 3] });
@@ -128,4 +149,23 @@ test('nobody else gets either, nor an order that tells: a list shared, « See as
   assert.equal(await order(), all.reverse().join(' '));
   assert.equal(await seen(), was, 'to the letter');
   assert.doesNotMatch(was, /odds|rank|"own"|crazy/);
+});
+
+test('« Who sees what » and priorities: neither undoes the other', async () => {
+  const { dreams } = await ok('jules', 'GET', '/list'),
+    a = dreams.find(d => d.title === 'A'),
+    was = await order();
+  // Put elsewhere since the page was read: still the same dream for whom it is shared with.
+  await place(
+    'A',
+    'after',
+    was.split(' ').findLast(t => t !== 'A'),
+  );
+  const put = await order();
+  const { done } = await ok('jules', 'PUT', '/list/audience', {
+    sets: [{ audience: 'private', dreams: [{ id: a.id, updated: a.own.updated }] }],
+  });
+  assert.deepEqual([done, await order()], [[a.id], put]);
+  const now = (await ok('jules', 'GET', '/list')).dreams.find(d => d.title === 'A').own;
+  assert.deepEqual([now.audience, now.odds], ['private', a.own.odds]);
 });

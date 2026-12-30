@@ -263,6 +263,21 @@ test('how likely: on its page, in the form, and those only', { skip }, async () 
   await call('PUT', '/dreams/' + D['Voir Venise'], { odds: null });
 });
 
+test('« Who sees what »: neither the order nor the odds', { skip }, async () => {
+  await travel();
+  const said = async () => {
+    await at('who', 'main input[type=checkbox]');
+    return page("return q('main').innerHTML");
+  };
+  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: null });
+  const was = await said(),
+    [first, , third] = (await saved()).map(t => D[t]);
+  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: 'crazy' });
+  await call('PUT', `/dreams/${third}/place`, { before: first });
+  assert.equal(await said(), was, 'to the letter');
+  assert.doesNotMatch(was, /data-odds|data-grip|Un peu fou|priorité/i);
+});
+
 test('« See as… »: neither, whatever this browser remembers', { skip }, async () => {
   await travel();
   await at('all', '#by');

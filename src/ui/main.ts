@@ -5,7 +5,8 @@
 //   link: each alone, or with &c=…, &d=… or &all · #g=<garden> the garden of someone who opened it to me, or with &d=…
 //   #new[&c=<category>] · #edit=<dream> · #import[&url=<page>] « Paste a link »
 //   #i=<garden>.<code> an invitation to someone's garden, at once #invite (invite.ts)
-//   #garden[=<someone's garden>][&step=<what is done with it>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
+//   #garden[=<someone's garden>][&step=<what is done with it>] · #share · #who « Who sees what » · #shared · #settings
+//   #signin[&back=…] · #account · #manage=<group>
 // First: it takes the code of an invitation out of the address.
 import './invite.ts';
 import { sharedHash } from '../../shared/address.ts';
@@ -27,6 +28,7 @@ import { backTo } from './trail.ts';
 import { startGifs } from './gif.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
+import { viewAudience } from './audience.ts';
 import { viewSettings } from './settings.ts';
 import { GARDEN_ID, isLocked } from '../../shared/dream.ts';
 import { viewInvite } from './garden/accept.ts';
@@ -77,6 +79,7 @@ function view(): Promise<void> {
   if (h.has('new')) return viewForm(null, category);
   if (h.has('import')) return viewLink();
   if (h.has('share')) return viewShare();
+  if (h.has('who')) return viewAudience();
   if (h.has('shared')) return viewShared();
   if (h.has('settings')) return viewSettings();
   if (h.has('garden')) return viewGarden(h.get('garden') ?? '');
@@ -105,7 +108,7 @@ document.addEventListener('visibilitychange', () => {
     stale() &&
     !writing &&
     !document.querySelector('dialog[open]') &&
-    /^#?((as|l|s|g|c|d)=.*|all)?$/.test(location.hash)
+    /^#?((as|l|s|g|c|d)=.*|all|who)?$/.test(location.hash)
   )
     void show();
 });

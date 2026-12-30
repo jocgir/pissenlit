@@ -34,9 +34,9 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
+import { choose, leftTyped, peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
-import { pickerValue, sharePicker, wirePickers } from './share.ts';
 import { create, href, MINE, shareGroups, update } from './store.ts';
 import { syncWhen, whenField, whenValue } from './when.ts';
 import { firstAudience, listSeers, sinceText, today } from './words.ts';
@@ -104,12 +104,12 @@ export const audienceValue = (): Audience => checked('audience') as Audience;
 const read = (): Draft =>
   Object.fromEntries(
     $$<HTMLInputElement>('#dreamForm :is(input, select, textarea)')
-      .filter(e => e.type !== 'file' && !e.dataset.journal)
-      .map(e => [e.id || `${e.dataset.share}:${e.dataset.id}`, /radio|checkbox/.test(e.type) ? e.checked : e.value]),
+      .filter(e => e.type !== 'file' && !e.dataset.journal && e.dataset.typed === undefined)
+      .map(e => [e.id, /radio|checkbox/.test(e.type) ? e.checked : e.value]),
   );
 function write(d: Draft): void {
   for (const e of $$<HTMLInputElement>('#dreamForm :is(input, select, textarea)')) {
-    const v = d[e.id || `${e.dataset.share}:${e.dataset.id}`];
+    const v = d[e.id];
     if (typeof v === 'boolean') e.checked = v;
     else if (typeof v === 'string' && e.type !== 'file') e.value = v;
   }
@@ -125,7 +125,7 @@ function input(isDone: boolean, first?: string): DreamInput {
     since: sinceValue(),
     why: val('#why').trim() || null,
     url: val('#url').trim() || null,
-    ...(apart ? {} : { audience, shares: audience === 'some' ? withJournals($('#some'), pickerValue($('#some'))) : [] }),
+    ...(apart ? {} : { audience, shares: audience === 'some' ? withJournals($('#some'), peopleValue($('#some'))) : [] }),
     ...(isDone
       ? // Several times: each is changed on the dream's page.
         first
@@ -201,7 +201,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}
   <p class="notice mt" id="apart" hidden></p>
-  ${audienceField(o.list, audience, `${groups.length ? radio('some', audience, h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}${journalPicker(e.own?.shares ?? [])}</div>`)}
+  ${audienceField(o.list, audience, `${radio('some', audience, h('form.some'), h('form.someHint'))}<div id="some">${peopleField('whom', groups, e.own?.shares ?? [])}${journalPicker(e.own?.shares ?? [])}</div>`)}
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
   const f = $<HTMLFormElement>('#dreamForm'),
@@ -223,13 +223,16 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // Written in the garden, a new dream that leaves it before it is saved does not become visible for that.
     if (into && !d && mine()) $<HTMLInputElement>('#a-private').checked = true;
     $('#some').hidden = checked('audience') !== 'some';
-    wirePickers();
-    syncJournals($('#some'), groups, pickerValue($('#some')));
+    syncJournals($('#some'), groups, peopleValue($('#some')));
   };
+  // Heard once there is something to keep it in.
+  let onPeople = (): void => {};
+  const drawPeople = wirePeople($('#some'), groups, sharedWith(o.list), () => onPeople());
   sync();
   bindSince();
   if (!done) bindDue();
-  const before = input(done, one?.id),
+  const strange = strangers($('#some')),
+    before = input(done, one?.id),
     draft = kept?.fields ?? readDraft(draftKey),
     /** What the form started on when this was begun. */
     first = typeof draft?.first === 'string' ? draft.first : audience;
@@ -240,6 +243,9 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
     write(draft);
+    // From before one typed names: a box for each.
+    if (draft.whom === undefined) choose($('#some'), groups, t => draft[`${t.kind}:${t.id}`] === true);
+    drawPeople();
     checkJournals($('#some'), e.own?.shares ?? []);
     // It said « like my list » by itself, and new dreams no longer do.
     if (!d && first === 'list' && audience === 'private' && audienceValue() === 'list') $<HTMLInputElement>('#a-private').checked = true;
@@ -296,6 +302,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   });
   bindNew(menu, o.list);
   if (!d) takePhotos(f, '#file', { waits: true, web: () => !isLocked(menu.value) });
+  onPeople = keep;
   bindJournals($('#some'), () => (d ? (d.own?.notes ?? []).map(note => ({ title: d.title, note })) : []), keep);
   f.addEventListener('input', keep);
   files?.addEventListener('change', keep);
@@ -309,6 +316,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
       });
   f.onsubmit = ev => {
     ev.preventDefault();
+    if (!$('#audience').hidden && audienceValue() === 'some' && leftTyped($('#some'))) return;
     void busy($<HTMLButtonElement>('.btn:not([type=button])', f), async () => {
       const now = input(done, one?.id);
       if (isLocked(now.category) && !mine()) {
@@ -326,7 +334,10 @@ export async function viewForm(id: string | null, category: string | null): Prom
       };
       if (d) {
         const changed = Object.fromEntries(
-          Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k as keyof DreamInput])),
+          Object.entries(now).filter(
+            ([k, v]) =>
+              JSON.stringify(v) !== JSON.stringify(before[k as keyof DreamInput]) || (k === 'shares' && strangers($('#some')) !== strange),
+          ),
         ) as DreamInput;
         // Which time those are of, for the one who saves them.
         if (one && ['doneOn', 'thanks', 'memory'].some(k => k in changed)) changed.first = one.id;
