@@ -27,6 +27,8 @@
   "share.bad": "Chwa pataj sa a pa valab.",
   "share.notMine": "Ou ka pataje sèlman ak gwoup ou yo, ti gwoup yo ak manm yo.",
   "share.changed": "Pataj la chanje pandan tan sa a. Verifye kiyès k ap wè rèv sa yo, epi eseye ankò.",
+  "guest.tooMany": "Ou rive nan kantite moun yon moun ka envite pa imèl. Retire youn anvan.",
+  "guest.notFound": "Envitasyon sa a pa egziste ankò, oswa li pou yon lòt adrès.",
   "photo.tooBig": "Foto a twò lou.",
   "photo.badType": "Fichye sa a pa yon foto (JPEG, PNG, WebP oswa GIF).",
   "photo.full": "Foto ou yo pran tout espas ki prevwa a. Retire youn pou ajoute yon lòt.",

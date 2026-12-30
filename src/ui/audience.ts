@@ -222,7 +222,7 @@ export async function viewAudience(): Promise<void> {
     garden && !garden.hidden ? `<p class="hint">${h('sees.locked')}</p>` : ''
   }
   <section class="acts" id="acts" aria-label="${h('sees.acts')}"><div id="done" tabindex="-1"></div><div class="row between"><span id="count" role="status"></span><button type="button" class="link" id="untick">${h('sees.untick')}</button></div>
-  <div class="row" id="to">${(['list', ...(groups.length ? ['some' as const] : []), 'private'] as Audience[]).map(a => `<button type="button" class="btn sm" data-to="${a}">${h(NAMES[a])}${a === 'some' ? '…' : ''}</button>`).join('')}</div></section></main>${footer()}`;
+  <div class="row" id="to">${AUDIENCES.map(a => `<button type="button" class="btn sm" data-to="${a}">${h(NAMES[a])}${a === 'some' ? '…' : ''}</button>`).join('')}</div></section></main>${footer()}`;
   const main = $('main'),
     all = $<HTMLInputElement>('#allShown');
 

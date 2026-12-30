@@ -48,7 +48,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule, sauf la discussion : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
-  descaps.ca, ou par un lien secret qu'on peut désactiver. On tape un nom pour les choisir, parmi ses groupes seulement. Une
+  descaps.ca, ou par un lien secret qu'on peut désactiver. On tape un nom pour les choisir, parmi ses groupes seulement, ou
+  l'adresse courriel de quelqu'un d'autre : il voit ce qu'on partage avec lui une fois l'invitation acceptée. Une
   case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
   « Voir comme… » montre ce qu'une personne voit vraiment.
 - **« Qui voit quoi »** : tous ses rêves avec qui voit chacun, à trouver par visibilité, par catégorie et par mots. On en coche plusieurs,
@@ -84,6 +85,20 @@ Changer plusieurs rêves à la fois (`PUT /api/list/audience`, [server/audience.
   notes, et celles écrites depuis pour qui les lit encore.
 - Sans réponse du serveur, la page relit la liste avant de dire ce qui a été fait.
 - Les rêves à trier et ceux des catégories verrouillées n'y sont pas.
+
+### Quelqu'un hors de ses groupes
+
+On l'invite par son adresse (`POST /api/guests`, [server/guests.ts](server/guests.ts), testé dans
+[test/guests.test.mjs](test/guests.test.mjs)), à partir du champ où on tape un nom :
+
+- Le partage attend le compte qui a confirmé cette adresse. Il le trouve dans « Partagées avec moi », et ne voit rien avant d'avoir accepté.
+  Ensuite, il voit ce que verrait un membre d'un groupe, et rien d'autre; il n'entre dans aucun groupe.
+- Pissenlit n'envoie aucun courriel : on envoie le lien soi-même, et ce lien n'ouvre rien à lui seul.
+- Rien ne dit si une adresse a un compte. Seuls qui l'a tapée et qui l'a confirmée la voient.
+- Avant l'acceptation, l'invitation suit l'adresse; après, l'accès reste au compte, et l'adresse est effacée. Elle l'est aussi au bout de
+  30 jours sans réponse, avec l'invitation.
+- Une personne invitée peut refuser ou quitter; qui partage peut la retirer d'un partage, ou de tous. L'accès cesse tout de suite.
+- Au plus 20 invitations par jour, 20 en attente et 50 personnes.
 
 ### La discussion
 

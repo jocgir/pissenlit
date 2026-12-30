@@ -45,7 +45,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
 - **Sharing**, read only but for the discussion: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
-  secret link that can be ended. One types a name to choose them, among one's own groups only.
+  secret link that can be ended. One types a name to choose them, among one's own groups only, or the email address of
+  someone else: they see what is shared with them once they accept the invitation.
   A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
   « See as… » shows what someone really sees.
 - **« Who sees what »**: all one's dreams with who sees each, found by visibility, by category and by words. Several are ticked, and one choice goes
@@ -80,6 +81,20 @@ Changing several dreams at once (`PUT /api/list/audience`, [server/audience.ts](
   since for whoever still reads them.
 - Without an answer from the server, the page reads the list again before it says what was done.
 - The dreams to sort and those of locked categories are not there.
+
+### Someone outside one's groups
+
+They are invited by their address (`POST /api/guests`, [server/guests.ts](server/guests.ts), tested in
+[test/guests.test.mjs](test/guests.test.mjs)), from the field where one types a name:
+
+- The share waits for the account that has confirmed that address. It is found in « Shared with me », and shows nothing until accepted. They
+  then see what someone of a group would, and nothing else; they join no group.
+- Pissenlit sends no email: one sends the link oneself, and that link opens nothing by itself.
+- Nothing says whether an address has an account. Only whoever typed it and whoever confirmed it see it.
+- Until it is accepted, the invitation goes with the address; after that the access stays with the account, and the address is erased. So it
+  is after 30 days without an answer, with the invitation.
+- Someone invited can refuse or leave; whoever shares can remove them from one share, or from all. Access ends at once.
+- At most 20 invitations a day, 20 waiting and 50 people.
 
 ### The discussion
 

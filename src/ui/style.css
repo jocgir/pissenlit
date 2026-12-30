@@ -1564,6 +1564,18 @@ dialog:has(.whom) form {
 dialog .whom {
   margin-top: 12px;
 }
+.pick .link {
+  min-height: 32px;
+  font-size: 15px;
+}
+.people a + .chip {
+  margin-top: 10px;
+}
+.people .between {
+  gap: 8px 14px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
 .whom > .link {
   min-height: 44px;
 }

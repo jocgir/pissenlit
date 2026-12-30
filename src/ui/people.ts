@@ -1,16 +1,22 @@
 // Whom to share with: a field where one types a name, and those chosen as chips above it. It suggests the people, the
-// sub-groups and the whole groups of my own groups, which the page has already, and nobody else. The « combobox » pattern: the
+// sub-groups and the whole groups of my own groups, which the page has already, and nobody else; an address typed whole offers
+// to invite it (server/guests.ts), and nothing says whether it has an account. The « combobox » pattern: the
 // keyboard stays in the field, the arrows go through the suggestions, Enter takes one, Escape closes them, and Backspace in the
 // empty field goes to the last chip. What is chosen is in a hidden field, so that it goes with a form's draft.
-import type { ListView, ShareGroup, ShareKind, ShareTarget, ShareView } from '../../shared/api.ts';
-import { $, $$, esc } from './dom.ts';
+import type { GuestView, ListView, ShareGroup, ShareKind, ShareTarget, ShareView } from '../../shared/api.ts';
+import { GUEST } from '../../shared/dream.ts';
+import { api } from './api.ts';
+import { $, $$, busy, esc } from './dom.ts';
+import { tellGuest } from './guest.ts';
 import { h, tx } from './lang.ts';
-import { flat } from './words.ts';
+import { flat, longDate } from './words.ts';
 
 /** One of those that can be chosen, or that is. `group`: the name of the group it is in, or that it is. */
 interface Choice extends ShareTarget {
   name: string;
   group: string;
+  /** A guest who has not accepted: until when it waits. */
+  waiting?: string;
   /** The id of that group; empty when it is none of mine any more: it can only be taken away. */
   of: string;
 }
@@ -19,12 +25,15 @@ const SAYS: Record<ShareKind, (c: Choice) => string> = {
   member: c => c.group,
   family: c => tx('whom.family', { group: c.group }),
   group: () => tx('share.wholeGroupReadHint'),
+  guest: c => (!c.id ? tx('whom.inviteHint') : c.waiting ? tx('whom.waiting', { date: longDate(c.waiting) }) : tx('whom.guests')),
 };
-const named = (c: Choice): string => (c.kind === 'group' ? tx('journal.whole', { name: c.name }) : c.name);
+const named = (c: Choice): string =>
+  c.kind === 'group' ? tx('journal.whole', { name: c.name }) : c.kind === 'guest' && !c.id ? tx('whom.invite', { email: c.name }) : c.name;
 /** Everyone who can be chosen, group by group: the whole group, its people, its sub-groups. */
 const everyone = (groups: ShareGroup[]): Choice[] =>
-  groups.flatMap(g => {
+  groups.flatMap((g): Choice[] => {
     const at = { group: g.name, of: g.id };
+    if (g.id === GUEST) return g.members.map(m => ({ kind: 'guest' as const, ...m, ...at }));
     return [
       { kind: 'group' as const, id: g.id, name: g.name, ...at },
       ...g.members.map(m => ({ kind: 'member' as const, ...m, ...at })),
@@ -60,8 +69,8 @@ export function peopleField(id: string, groups: ShareGroup[], chosen: ShareView[
   const all = everyone(groups),
     now = chosen.map(c => found(all, c));
   return `<div class="whom" tabindex="-1"><input type="hidden" id="${id}" value="${esc(JSON.stringify(now))}"><ul class="picks" aria-label="${h('whom.chosen')}"></ul>
-  ${groups.length ? '' : `<p class="soft">${h('share.noGroups')}</p>`}<button type="button" class="link" data-everyone ${groups.length ? '' : 'hidden'}>${h('whom.everyone')}</button>
-  <div class="ask" ${groups.length ? '' : 'hidden'}><input type="text" data-typed role="combobox" aria-label="${h('whom.add')}" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}List" placeholder="${h('whom.type')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><ul class="offers" id="${id}List" role="listbox" aria-label="${h('whom.offers')}" hidden></ul></div>
+  <button type="button" class="link" data-everyone>${h('whom.everyone')}</button>
+  <div class="ask"><input type="text" data-typed role="combobox" aria-label="${h('whom.add')}" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}List" placeholder="${h('whom.type')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><ul class="offers" id="${id}List" role="listbox" aria-label="${h('whom.offers')}" hidden></ul></div>
   <p class="err" role="alert" data-left hidden></p><p class="unseen" role="status"></p></div>`;
 }
 /** What it holds, to send: a whole group stands for all that is in it, and the server refuses what is in none of my groups. */
@@ -118,22 +127,21 @@ export function wirePeople(
   const covered = (c: Choice, l = read(root)): boolean => c.kind !== 'group' && l.some(x => x.kind === 'group' && x.of === c.of);
 
   /** What tells it from another of the same name. */
-  const more = (c: Choice): string =>
-    !c.of
-      ? tx('whom.gone')
-      : c.kind !== 'group' && all.some(x => x !== c && x.id !== c.id && x.kind !== 'group' && x.name === c.name)
-        ? SAYS[c.kind](c)
-        : '';
+  const more = (c: Choice): string => {
+    if (!c.of) return tx('whom.gone');
+    const twice = c.kind !== 'group' && all.some(x => x.id !== c.id && x.kind !== 'group' && x.name === c.name);
+    return twice || c.waiting ? SAYS[c.kind](c) : '';
+  };
   const full = (c: Choice): string => named(c) + (c.of && more(c) ? ` (${more(c)})` : '');
   const draw = (): void => {
     const on = chips.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : null;
     chips.innerHTML = read(root)
       .map(c => {
-        return `<li class="pick"><span>${esc(named(c))}${more(c) ? `<small>${esc(more(c))}</small>` : ''}</span><button type="button" class="x" data-id="${esc(c.id)}" aria-label="${h('whom.remove', { name: full(c) })}">×</button></li>`;
+        return `<li class="pick"><span>${esc(named(c))}${more(c) ? `<small>${esc(more(c))}</small>` : ''}${c.waiting ? `<button type="button" class="link" data-tell="${esc(c.name)}" aria-label="${h('guest.tellTitle', { email: c.name })}">${h('garden.linkShare')}</button>` : ''}</span><button type="button" class="x" data-id="${esc(c.id)}" aria-label="${h('whom.remove', { name: full(c) })}">×</button></li>`;
       })
       .join('');
     chips.hidden = !chips.childElementCount;
-    if (on) ($$('button', chips).find(b => b.dataset.id === on) ?? $('button', chips) ?? box).focus();
+    if (on) ($$('[data-id]', chips).find(b => b.dataset.id === on) ?? $('[data-id]', chips) ?? box).focus();
   };
   const say = (text: string): void => {
     $('[role=status]', box).textContent = text;
@@ -177,11 +185,16 @@ export function wirePeople(
       words = flat(field.value).split(/\s+/).filter(Boolean),
       free = all.filter(c => !l.some(x => x.id === c.id)),
       starts = (c: Choice): boolean => flat(c.name).startsWith(words[0]);
+    const email = field.value.trim().toLowerCase();
     if (words.length)
       // Who a whole group brings already is found, and it is said.
       offered = free
         .filter(c => words.every(w => flat(c.name).includes(w)))
         .sort((a, b) => Number(starts(b)) - Number(starts(a)) || Number(a.kind === 'group') - Number(b.kind === 'group'));
+    // Written whole, and not one I invited already.
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email) && !all.some(c => c.kind === 'guest' && c.name === email))
+      offered.push({ kind: 'guest', id: '', name: email, group: '', of: GUEST });
+    if (words.length) whole = false;
     else if (whole) offered = free;
     else {
       const first = near.flatMap(t => free.find(c => c.id === t.id && c.kind !== 'group' && !covered(c, l)) ?? []).slice(0, 5);
@@ -193,7 +206,7 @@ export function wirePeople(
           (c, i) =>
             `<li role="option" id="${list.id}${i}" aria-selected="false" ${covered(c, l) ? 'aria-disabled="true"' : ''}><b>${esc(named(c))}</b><small>${esc(covered(c, l) ? tx('whom.covered', { group: c.group }) : SAYS[c.kind](c))}</small></li>`,
         )
-        .join('') || `<li role="presentation" class="soft">${h(words.length ? 'whom.none' : 'whom.nobodyLeft')}</li>`;
+        .join('') || `<li role="presentation" class="soft">${h(words.length || !all.length ? 'whom.none' : 'whom.nobodyLeft')}</li>`;
     list.hidden = false;
     field.setAttribute('aria-expanded', 'true');
     fit();
@@ -201,8 +214,39 @@ export function wirePeople(
     mark(words.length ? offered.findIndex(c => !covered(c, l)) : -1);
     say(words.length ? tx('whom.found', { n: offered.length }) : '');
   };
+  /** Invited now, chosen as anyone is, and its owner given the link to send. */
+  const invite = (email: string): Promise<void> =>
+    busy(null, async () => {
+      field.readOnly = true;
+      try {
+        const g = await api<GuestView>('POST', '/guests', { email }),
+          mine = groups.find(x => x.id === GUEST)!;
+        if (!mine.members.some(m => m.id === g.id)) mine.members.push(g);
+        const c = everyone([mine]).find(x => x.id === g.id)!;
+        if (!all.some(x => x.id === c.id)) all.push(c);
+        if (!box.isConnected) return;
+        take(c);
+        // Where the keyboard comes back to: in the field, the suggestions would hide them.
+        $$('[data-id]', chips)
+          .find(b => b.dataset.id === g.id)
+          ?.focus();
+        tellGuest(g.name);
+      } catch (e) {
+        if (!box.isConnected) throw e;
+        const said = $('[data-left]', box);
+        said.textContent = (e as Error).message;
+        said.hidden = false;
+      } finally {
+        field.readOnly = false;
+      }
+    });
   const take = (c: Choice | undefined): void => {
     const l = read(root);
+    if (c && !c.id) {
+      close();
+      if (!field.readOnly) void invite(c.name);
+      return;
+    }
     if (!c || covered(c, l) || l.some(x => x.id === c.id)) return;
     field.value = '';
     $('[data-left]', box).hidden = true;
@@ -224,18 +268,19 @@ export function wirePeople(
     );
     aside.delete(id);
     // On the next one: in the field, a phone would open its keyboard.
-    const left = $$('button', chips);
-    (left[Math.min(i, left.length - 1)] ?? (groups.length ? $('[data-everyone]', box) : box)).focus();
+    const left = $$('[data-id]', chips);
+    (left[Math.min(i, left.length - 1)] ?? $('[data-everyone]', box)).focus();
   };
 
   chips.onclick = e => {
     const b = (e.target as Element).closest('button');
-    if (b) drop(b.dataset.id!);
+    if (b?.dataset.tell) tellGuest(b.dataset.tell);
+    else if (b) drop(b.dataset.id!);
   };
   chips.onkeydown = e => {
     if (e.key !== 'Backspace' && e.key !== 'Delete') return;
     e.preventDefault();
-    drop((e.target as HTMLElement).dataset.id ?? '');
+    drop((e.target as Element).closest('.pick')?.querySelector<HTMLElement>('[data-id]')?.dataset.id ?? '');
   };
   // What is typed is no choice yet: the form or the page around it hears only of what is chosen.
   for (const on of ['input', 'change']) box.addEventListener(on, e => e.stopPropagation());
@@ -271,7 +316,7 @@ export function wirePeople(
       if (list.hidden) field.value = '';
       close();
     } else if (e.key === 'Backspace' && !field.value) {
-      const last = $$('button', chips).at(-1);
+      const last = $$('[data-id]', chips).at(-1);
       if (last) {
         e.preventDefault();
         last.focus();

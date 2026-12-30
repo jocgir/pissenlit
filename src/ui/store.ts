@@ -1,9 +1,10 @@
 // The lists: mine, mine as someone sees it, one shared with me, one behind a secret link, a garden opened to me. All are
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
-import type { Dream, DreamInput, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
-import { isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind } from '../../shared/dream.ts';
+import type { Dream, DreamInput, GuestView, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
+import { GUEST, isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
+import { tx } from './lang.ts';
 import { closedError, fresh, old, theirs } from './garden/open.ts';
 import * as garden from './garden/source.ts';
 
@@ -59,12 +60,15 @@ export async function see(p: Place): Promise<ListView> {
   const [list] = await Promise.all([load(p), fresh()]);
   return garden.withGarden(list);
 }
-/** My groups, to share with; asked once per visit. */
+/** My groups, to share with, then those I invited by an address, as if they were one more; asked once per visit. */
 export const shareGroups = (): Promise<ShareGroup[]> => {
-  groups ??= api<ShareGroup[]>('GET', '/share-options').catch(e => {
-    groups = null;
-    throw e;
-  });
+  groups ??= Promise.all([api<ShareGroup[]>('GET', '/share-options'), api<GuestView[]>('GET', '/guests')]).then(
+    ([l, members]) => [...l, { id: GUEST, name: tx('whom.guests'), families: [], members }],
+    e => {
+      groups = null;
+      throw e;
+    },
+  );
   return groups;
 };
 

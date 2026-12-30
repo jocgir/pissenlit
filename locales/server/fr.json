@@ -27,6 +27,8 @@
   "share.bad": "Ce choix de partage n'est pas valide.",
   "share.notMine": "Vous pouvez partager seulement avec vos groupes, leurs sous-groupes et leurs membres.",
   "share.changed": "Le partage a changé entre-temps. Vérifiez qui verra ces rêves, puis recommencez.",
+  "guest.tooMany": "Vous avez atteint le nombre de personnes qu'on peut inviter par courriel. Retirez-en une d'abord.",
+  "guest.notFound": "Cette invitation n'existe plus, ou elle est pour une autre adresse.",
   "photo.tooBig": "La photo est trop lourde.",
   "photo.badType": "Ce fichier n'est pas une photo (JPEG, PNG, WebP ou GIF).",
   "photo.full": "Vos photos occupent tout l'espace prévu. Retirez-en une pour en ajouter une autre.",

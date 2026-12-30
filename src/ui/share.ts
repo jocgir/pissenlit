@@ -4,6 +4,7 @@ import type { ListView } from '../../shared/api.ts';
 import { $, app, busy, copy, esc, toast } from './dom.ts';
 import { api } from './api.ts';
 import { counts, HASH, sorted, startOn } from './audience.ts';
+import { bindGuests, guestsCard } from './guest.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { bindJournals, journalPicker, journalsNow, savedJournals, syncJournals, withJournals } from './journal.ts';
@@ -67,19 +68,20 @@ export async function viewShare(): Promise<void> {
       ? `<section class="card row between" id="whoCard"><div><h2>${h('sees.title')}</h2><p class="soft">${esc(counts(dreams))}</p></div><a class="btn" href="${HASH}">${h('sees.open')}</a></section>`
       : ''
   }<div class="two">
-  <section class="card"><h2>${h('share.with')}</h2>${groups.length || shares.length ? `<div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>` : `<p class="soft">${h('share.noGroups')}</p>`}${follow(o.list)}</section>
+  <section class="card"><h2>${h('share.with')}</h2><div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>${follow(o.list)}</section>
   <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${
     link
       ? `<p class="url"><b>${esc(address)}</b></p><div class="row"><button type="button" class="btn" id="copyLink">${h('share.copyLink')}</button><button type="button" class="btn ghost" id="endLink">${h('share.endLink')}</button></div><p class="hint">${h('share.endLinkHint')}</p>`
       : `<button type="button" class="btn" id="makeLink">${h('share.makeLink')}</button>`
   }</section>
   ${
-    groups.length || link
+    groups.some(g => g.members.length) || link
       ? `<section class="card mt"><h2>${h('share.seeAs')}</h2><p class="soft">${h('share.seeAsHint')}</p><form class="add who" id="seeAs">${personMenu('who', groups, link ? `<option value="link">${h('share.secret')}</option>` : '')}<button class="btn">${h('share.see')}</button></form></section>`
       : ''
-  }</div></div>
+  }${guestsCard(groups)}</div></div>
   ${some.length ? `<h2 class="mt2">${h('share.exceptions')}</h2>${cards(some, MINE, d => whoSees(d, o.list))}` : ''}</main>${footer()}`;
   bindFollow(privates.length);
+  bindGuests(groups);
   if ($('#with')) {
     // One save at a time, in order: the last one sent is what is on screen.
     let saving = Promise.resolve(),

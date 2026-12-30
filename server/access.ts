@@ -9,14 +9,28 @@
 //
 // Pissenlit keeps only the ids it is shared with. Who is in a group or a family is read in Potluck's database at each
 // request, so someone who leaves loses access, and a newcomer gains it.
-import type { JournalInput, JournalNote, Note, PartnerView, ShareGroup, ShareInput, ShareKind, ShareView } from '../shared/api.ts';
-import { LIMITS } from '../shared/dream.ts';
+import type {
+  GuestView,
+  JournalInput,
+  JournalNote,
+  Note,
+  PartnerView,
+  ShareGroup,
+  ShareInput,
+  ShareKind,
+  ShareView,
+} from '../shared/api.ts';
+import { GUEST, LIMITS } from '../shared/dream.ts';
 import { MINE, locale, type Lang } from 'descaps-common';
+import { guestOfMine, guestsOf, guestTargets } from './guests.ts';
 import { fail, inJson, parseList } from './util.ts';
 import type { Account } from './account.ts';
 import type { Env } from './types.ts';
 
-const KINDS: readonly ShareKind[] = ['group', 'family', 'member'];
+const KINDS: readonly ShareKind[] = ['group', 'family', 'member', 'guest'];
+/** How a share's kind is written: the table knows no guest (migrations/0015); their id says it. */
+export const written = (kind: ShareKind): ShareKind => (kind === 'guest' ? 'member' : kind);
+export const kindOf = (r: Pick<ShareRow, 'kind' | 'target'>): ShareKind => (r.target.startsWith(GUEST) ? 'guest' : r.kind);
 const uniq = (xs: string[]): string[] => [...new Set(xs)];
 
 /** A row of dream_shares, without its owner. */
@@ -30,7 +44,7 @@ export interface ShareRow {
 interface ShareWanted extends ShareRow {
   journal: JournalInput | null;
 }
-/** Where someone stands in Potluck: their groups, their member rows, and every id a share may name for them. */
+/** Where someone stands in Potluck: their groups, their member rows, and every id a share may name for them, as a guest too. */
 export interface Reach {
   groups: string[];
   members: string[];
@@ -55,13 +69,19 @@ export async function reach(env: Env, accountId: string): Promise<Reach> {
   const ms = await env.PL.prepare(`SELECT m.id, m.group_id FROM members m WHERE m.active=1 AND ${MINE}`)
     .bind(accountId)
     .all<{ id: string; group_id: string }>();
-  return reachOf(env.PL, ms.results);
+  const [at, invited] = await Promise.all([reachOf(env.PL, ms.results), guestTargets(env, accountId)]);
+  return { ...at, targets: [...at.targets, ...invited] };
 }
 /**
  * What a person of one of my groups reaches, for « See as… »: with their account, everywhere they belong; without one
- * yet, as that member alone.
+ * yet, as that member alone. The same for a guest; one who has not accepted, as they would see it: whether the address has an
+ * account is not said.
  */
 export async function reachOfMember(env: Env, me: Account, memberId: string): Promise<Reach> {
+  if (memberId.startsWith(GUEST)) {
+    const account = await guestOfMine(env, me, memberId);
+    return account ? await reach(env, account) : { groups: [], members: [], targets: [memberId] };
+  }
   const { member, account } = await memberOfMine(env, me, memberId);
   const all = account ? await reach(env, account) : null;
   return all?.members.includes(member.id) ? all : reachOf(env.PL!, [member]);
@@ -153,7 +173,7 @@ export function sharesAsked(raw: unknown): { kind: ShareKind; id: string; journa
   return [...out.values()];
 }
 /**
- * The group each of these is in: one of my groups, or a family or an active person of one. Anything in a group that is not
+ * The group each of these is in: one of my groups, or a family or an active person of one; or none, for a guest of mine. Anything in a group that is not
  * mine is refused; a family or a person no longer in Potluck is left out.
  */
 export async function targetsOfMine(env: Env, me: Account, wanted: Map<string, ShareKind>): Promise<Map<string, string>> {
@@ -167,6 +187,11 @@ export async function targetsOfMine(env: Env, me: Account, wanted: Map<string, S
     out.set(target, group_id);
   };
   for (const g of ids('group')) add(g, g);
+  if (ids('guest').length) {
+    const guests = await guestsOf(env, me.id);
+    // One who left, or whose invitation is over, is left out like a person no longer in Potluck.
+    for (const id of ids('guest')) if (guests.has(id)) out.set(id, GUEST);
+  }
   for (const [kind, sql] of [
     ['family', 'SELECT id, group_id FROM families WHERE id'],
     ['member', 'SELECT id, group_id FROM members WHERE active=1 AND in_memory=0 AND id'],
@@ -183,7 +208,7 @@ export async function chosenShares(env: Env, me: Account, dreamId: string, raw: 
   const asked = sharesAsked(raw),
     groups = await targetsOfMine(env, me, new Map(asked.map(x => [x.id, x.kind])));
   return asked.flatMap(({ kind, id, journal }) =>
-    groups.has(id) ? [{ dream_id: dreamId, kind, target: id, group_id: groups.get(id)!, journal }] : [],
+    groups.has(id) ? [{ dream_id: dreamId, kind: written(kind), target: id, group_id: groups.get(id)!, journal }] : [],
   );
 }
 /**
@@ -250,8 +275,11 @@ export async function shareViews(env: Env, owner: string, lang: Lang): Promise<M
     for (const x of (await env.PL.prepare(`SELECT id, name FROM ${from} id ${inJson}`).bind(ids).all<{ id: string; name: string }>())
       .results)
       names.set(x.id, x.name);
-  const cmp = new Intl.Collator(locale(lang)).compare;
+  const cmp = new Intl.Collator(locale(lang)).compare,
+    guests = rows.some(r => r.target.startsWith(GUEST)) ? await guestsOf(env, owner) : new Map<string, GuestView>();
   for (const r of rows) {
+    const guest = guests.get(r.target);
+    if (guest) out.set(r.dream_id, [...(out.get(r.dream_id) ?? []), { kind: 'guest', group: '', journal: !!r.journal, ...guest }]);
     const name = names.get(r.target),
       group = names.get(r.group_id);
     if (name && group)

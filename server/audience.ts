@@ -5,7 +5,7 @@ import type { AudienceResult, JournalInput, ShareInput, ShareKind } from '../sha
 import { AUDIENCES, LIMITS, type Audience } from '../shared/dream.ts';
 import type { Lang } from 'descaps-common';
 import { needAccount } from './account.ts';
-import { shareViews, sharesAsked, targetsOfMine } from './access.ts';
+import { kindOf, shareViews, sharesAsked, targetsOfMine, written } from './access.ts';
 import type { Body, Env } from './types.ts';
 import { fail, json, now, parseList } from './util.ts';
 
@@ -53,7 +53,7 @@ async function setsIn(env: Env, me: Parameters<typeof targetsOfMine>[1], raw: un
   if (groups.size < wanted.size) fail(409, 'share.changed');
   return sets.map(s => ({
     ...s,
-    shares: s.shares.map(x => ({ kind: x.kind, target: x.id, group_id: groups.get(x.id)!, journal: x.journal })),
+    shares: s.shares.map(x => ({ kind: written(x.kind), target: x.id, group_id: groups.get(x.id)!, journal: x.journal })),
   }));
 }
 
@@ -130,7 +130,7 @@ export async function saveAudience(env: Env, req: Request, b: Body, lang: Lang):
   for (const x of steps[0].results)
     was[x.id] = [
       ...(was[x.id] ?? []),
-      { kind: x.kind, id: x.target, ...(x.journal ? { journal: { notes: parseList<string>(x.notes) } } : {}) } satisfies ShareInput,
+      { kind: kindOf(x), id: x.target, ...(x.journal ? { journal: { notes: parseList<string>(x.notes) } } : {}) } satisfies ShareInput,
     ];
   return json({ updated, done: steps.at(-1)!.results.map(d => d.id), was } satisfies AudienceResult);
 }

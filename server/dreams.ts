@@ -38,6 +38,7 @@ import {
   shareViews,
   visible,
 } from './access.ts';
+import { guestLists, renameGuest } from './guests.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
@@ -253,8 +254,16 @@ export async function sharedLists(env: Env, req: Request): Promise<Response> {
     WHERE d.owner<>? AND ${where} GROUP BY l.id ORDER BY l.name`)
     .bind(me.id, ...binds)
     .all<SharedList>();
-  const said = new Set((await unread(env, me, `d.owner<>? AND ${where}`, [me.id, ...binds])).map(x => x.list));
-  return json(rows.results.map(l => (said.has(l.id) ? { ...l, unread: true } : l)));
+  const said = new Set((await unread(env, me, `d.owner<>? AND ${where}`, [me.id, ...binds])).map(x => x.list)),
+    // The name I go by may have changed since I accepted.
+    [invited] = await Promise.all([guestLists(env, me.id), displayName(env, me).then(name => renameGuest(env, me.id, name))]);
+  return json(
+    rows.results.map(l => ({
+      ...l,
+      ...(invited.has(l.id) ? { guest: invited.get(l.id) } : {}),
+      ...(said.has(l.id) ? { unread: true } : {}),
+    })),
+  );
 }
 /** GET /api/shared/:id: what I see of someone's list; 404 when it is nothing. */
 export async function sharedList(env: Env, req: Request, id: string): Promise<Response> {

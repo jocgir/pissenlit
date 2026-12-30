@@ -102,7 +102,10 @@ test('before typing, a few; typed, any part of a name, without accents nor case;
     'Chorale',
     'Famille Tremblay',
   ]);
-  for (const t of ['samuel', 'ailleurs', 'sam@exemple.test', 'jules']) {
+  // An address says nothing of whoever has it: it is offered to be invited, no more.
+  await typed('Sam@exemple.test');
+  assert.deepEqual(await offers(), ['Inviter sam@exemple.test']);
+  for (const t of ['samuel', 'ailleurs', 'sam@exemple', 'jules']) {
     await typed(t);
     assert.deepEqual(await offers(), [], t);
   }
@@ -228,7 +231,7 @@ test('in no group any more: those it is shared with still show, and go one and a
   app.sql('PL', "UPDATE members SET active=0 WHERE id IN ('m-jules','c-jules')");
   try {
     await at('share');
-    assert.deepEqual(await page("return [chosen('#with'), q('#with .ask').hidden]"), [['p-1'], true]);
+    assert.deepEqual(await page("return [chosen('#with'), q('#with .ask').hidden]"), [['p-1'], false]);
     await page("q('#with [data-id=p-1]').click()");
     await saved();
     assert.deepEqual(await shares(), []);
