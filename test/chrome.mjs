@@ -73,7 +73,7 @@ const TOOLS = `(() => {
   window.edit = async t => { (await until(() => entry(t))).click(); await tap('a[href^="#edit"]'); await until(() => q('#why')); };
   window.add = async (title, text) => { await tap('a[href="#new&c=garden"]'); await until(() => q('#why')); type('#title', title); type('#why', text); };
   window.go = async (h, s) => { location.hash = h; return until(() => q(s)); };
-  window.save = () => q('#dreamForm .btn').click();
+  window.save = () => q('#dreamForm .btn:not([type=button])').click();
   window.drafts = () => document.querySelectorAll('[data-resume]').length;
 })();`;
 /** Opens an address, and waits until these are on the page. */

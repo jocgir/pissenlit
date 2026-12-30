@@ -22,7 +22,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   choisisse une. Les réglages rendent les deux plus rapides, plus lentes ou immobiles, sur cet appareil.
 - **Un journal** par rêve, pour son propriétaire seulement.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
-  reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse.
+  reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse. « Coller une photo » le fait
+  sur un téléphone ou une tablette, lu au toucher seulement; si seule une adresse a été copiée, il le dit et ne va rien chercher.
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de

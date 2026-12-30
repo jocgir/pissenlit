@@ -21,7 +21,7 @@ import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { bindNew, categoryOptions, NEW } from './category.ts';
 import { discard } from './inbox.ts';
-import { dropHint, put, takePhotos } from './drop.ts';
+import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
 import { askInto, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
@@ -176,7 +176,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   }
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}">${esc(e.why)}</textarea>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
-  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple>${dropHint()}`}
+  ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}
   <p class="notice mt" id="apart" hidden></p>
   ${audienceField(o.list, audience, `${groups.length ? radio('some', audience, h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>`)}
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
@@ -276,7 +276,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
       });
   f.onsubmit = ev => {
     ev.preventDefault();
-    void busy($<HTMLButtonElement>('.btn', f), async () => {
+    void busy($<HTMLButtonElement>('.btn:not([type=button])', f), async () => {
       const now = input(done);
       if (isLocked(now.category) && !mine()) {
         const into = await askInto();

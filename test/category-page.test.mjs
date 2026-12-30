@@ -37,11 +37,11 @@ test("a draft from before keeps the dream in my category; the app's, chosen toda
   await page(`localStorage.setItem('pissenlit-draft:${id}', JSON.stringify({ category: 'travel', why: 'Pour le vent' }))`);
   await open('#edit=' + id, '#why');
   assert.deepEqual(await page("return [q('#category').value, q('#why').value]"), [c, 'Pour le vent']);
-  await page("q('#dreamForm .btn').click(); await until(() => location.hash.startsWith('#d='))");
+  await page("q('#dreamForm .btn:not([type=button])').click(); await until(() => location.hash.startsWith('#d='))");
   assert.deepEqual([(await find(id)).custom?.id, (await find(id)).why], [c, 'Pour le vent']);
   await open('#edit=' + id, '#why');
   await page(
-    "q('#category').value = 'travel'; q('#category').dispatchEvent(new Event('input', { bubbles: true })); q('#dreamForm .btn').click(); await until(() => location.hash.startsWith('#d='))",
+    "q('#category').value = 'travel'; q('#category').dispatchEvent(new Event('input', { bubbles: true })); q('#dreamForm .btn:not([type=button])').click(); await until(() => location.hash.startsWith('#d='))",
   );
   assert.equal((await find(id)).custom, null);
 });
