@@ -348,3 +348,53 @@ test('the migration only adds: what was there is as it was, and the code from be
     INSERT INTO dream_reads VALUES ('b','x',1); DELETE FROM dreams WHERE id='b'`);
   for (const t of ['dream_messages', 'dream_reads']) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0);
 });
+
+test('the discussion and the shared journal each go by their own rule', async () => {
+  const id = await plant('Deux règles', { audience: 'some', shares: [{ ...person('m-fan'), journal: { notes: [] } }, person('m-lea')] });
+  const { link } = await ok('PUT', '/list/link', { on: true }, JULES);
+  await ok('POST', `/dreams/${id}/notes`, { text: 'Note ouverte', readers: ['m-fan'] }, JULES);
+  await ok('POST', `/dreams/${id}/notes`, { text: 'Note à moi', alone: true }, JULES);
+  await say(id, 'Un message', JULES);
+  // Both see the dream and talk about it; only Fanny reads the note opened to her, and neither the one kept.
+  for (const [who, notes] of [
+    [FANNY, ['Note ouverte']],
+    [LEA, undefined],
+  ]) {
+    const d = await seen(id, who);
+    assert.deepEqual([d.journal?.map(x => x.text), d.unread, d.listUnread], [notes, true, true]);
+    assert.deepEqual(texts(await talk(id, who)), ['Un message']);
+    assert.ok(!/Note/.test(JSON.stringify(await talk(id, who))), 'no note in the discussion');
+    assert.ok(!/Un message/.test(JSON.stringify(d)), 'no message with the dream');
+  }
+  assert.equal(await seen(id, MAX), undefined);
+  await shut(id, MAX);
+  // Closing the discussion leaves the journal as it was.
+  await ok('PUT', `/dreams/${id}/talk`, { closed: true }, JULES);
+  assert.deepEqual(
+    (await seen(id, FANNY)).journal.map(x => x.text),
+    ['Note ouverte'],
+  );
+  await ok('PUT', `/dreams/${id}/talk`, { closed: false }, JULES);
+  // The secret link gives neither, even of a dream it shows.
+  await ok('PUT', '/list', { shares: [{ ...person('m-fan'), journal: { notes: [] } }] }, JULES);
+  await ok('PUT', `/dreams/${id}`, { audience: 'list' }, JULES);
+  await ok('POST', `/dreams/${id}/notes`, { text: 'Note de la liste', readers: ['m-fan'] }, JULES);
+  const by = (await ok('GET', '/link/' + link)).dreams.find(d => d.id === id);
+  assert.ok(by && !('journal' in by) && !('unread' in by) && !('own' in by));
+  // Léa has lost the dream, and with it both; private again, nobody has either.
+  assert.equal(await seen(id, LEA), undefined);
+  await shut(id, LEA);
+  assert.deepEqual(
+    (await seen(id, FANNY)).journal.map(x => x.text),
+    ['Note de la liste'],
+  );
+  await ok('PUT', `/dreams/${id}`, { audience: 'private' }, JULES);
+  assert.equal(await seen(id, FANNY), undefined);
+  await shut(id, FANNY);
+  assert.equal((await own(id)).own.notes.length, 3);
+  // Erased for good, nothing of either stays.
+  assert.equal((await erase(id, { talk: (await own(id)).own.talk.last })).status, 200);
+  assert.deepEqual([kept(id).length, app.sql('DB', `SELECT id FROM dream_notes WHERE dream_id='${id}'`).length], [0, 0]);
+  await ok('PUT', '/list', { shares: [] }, JULES);
+  await ok('PUT', '/list/link', { on: false }, JULES);
+});

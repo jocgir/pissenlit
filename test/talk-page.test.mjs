@@ -244,3 +244,44 @@ test('a whole category: how many messages go is said, and those that come later 
   assert.deepEqual(kept('Lot'), []);
   assert.equal(app.sql('DB', `SELECT id FROM dreams WHERE id='${D.Lot}'`).length, 0);
 });
+
+test('the discussion and the shared journal each say who reads them, and keep what is typed', { skip }, async () => {
+  await plant('Ensemble', {
+    audience: 'some',
+    shares: [
+      { kind: 'group', id: 'PG' },
+      { kind: 'member', id: 'm-fanny', journal: { notes: [] } },
+    ],
+  });
+  await call('POST', `/dreams/${D.Ensemble}/notes`, { text: 'Ma note', readers: ['m-fanny'] });
+  await say('Ensemble', 'Un message');
+  await visit(`${site}/#d=${D.Ensemble}`, '#say');
+  const names = new Intl.ListFormat('fr').format(['Famille Tremblay', 'Fanny']);
+  assert.deepEqual(await page("return [q('#sayTo').textContent, q('#noteTo').textContent]"), [
+    fr('talk.readByOwn', { names, name: 'Jules' }),
+    fr('note.will', { names: 'Fanny' }),
+  ]);
+  assert.ok(await page("return !q('#talk').contains(q('#addNote')) && !!(q('#talk').compareDocumentPosition(q('#addNote')) & 4)"));
+  assert.ok(await page("return !q('#talk').textContent.includes('Ma note')"));
+  assert.ok((await wide()) <= 0);
+  // A note sent leaves the message being written, and the other way round.
+  await page(`type('#say textarea', 'Pas fini'); type('#addNote textarea', 'Autre note'); q('#addNote button').click();
+    await until(() => document.querySelectorAll('.note').length === 2 && q('#say'))`);
+  assert.equal(await page("return q('#say textarea').value"), 'Pas fini');
+  await page(
+    `type('#addNote textarea', 'En cours'); q('#say button').click(); await until(() => document.querySelectorAll('.said').length === 2)`,
+  );
+  assert.equal(await page("return q('#addNote textarea').value"), 'En cours');
+  assert.deepEqual(kept('Ensemble'), ['Un message', 'Pas fini']);
+  // For Fanny, two sections apart.
+  await as('t-fanny');
+  await visit(`${site}/#l=${list}&d=${D.Ensemble}`, '#say');
+  assert.deepEqual(
+    await page(
+      "return [q('#talk').querySelectorAll('.note').length, document.querySelectorAll('.note').length, q('main').textContent.includes('Un message')]",
+    ),
+    [0, 2, true],
+  );
+  assert.ok(await page(`return q('main').textContent.includes(${JSON.stringify(fr('journal.given'))})`));
+  assert.ok((await wide()) <= 0);
+});

@@ -25,7 +25,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all; a heavier one may be kept as
   its first frame, if one says yes. They are sent as they are, without their comments or XMP, and stay still wherever nothing
   is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP is added as its first frame.
-- **A journal** per dream, for its owner alone.
+- **A journal** per dream, for its owner alone unless they share it: per person or group, the notes to come or all of them; a note may stay for oneself alone.
 - **A discussion** per shared dream, under its steps: its owner and the signed-in people who see the dream read it and write
   in it, words only. A dot marks the tile of a dream with a message not read yet; no email, no notification. See below.
 - **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
@@ -50,7 +50,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 | for certain people | yes | no | yes | no |
 | private, to sort, or deleted | yes | no | no | no |
 
-A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal never leaves for anyone else. Who is in a group is read at each request:
+A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal goes to someone else only when a share that shows them the dream says so (`dream_shares.journal`), which none does at first, and then only the notes its owner opened to that share (`dream_note_readers`): those written with it on screen, or chosen since. A dream made visible later, or to others, opens none by itself. When several shares reach the same person, one that gives a note is enough. The secret link never gives any. Who is in a group is read at each request:
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
 
