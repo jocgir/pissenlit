@@ -100,8 +100,8 @@ const FAR = 70;
 const FAST = 0.5;
 /** A finger that stays longer before it moves selects text, or opens a menu. */
 const PRESS = 400;
-/** Where a slide is something else's: the photos', a field's. */
-const TAKEN = '[data-strip], .steps-row, .marks, input, textarea, select, [contenteditable]';
+/** Where a slide is something else's: the photos', those being put in order, a field's. */
+const TAKEN = '[data-strip], [data-order], .steps-row, .marks, input, textarea, select, [contenteditable]';
 
 /** What a dream's page does with them. `busy`: why it is not to be left now, if so. */
 export function bindSteps(p: Place, busy: () => string): void {

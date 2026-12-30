@@ -1070,23 +1070,104 @@ dialog[data-over] {
   padding: 10px 0;
 }
 .arrange ol {
-  list-style: none;
-  margin: 8px 0 0;
-  padding: 0;
-}
-.arrange li {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 14px 12px;
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
 }
 .arrange .ph {
   border-radius: 12px;
 }
 .arrange .row {
+  flex-wrap: nowrap;
+  justify-content: space-between;
   gap: 2px;
+  margin-top: 4px;
+}
+.arrange .chip {
+  min-width: 0;
+  padding: 0 12px;
+}
+/* The main photo is the first one, wherever it comes from; while one is held, its place says so, and so does it. */
+.arrange .tag {
+  display: none;
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  max-width: calc(100% - 12px);
+  background: var(--sun);
+  color: var(--night);
+}
+.arrange ol:has(> [data-place]:nth-child(1 of :not([data-held]))) > [data-held] .tag,
+.arrange li:nth-child(1 of :not([data-held])) .tag {
+  display: block;
+  visibility: visible;
+}
+/* What is put in order by drag and drop (order.ts). */
+[data-order] {
+  position: relative;
+}
+[data-order] > * {
+  position: relative;
+  cursor: grab;
+  /* A long press picks up: neither the menu of an image nor a selection. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-order] img {
+  -webkit-user-drag: none;
+}
+[data-order] > [data-held] {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 50;
+  margin: 0;
+  border-color: transparent;
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 6px var(--bg),
+    0 8px 28px 6px #0007;
+}
+[data-place] {
+  border-radius: 12px;
+  outline: 3px dashed var(--tick);
+  outline-offset: -1px;
+  background: var(--tint);
+}
+[data-place] * {
+  visibility: hidden;
+}
+[data-holding],
+[data-holding] * {
+  cursor: grabbing !important;
+}
+/* The same without the gesture: for the keyboard, where it shows, and for screen readers. */
+.moves {
+  position: absolute;
+  z-index: 1;
+  inset: 4px 4px auto auto;
+  display: flex;
+  border-radius: 24px;
+  background: var(--bg);
+  box-shadow: 0 2px 10px #0005;
+}
+.moves:not(:focus-within) {
+  inset: 4px auto auto 4px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.grip {
+  flex: none;
+  width: 10px;
+  height: 16px;
+  color: var(--soft);
 }
 /* The categories in the settings, and the drawings to choose from */
 .cats {
@@ -1103,8 +1184,8 @@ dialog[data-over] {
   padding: 6px 0;
   border-bottom: 1px solid var(--line);
 }
-.cats li > :first-child {
-  flex: 1 1 170px;
+.cats li > :is(.chk, .own) {
+  flex: 1 1 150px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -1112,6 +1193,9 @@ dialog[data-over] {
   gap: 2px;
   flex-wrap: nowrap;
   margin-inline-start: auto;
+}
+.cats .chk {
+  cursor: inherit;
 }
 .cats .own {
   display: flex;
