@@ -708,7 +708,9 @@ function caretAt(el: Element, x: number, y: number): number | undefined {
 document.addEventListener('click', e => {
   if (!page || e.defaultPrevented || !(e.target instanceof Element)) return;
   const on = e.target,
-    place = on.closest<HTMLElement>('main [data-field]'),
+    // The line of a step is all its own, but for its box: beside a short one too, it is what is touched.
+    line = on.closest('.steps .chk'),
+    place = on.closest<HTMLElement>('main [data-field]') ?? (line && $('[data-field]', line)),
     was = press;
   press = null;
   if (on.closest('.inplace, dialog')) return;
@@ -731,7 +733,7 @@ document.addEventListener('click', e => {
   const says = on.closest('[data-says]') ?? $('[data-says]', place),
     r = says?.getBoundingClientRect();
   if (!says || !r) return;
-  if (!says.contains(on) && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
+  if (!line && !says.contains(on) && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
   open(key, says.childElementCount ? undefined : caretAt(says, e.clientX, e.clientY));
 });
 // Before the next page is drawn (main.ts): what is typed goes on its way, and waits in its draft if it cannot.

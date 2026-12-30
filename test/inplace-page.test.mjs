@@ -251,6 +251,87 @@ test('a step, a note, and the box that ticks', { skip }, async () => {
   assert.deepEqual([notes.length, notes[0].id, notes[0].text], [1, note, 'Note revue']);
 });
 
+/** Presses a point of a step's line: `x` of the way between its words' pencil and its end, `y` pixels from its top. */
+async function beside(n, x, y, by) {
+  const line = `document.querySelectorAll('.steps .chk')[${n}]`;
+  await center(line);
+  await middle(line);
+  const p = await page(
+    `const r = ${line}.getBoundingClientRect(), from = ${line}.querySelector('.pen').getBoundingClientRect().right; return { x: from + (r.right - from) * ${x}, y: r.y + ${y} }`,
+  );
+  if (by === 'finger') {
+    await touch('touchStart', p);
+    await touch('touchEnd');
+  } else {
+    await mouse('mousePressed', p);
+    await mouse('mouseReleased', p);
+  }
+  await sleep(150);
+}
+test('a step opens wherever its line is touched, beside its words too; its box only ticks', { skip }, async () => {
+  for (const by of ['finger', 'mouse']) {
+    await size(by === 'finger' ? 375 : 1200, 760);
+    for (const [x, y] of [
+      [0.5, 23],
+      [0.5, 2],
+      [0.5, 44],
+    ]) {
+      await beside(1, x, y, by);
+      assert.equal(await opened(), 'step:1:Partir', `${by} ${x} ${y}`);
+      await key('Escape');
+      await shut();
+    }
+  }
+  await beside(1, 0.5, 23, 'mouse');
+  await put('step:1', 'Partir tôt');
+  await key('Enter');
+  await shut();
+  await click("document.querySelectorAll('.steps .tick')[0]");
+  await page('await settled()');
+  assert.equal(await opened(), null);
+  assert.deepEqual((await now()).steps, [
+    { text: 'Choisir', done: true },
+    { text: 'Partir tôt', done: false },
+  ]);
+  // What is beside another text is not that text: only a step has a line of its own.
+  const p = await page(`const r = ${at('title')}.getBoundingClientRect(); return { x: r.right - 5, y: r.y + r.height / 2 }`);
+  await mouse('mousePressed', p);
+  await mouse('mouseReleased', p);
+  await sleep(150);
+  assert.equal(await opened(), null);
+});
+
+test('the steps of a dream come true: their words are changed, and nothing else', { skip }, async () => {
+  const steps = [
+    { text: 'Choisir', done: true },
+    { text: 'Partir', done: false },
+  ];
+  for (const more of [{}, { again: true }]) {
+    await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', steps, ...more });
+    await open();
+    assert.deepEqual(
+      await page("return ['[data-grip]', '[data-unstep]', '#addStep', '.steps input:not(:disabled)'].map(s => document.querySelectorAll(s).length)"),
+      [0, 0, 0, 0],
+    );
+    await click("document.querySelectorAll('.steps .tick')[1]");
+    assert.equal(await opened(), null);
+    await finger(says('step:1'));
+    assert.equal(await opened(), 'step:1:Partir');
+    await put('step:1', 'Partir tôt');
+    await key('Enter');
+    await shut();
+    const d = await now();
+    assert.deepEqual([d.status, d.steps], ['done', [steps[0], { text: 'Partir tôt', done: false }]]);
+    await toast('Enregistré');
+    await page("q('#toast button').click()");
+    await toast('redevenu comme avant');
+    assert.deepEqual((await now()).steps, steps);
+    await pen('step:0');
+    await key('Escape');
+    await shut();
+  }
+});
+
 test('the memory of a dream come true: its day, thanks to whom, the words', { skip }, async () => {
   await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', memory: 'Le vent' });
   await open();

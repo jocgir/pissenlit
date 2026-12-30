@@ -2128,6 +2128,9 @@ body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, di
   flex: 1;
   margin: 0;
 }
+.steps .chk:has(> .field) {
+  cursor: text;
+}
 .steps .tick {
   display: grid;
   place-items: center;
@@ -2136,6 +2139,9 @@ body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, di
   height: 46px;
   margin: -4px -11px;
   cursor: pointer;
+}
+.steps .tick:has(:disabled) {
+  cursor: default;
 }
 .steps .tick:has(:checked) + .field [data-says] {
   text-decoration: line-through;

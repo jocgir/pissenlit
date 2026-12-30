@@ -80,13 +80,14 @@ async function turn(d: Dream, photos: Photo[]): Promise<void> {
 }
 const lines = (s: string): string => `<p class="text" data-says>${esc(s)}</p>`;
 
+/** `own`: they are ticked, moved, added, removed; `f`: their words are changed, which those of a dream come true still are. */
 const steps = (d: Dream, own: boolean, f?: Fields): string =>
   `<section><h2>${h('dream.steps')}</h2><ul class="steps" ${own && d.steps.length > 1 ? 'data-order="grip"' : ''}>${d.steps
     .map(
       (s, i, all) =>
         `<li>${own ? stepHandle(s, i, all) : ''}${
           f
-            ? `<div class="chk"><label class="tick"><input type="checkbox" data-step="${i}" aria-label="${esc(s.text)}" ${s.done ? 'checked' : ''}></label>${editable(f.steps[i], `<span data-says>${esc(s.text)}</span>`)}</div>`
+            ? `<div class="chk"><label class="tick"><input type="checkbox" data-step="${i}" aria-label="${esc(s.text)}" ${s.done ? 'checked' : ''} ${own ? '' : 'disabled'}></label>${editable(f.steps[i], `<span data-says>${esc(s.text)}</span>`)}</div>`
             : `<label class="chk"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''} disabled><span>${esc(s.text)}</span></label>`
         }${own ? `<button type="button" class="x" data-unstep="${i}" aria-label="${h('dream.removeStep', { name: s.text })}">×</button>` : ''}</li>`,
     )
@@ -216,7 +217,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   ${own && readDraft(d.id) ? `<p class="notice mt">${h('garden.draft')} <a href="#edit=${encodeURIComponent(d.id)}">${h('garden.draftResume')}</a></p>` : ''}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}</div>` : ''}
   ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}${d.own!.oddsShown ? ` ${h('odds.alsoSeen')}` : ''}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}
-  ${(own && !done) || d.steps.length ? steps(d, own && !done, done ? undefined : fields) : ''}
+  ${(own && !done) || d.steps.length ? steps(d, own && !done, fields) : ''}
   ${talkPlace(p, d)}
   ${own ? '' : given(d)}${
     fields
