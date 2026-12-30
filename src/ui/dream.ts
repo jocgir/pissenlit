@@ -1,4 +1,4 @@
-// A dream's page: its picture, since when, its steps; for its owner, the journal, who sees it, and the day it comes true.
+// A dream's page: its picture, since when, its steps, its discussion (talk.ts); for its owner, the journal, who sees it, and the day it comes true.
 import type { Dream, DreamInput, ListView, Photo } from '../../shared/api.ts';
 import { placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast, val } from './dom.ts';
@@ -18,6 +18,7 @@ import { arrange, gallery } from './gallery.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, href, MINE, removeNote, update, type Place } from './store.ts';
+import { bindTalk, talkPlace } from './talk.ts';
 import { bindSteps, skip, steps as ways } from './trail.ts';
 import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
@@ -162,6 +163,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   ${done ? '' : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${d.due ? ` · ${esc(d.due)}` : ''}</p>`}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
+  ${talkPlace(p, d)}
   ${own ? `${journal(d)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(secret ? gardenSees(d) : whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
 
   // Which drawing of the page this is.
@@ -196,6 +198,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       void turn(dream ? { ...d, memoryPhotos: [] } : d, shown(d));
       if (own) arrange($('#arrange'), d, shown(d), arranged);
     };
+  bindTalk(p, d, list);
   const here = location.hash;
   if (!own) return;
   /** Draws the page again with the dream as the server has it now, unless it was left meanwhile. */

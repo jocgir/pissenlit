@@ -60,6 +60,27 @@ export interface Note {
   text: string;
   created: string;
 }
+/** A message of a dream's discussion. `name`: whoever wrote it, the only thing said of them. */
+export interface Message {
+  id: string;
+  name: string;
+  text: string;
+  created: string;
+  /** Written by whoever asks. */
+  mine: boolean;
+}
+/** GET /api/dreams/:id/talk, the oldest first, and what every change to it answers. */
+export interface TalkView {
+  messages: Message[];
+  /** False for its owner alone, once nobody else sees the dream: nobody writes then. */
+  shared: boolean;
+  closed: boolean;
+}
+/** How many messages a dream of mine has, and the id of the last one. */
+export interface TalkState {
+  count: number;
+  last: string;
+}
 /** A photo's address, and its credit if it has one. */
 export interface Photo {
   id: string;
@@ -87,8 +108,10 @@ export interface Dream {
   photos: Photo[];
   memoryPhotos: Photo[];
   created: string;
-  /** What only its owner gets. */
-  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string };
+  /** Someone else's message there that I have not seen. */
+  unread?: boolean;
+  /** What only its owner gets. `talk`: when it has messages. */
+  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string; talk?: TalkState };
 }
 /** A category of a list. `name`: null for the app's own name; `drawing`: null for the app's categories. */
 export interface CategoryView {
@@ -121,12 +144,16 @@ export interface EraseInput {
   updated: string;
   notes: string[];
   photos: string[];
+  /** The last message its owner accepted to lose with it, null or absent for none: with one after it, it is not erased. */
+  talk?: string | null;
 }
 /** A list shared with me. */
 export interface SharedList {
   id: string;
   name: string;
   count: number;
+  /** A message I have not seen, on one of its dreams. */
+  unread?: boolean;
 }
 export interface Deleted {
   id: string;

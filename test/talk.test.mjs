@@ -1,0 +1,304 @@
+// The discussion of a shared dream (server/talk.ts): who reads it and writes in it, and what becomes of it when the dream is
+// closed, private again, in the bin, brought back, erased, done, or gone into a locked category. Made-up people.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp } from './server.mjs';
+import { readdirSync, readFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
+import { LIMITS } from '../shared/dream.ts';
+
+let app;
+const JULES = 't-jules',
+  FANNY = 't-fan',
+  LEA = 't-lea',
+  MAX = 't-max',
+  SAM = 't-sam';
+before(async () => {
+  // Jules, Fanny, Léa and Max are in the Tremblay group; Sam is in none.
+  app = await startApp(
+    ['jules', 'fan', 'lea', 'max', 'sam'],
+    `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
+    INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fan','PG','Fanny','fan@exemple.test',NULL,0,1,0,$NOW),
+      ('m-lea','PG','Léa','lea@exemple.test',NULL,0,1,0,$NOW), ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,$NOW);`,
+  );
+});
+after(() => app?.stop());
+// So many messages in a minute: each test starts anew.
+beforeEach(() => app.sql('DB', "UPDATE dream_messages SET created='2020-01-01T00:00:00.000Z'"));
+
+async function api(method, path, body, who) {
+  const headers = { 'content-type': 'application/json', 'accept-language': 'fr', ...(who ? { cookie: `pl_session=${who}` } : {}) };
+  const r = await fetch(app.base + '/api' + path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json().catch(() => null) };
+}
+const ok = async (...args) => {
+  const r = await api(...args);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return r.body;
+};
+const no = async (status, code, ...args) => {
+  const r = await api(...args);
+  assert.equal(r.status, status, JSON.stringify(r.body));
+  assert.equal(r.body.code, code);
+};
+const person = id => ({ kind: 'member', id });
+const some = (...ids) => ({ audience: 'some', shares: ids.map(person) });
+const plant = async (title, more = some('m-fan', 'm-lea'), who = JULES) =>
+  (await ok('POST', '/dreams', { title, category: 'joy', since: { kind: 'unknown', at: null }, ...more }, who)).id;
+const say = (id, text, who) => ok('POST', `/dreams/${id}/talk`, { text }, who);
+const talk = (id, who) => ok('GET', `/dreams/${id}/talk`, null, who);
+const texts = t => t.messages.map(m => m.text);
+const kept = id => app.sql('DB', `SELECT text FROM dream_messages WHERE dream_id='${id}' ORDER BY pos`).map(m => m.text);
+const reads = id => app.sql('DB', `SELECT account FROM dream_reads WHERE dream_id='${id}'`).length;
+const own = async id => (await ok('GET', '/list', null, JULES)).dreams.find(d => d.id === id);
+/** The dream as someone else gets it, or undefined. */
+const seen = async (id, who) => {
+  for (const l of await ok('GET', '/shared', null, who)) {
+    const d = (await ok('GET', '/shared/' + l.id, null, who)).dreams.find(x => x.id === id);
+    if (d) return { ...d, listUnread: l.unread };
+  }
+};
+/** Every way to reach a discussion is closed, and says no more than for a dream that does not exist. */
+async function shut(id, who, status = 404, code = 'dream.notFound') {
+  const m = app.sql('DB', `SELECT id FROM dream_messages WHERE dream_id='${id}'`)[0]?.id ?? 'x';
+  const before = kept(id);
+  await no(status, code, 'GET', `/dreams/${id}/talk`, null, who);
+  await no(status, code, 'POST', `/dreams/${id}/talk`, { text: 'Coucou' }, who);
+  await no(status, code, 'PUT', `/dreams/${id}/talk`, { closed: true }, who);
+  await no(status, code, 'PUT', `/dreams/${id}/talk/read`, { last: m }, who);
+  await no(status, code, 'DELETE', `/dreams/${id}/talk/${m}`, null, who);
+  assert.deepEqual(kept(id), before);
+}
+const erase = async (id, talk) => {
+  const d = await own(id);
+  return api('POST', `/dreams/${id}/erase`, { updated: d.own.updated, notes: d.own.notes.map(n => n.id), photos: [], ...talk }, JULES);
+};
+
+test('those who see a shared dream talk about it; nobody else, and nobody learns who sees it', async () => {
+  const id = await plant('Les aurores');
+  await say(id, ' Moi aussi! ', FANNY);
+  const t = await say(id, 'On y va?', JULES);
+  assert.deepEqual(texts(t), ['Moi aussi!', 'On y va?']);
+  assert.deepEqual(
+    t.messages.map(m => [m.name, m.mine]),
+    [
+      ['Fanny', false],
+      ['Jules', true],
+    ],
+  );
+  // Léa sees the dream and has said nothing: nobody is told of her.
+  for (const who of [JULES, FANNY]) assert.ok(!/Léa|m-lea|acc-/.test(JSON.stringify(await talk(id, who))));
+  const l = await talk(id, LEA);
+  assert.deepEqual(Object.keys(l).sort(), ['closed', 'messages', 'shared']);
+  assert.deepEqual(Object.keys(l.messages[0]).sort(), ['created', 'id', 'mine', 'name', 'text']);
+  assert.ok(!('own' in (await seen(id, FANNY))), 'nor the count that its owner gets');
+  for (const who of [MAX, SAM]) await shut(id, who);
+  await shut(id, null, 401, 'account.loginRequired');
+  await shut('nope', FANNY);
+});
+
+test('never by the secret link, even for a dream it shows', async () => {
+  const id = await plant('Par le lien', { audience: 'list' });
+  const { link } = await ok('PUT', '/list/link', { on: true }, JULES);
+  // Nobody signed in sees it: there is nobody to talk to, and its owner does not write alone.
+  await no(409, 'talk.notShared', 'POST', `/dreams/${id}/talk`, { text: 'Seul' }, JULES);
+  await ok('PUT', '/list', { shares: [person('m-fan')] }, JULES);
+  await say(id, 'Un mot de Fanny', FANNY);
+  const l = await ok('GET', '/link/' + link);
+  assert.ok(l.dreams.some(d => d.id === id));
+  assert.ok(!/Fanny|unread|talk/.test(JSON.stringify(l)));
+  assert.equal((await api('GET', `/link/${link}/dreams/${id}/talk`)).status, 404);
+  await shut(id, null, 401, 'account.loginRequired');
+  // Whoever has the link and an account does not see the dream for that.
+  await shut(id, SAM);
+  await ok('PUT', '/list', { shares: [] }, JULES);
+  await shut(id, FANNY);
+});
+
+test('not on a dream that is private or to sort', async () => {
+  for (const more of [{ audience: 'private' }, { ...some('m-fan'), inbox: true }, { audience: 'some', shares: [] }]) {
+    const id = await plant('À moi', more);
+    assert.deepEqual(await talk(id, JULES), { messages: [], shared: false, closed: false });
+    await no(409, 'talk.notShared', 'POST', `/dreams/${id}/talk`, { text: 'Seul' }, JULES);
+    await shut(id, FANNY);
+  }
+});
+
+test('words only, kept as they are; too long, empty or not text, they are refused', async () => {
+  const id = await plant('Du texte');
+  const html = '<img src=x onerror="alert(1)"> & \'<b>gras</b>\'';
+  assert.deepEqual(texts(await say(id, html, FANNY)), [html]);
+  for (const text of ['  ', null, 12, { a: 1 }, ['x']]) await no(400, 'dream.bad', 'POST', `/dreams/${id}/talk`, { text }, FANNY);
+  await no(400, 'talk.tooLong', 'POST', `/dreams/${id}/talk`, { text: 'x'.repeat(LIMITS.message + 1) }, FANNY);
+  await say(id, 'x'.repeat(LIMITS.message), FANNY);
+  assert.equal(kept(id).length, 2);
+});
+
+test('each erases their own messages; the owner, any one, on their own dream only', async () => {
+  const id = await plant('Effacer'),
+    other = await plant('Autre rêve');
+  const f = (await say(id, 'De Fanny', FANNY)).messages[0].id;
+  await say(id, 'De Léa', LEA);
+  const j = (await say(id, 'De Jules', JULES)).messages[2].id;
+  // Not one's own, or through another dream: nothing goes.
+  assert.equal((await ok('DELETE', `/dreams/${id}/talk/${f}`, null, LEA)).messages.length, 3);
+  assert.equal((await ok('DELETE', `/dreams/${id}/talk/${j}`, null, FANNY)).messages.length, 3);
+  await ok('DELETE', `/dreams/${other}/talk/${f}`, null, JULES);
+  const hers = await plant('De Léa', some('m-jules', 'm-fan'), LEA);
+  await ok('DELETE', `/dreams/${hers}/talk/${f}`, null, LEA);
+  assert.deepEqual(kept(id), ['De Fanny', 'De Léa', 'De Jules']);
+  assert.deepEqual(texts(await ok('DELETE', `/dreams/${id}/talk/${f}`, null, FANNY)), ['De Léa', 'De Jules']);
+  const l = (await talk(id, JULES)).messages[0].id;
+  assert.deepEqual(texts(await ok('DELETE', `/dreams/${id}/talk/${l}`, null, JULES)), ['De Jules']);
+});
+
+test('its owner alone closes the discussion: read, no longer written, and one still erases one’s own', async () => {
+  const id = await plant('Fermée');
+  const f = (await say(id, 'Avant', FANNY)).messages[0].id;
+  await no(404, 'dream.notFound', 'PUT', `/dreams/${id}/talk`, { closed: true }, FANNY);
+  await no(400, 'dream.bad', 'PUT', `/dreams/${id}/talk`, {}, JULES);
+  assert.equal((await ok('PUT', `/dreams/${id}/talk`, { closed: true }, JULES)).closed, true);
+  for (const who of [FANNY, JULES]) await no(409, 'talk.closed', 'POST', `/dreams/${id}/talk`, { text: 'Après' }, who);
+  assert.deepEqual(texts(await talk(id, LEA)), ['Avant']);
+  assert.equal((await ok('DELETE', `/dreams/${id}/talk/${f}`, null, FANNY)).messages.length, 0);
+  await ok('PUT', `/dreams/${id}/talk`, { closed: false }, JULES);
+  await say(id, 'Rouverte', FANNY);
+});
+
+test('a message not read marks the dream and its list, for each person, until it is read', async () => {
+  const id = await plant('Non lu'),
+    quiet = await plant('Rien de neuf');
+  assert.equal((await own(id)).unread, undefined);
+  const first = (await say(id, 'Un', FANNY)).messages[0].id;
+  assert.equal((await own(id)).unread, true);
+  assert.equal((await own(quiet)).unread, undefined);
+  const l = await seen(id, LEA);
+  assert.deepEqual([l.unread, l.listUnread], [true, true]);
+  assert.equal((await seen(id, FANNY)).unread, undefined, 'one’s own is no news');
+  const read = (last, who) => ok('PUT', `/dreams/${id}/talk/read`, { last }, who);
+  const last = (await say(id, 'Deux', FANNY)).messages[1].id;
+  await read(first, JULES);
+  assert.equal((await own(id)).unread, true, 'only up to the one seen');
+  await read(last, JULES);
+  await read(first, JULES);
+  assert.equal((await own(id)).unread, undefined, 'and it never goes back');
+  assert.equal((await seen(id, LEA)).unread, true);
+  // The last one erased, the next does not take its place among those read.
+  await ok('DELETE', `/dreams/${id}/talk/${last}`, null, FANNY);
+  await say(id, 'Trois', FANNY);
+  assert.equal((await own(id)).unread, true);
+  await no(400, 'dream.bad', 'PUT', `/dreams/${id}/talk/read`, {}, JULES);
+});
+
+test('whoever loses access reads nothing more; private again, the messages stay for the owner alone', async () => {
+  const id = await plant('Accès');
+  await say(id, 'Un secret de Fanny', FANNY);
+  await ok('PUT', '/dreams/' + id, some('m-lea'), JULES);
+  await shut(id, FANNY);
+  assert.equal(await seen(id, FANNY), undefined);
+  assert.deepEqual(texts(await talk(id, LEA)), ['Un secret de Fanny']);
+  // Out of the group, at once.
+  app.sql('PL', "UPDATE members SET active=0 WHERE id='m-lea'");
+  await shut(id, LEA);
+  app.sql('PL', "UPDATE members SET active=1 WHERE id='m-lea'");
+  await ok('PUT', '/dreams/' + id, { audience: 'private' }, JULES);
+  await shut(id, LEA);
+  const t = await talk(id, JULES);
+  assert.deepEqual([texts(t), t.shared], [['Un secret de Fanny'], false]);
+  await no(409, 'talk.notShared', 'POST', `/dreams/${id}/talk`, { text: 'Seul' }, JULES);
+  await ok('PUT', '/dreams/' + id, some('m-fan'), JULES);
+  assert.deepEqual(texts(await talk(id, FANNY)), ['Un secret de Fanny']);
+});
+
+test('done, the discussion goes on', async () => {
+  const id = await plant('Accompli');
+  await say(id, 'Bientôt', FANNY);
+  await ok('PUT', '/dreams/' + id, { status: 'done', doneOn: '2026-05-01' }, JULES);
+  assert.deepEqual(texts(await say(id, 'Bravo!', LEA)), ['Bientôt', 'Bravo!']);
+});
+
+test('in the bin, nobody reads it; brought back, it is whole; erased for good, nothing of it is left', async () => {
+  const id = await plant('Corbeille');
+  const m = (await say(id, 'Gardé', FANNY)).messages[0].id;
+  await ok('PUT', `/dreams/${id}/talk/read`, { last: m }, JULES);
+  await ok('DELETE', '/dreams/' + id, null, JULES);
+  for (const who of [JULES, FANNY]) await shut(id, who);
+  assert.ok(!(await ok('GET', '/shared', null, FANNY)).some(l => l.count > 0 && l.unread && l.name === 'Corbeille'));
+  await ok('POST', `/dreams/${id}/restore`, {}, JULES);
+  assert.deepEqual(texts(await talk(id, FANNY)), ['Gardé']);
+  assert.equal((await own(id)).unread, undefined, 'and what was read still is');
+  await ok('DELETE', '/dreams/' + id, null, JULES);
+  await ok('GET', '/list', null, JULES);
+  assert.deepEqual(kept(id), ['Gardé'], 'for thirty days');
+  app.sql('DB', `UPDATE dreams SET deleted='2020-01-01T00:00:00.000Z' WHERE id='${id}'`);
+  await ok('GET', '/list', null, JULES);
+  assert.deepEqual([kept(id), reads(id)], [[], 0]);
+});
+
+test('into a locked category: not erased while a message is there that its owner did not accept to lose', async () => {
+  const id = await plant('Vers le jardin');
+  await say(id, 'Un', FANNY);
+  const { count, last } = (await own(id)).own.talk;
+  assert.equal(count, 1);
+  // A page from before, which knows of no discussion; then one that names a message of another dream.
+  const other = await plant('Ailleurs');
+  const wrong = (await say(other, 'Ailleurs', FANNY)).messages[0].id;
+  for (const talk of [{}, { talk: null }, { talk: wrong }, { talk: ['x'] }]) assert.equal((await erase(id, talk)).status, 409);
+  // Said while the dream was being encrypted.
+  await say(id, 'Deux', LEA);
+  assert.equal((await erase(id, { talk: last })).body.code, 'dream.changed');
+  assert.deepEqual(kept(id), ['Un', 'Deux']);
+  assert.deepEqual(texts(await talk(id, FANNY)), ['Un', 'Deux'], 'and nothing else of it has changed');
+  assert.equal((await erase(id, { talk: (await own(id)).own.talk.last })).status, 200);
+  assert.deepEqual([kept(id), reads(id)], [[], 0]);
+  await shut(id, FANNY);
+  // Without a discussion, as before.
+  assert.equal((await erase(await plant('Sans un mot'), {})).status, 200);
+});
+
+test('so many messages in a minute and in a day, and so many in a discussion', async () => {
+  const id = await plant('Vite', some('m-max')),
+    two = await plant('Vite aussi', some('m-max'));
+  const fill = (dream, author, n, at) =>
+    app.sql(
+      'DB',
+      `INSERT INTO dream_messages (id,dream_id,author,name,text,created) WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM k WHERE i<${n})
+        SELECT '${author}-${at}-' || i, '${dream}', '${author}', 'X', 'x', '${at}' FROM k`,
+    );
+  for (let i = 0; i < LIMITS.messagesMinute; i++) await say(i % 2 ? id : two, `n° ${i}`, MAX);
+  await no(429, 'talk.tooFast', 'POST', `/dreams/${id}/talk`, { text: 'Encore' }, MAX);
+  await say(id, 'Un autre peut', JULES);
+  app.sql('DB', "UPDATE dream_messages SET created='2020-01-01T00:00:00.000Z' WHERE author='acc-max'");
+  await say(id, 'Plus tard', MAX);
+  fill(two, 'acc-max', LIMITS.messagesDay, new Date(Date.now() - 3_600_000).toISOString());
+  await no(429, 'talk.tooFast', 'POST', `/dreams/${id}/talk`, { text: 'Encore' }, MAX);
+  fill(id, 'acc-nobody', LIMITS.messages, '2020-01-01T00:00:00.000Z');
+  await no(400, 'talk.full', 'POST', `/dreams/${id}/talk`, { text: 'Trop' }, JULES);
+});
+
+test('the migration only adds: what was there is as it was, and the code from before still writes and erases', () => {
+  const db = new DatabaseSync(':memory:'),
+    files = readdirSync('migrations').sort(),
+    mine = files.find(f => f.startsWith('0010')),
+    run = f => db.exec(readFileSync('migrations/' + f, 'utf8'));
+  // It needs none of those that came just before it.
+  for (const f of files) if (f < '0009') run(f);
+  const add = id =>
+    db.exec(`INSERT INTO dreams (id,owner,title,category,since_kind,created,updated) VALUES ('${id}','acc','Rêve ${id}','joy','year','2020','2020');
+      INSERT INTO dream_notes (id,dream_id,text,created) VALUES ('n${id}','${id}','Une note','2020')`);
+  add('a');
+  const all = () => ['dreams', 'dream_notes', 'dream_shares', 'dream_lists'].map(t => db.prepare(`SELECT * FROM ${t}`).all());
+  const was = all();
+  run(mine);
+  const now = all();
+  now[0] = now[0].map(({ talk_closed, ...d }) => {
+    assert.equal(talk_closed, 0);
+    return d;
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(now)), JSON.parse(JSON.stringify(was)));
+  add('b');
+  db.exec(`INSERT INTO dream_messages (id,dream_id,author,name,text,created) VALUES ('m','b','x','X','x','2020');
+    INSERT INTO dream_reads VALUES ('b','x',1); DELETE FROM dreams WHERE id='b'`);
+  for (const t of ['dream_messages', 'dream_reads']) assert.equal(db.prepare(`SELECT COUNT(*) n FROM ${t}`).get().n, 0);
+});

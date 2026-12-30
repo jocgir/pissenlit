@@ -3,7 +3,8 @@
 // - « list »: whoever the whole list is shared with, and whoever holds the secret link;
 // - « some »: only the groups, families and people chosen for that dream, never the secret link;
 // - « private », to sort (inbox) or deleted: its owner alone.
-// The journal is never sent to anyone but the owner (server/dreams.ts).
+// The journal is never sent to anyone but the owner (server/dreams.ts). Those who see a dream may talk about it, never by the
+// secret link (server/talk.ts).
 //
 // Pissenlit keeps only the ids it is shared with. Who is in a group or a family is read in Potluck's database at each
 // request, so someone who leaves loses access, and a newcomer gains it.
@@ -89,6 +90,9 @@ export function visible(targets: string[]): { where: string; binds: string[] } {
   };
 }
 const SHOWN = 'd.inbox=0 AND d.deleted IS NULL';
+/** Whether dream d is shared with anyone who signs in: with its own people, or with the list's; the secret link is none. */
+export const SHARED = `(${SHOWN} AND d.audience<>'private' AND EXISTS (SELECT 1 FROM dream_shares s
+  WHERE s.owner=d.owner AND s.dream_id=CASE d.audience WHEN 'list' THEN '' ELSE d.id END))`;
 /** The same for whoever holds the list's secret link: what follows the list, nothing else. */
 export const BY_LINK = `(${SHOWN} AND d.audience='list')`;
 
