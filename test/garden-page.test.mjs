@@ -682,7 +682,7 @@ test('the page left while the device asks: nothing is turned on, and the garden 
     assert.deepEqual([r.no, r.open], [true, true]);
     assert.doesNotMatch(r.said, /closed|fermé/);
     assert.match(r.said, /Pissenlit/);
-    assert.match(r.names[0], /\d:\d\d/, 'its name tells when it was made');
+    assert.doesNotMatch(r.names[0], /\d:\d\d/, 'the only one: its name says what it opens, and no more');
     assert.deepEqual(await slots(), []);
   } finally {
     await face.gone();

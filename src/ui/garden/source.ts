@@ -25,6 +25,8 @@ import {
   ring,
   said,
   shown,
+  theirs,
+  whoOf,
 } from './open.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden } from './vault.ts';
 
@@ -88,8 +90,9 @@ export function withGarden(list: ListView, settings = false): ListView {
   return { ...list, categories, dreams: more.length ? oldest([...list.dreams, ...more]) : list.dreams };
 }
 /** The garden opened to me, as a list of one category. */
-export function guestList(): ListView {
-  const { g, who } = garden()!;
+export function guestList(id: string): ListView {
+  const g = theirs(id)!,
+    who = whoOf(g);
   return {
     name: who,
     categories: [{ id: GARDEN_ID, name: g.name ?? tx('garden.of', { name: who }), drawing: g.drawing }],
@@ -108,20 +111,21 @@ export function dreamNow(id: string): Dream | null {
   return e ? toDream(e, g!) : null;
 }
 /** The first photo of each dream first, then the others. */
-async function decryptAll(coversOnly: boolean): Promise<boolean> {
-  const all = shown().flatMap(g => [...g.entries.values()].map(e => e.content)),
+async function decryptAll(of: Garden[], coversOnly: boolean): Promise<boolean> {
+  const all = of.flatMap(g => [...g.entries.values()].map(e => e.content)),
     covers = all.map(c => (c.status === 'done' && c.memoryPhotos[0]) || c.photos[0]).filter(Boolean);
   return decrypt(coversOnly ? covers : [...new Set([...covers, ...all.flatMap(c => c.photos)])], coversOnly);
 }
-/** Calls `draw` as the photos of the open garden open: those that stand for its dreams, then all of them. */
-export async function asTheyOpen(draw: () => void): Promise<void> {
+/** Calls `draw` as the photos of my open garden (`of`: or of this one) open: those that stand for its dreams, then all of them. */
+export async function asTheyOpen(draw: () => void, of?: Garden): Promise<void> {
   const g = garden()?.g;
   if (!g) return;
   for (const covers of [true, false]) {
-    const ids = shown().flatMap(x => [...x.entries.values()].flatMap(e => e.content.photos)),
+    const all = of ? [of] : shown(),
+      ids = all.flatMap(x => [...x.entries.values()].flatMap(e => e.content.photos)),
       before = ids.filter(p => decrypted([p])).length;
-    await decryptAll(covers);
-    if (garden()?.g !== g) return;
+    await decryptAll(all, covers);
+    if (garden()?.g !== g || (of && !isOpen(of))) return;
     if (ids.filter(p => decrypted([p])).length > before) draw();
   }
 }
@@ -138,7 +142,8 @@ export const binned = (): Deleted[] =>
 async function doing<T>(g: Garden | undefined, fn: (g: Garden) => Promise<T>): Promise<T> {
   let r: T;
   try {
-    if (!mine()) throw new Unopened();
+    // One opened to me is only read.
+    if (!mine() || g?.owner === false) throw new Unopened();
     // Its category is open, and it is no longer there: deleted for long, or its category turned off elsewhere.
     if (!g) throw new Changed(null);
     r = await during(() => fn(g));

@@ -2,7 +2,7 @@
 // each, the one person it is open to, its bin, and what makes it an ordinary one again. A guest finds only their own passphrase here.
 import type { PartnerView } from '../../../shared/api.ts';
 import { api } from '../api.ts';
-import { $, $$, app, esc, oops, toast, val } from '../dom.ts';
+import { $, $$, app, copy, esc, oops, toast, val } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { personMenu, wirePerson } from '../person.ts';
 import { shareGroups } from '../store.ts';
@@ -12,11 +12,14 @@ import { go, redraw } from '../nav.ts';
 import { makeBackup, NotBackup, openBackupWith, restoreAll } from './backup.ts';
 import { sure, unlockCategory } from './convert.ts';
 import { newCode } from './crypto.ts';
-import { drawDevices } from './device.ts';
-import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
-import { askCode, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
+import { drawDevices, words } from './device.ts';
+import { ask } from './passkey.ts';
+import { inviteLink } from '../invite.ts';
+import { qrPicture } from './qr.ts';
+import { changeGuestPassphrase, changeGuestWay, changeKeys, type GuestSecret, masterOf, readGardens, type Garden } from './vault.ts';
+import { askCode, askDoor, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
-import { attempt, catOf, mine, nameOf, ring, setGuest, whoOf } from './open.ts';
+import { attempt, catOf, mine, nameOf, opened, ring, setGuest, whoOf } from './open.ts';
 import { seen, wire } from './wire.ts';
 
 const button = (f: string): HTMLButtonElement => $<HTMLButtonElement>(`#${f} .btn`);
@@ -51,17 +54,74 @@ const wireClosing = (): void => {
     $('#gHidden').textContent = tx(delayHint());
   };
 };
-const pass = (): string =>
-  card(h('garden.pass'), passForm('gPassForm', passField('gNow', 'garden.passNow') + newPassFields(), h('garden.passChange')));
+const pass = (who?: string): string =>
+  card(h('garden.pass'), passForm('gPassForm', passField('gNow', 'garden.passNow') + newPassFields(), h('garden.passChange'), { who }));
 const DEVICES = '<section class="card mt" id="gDevices"></section>';
 
 /** For a guest: only what is theirs. `who`: whose garden it is. */
 export function drawTheirKeys(g: Garden, who: string): void {
   const title = tx('garden.of', { name: who });
-  page(esc(title), '#g=' + g.id, closing() + DEVICES + pass());
+  page(esc(title), '#g=' + g.id, `${closing()}<div id="gKeys"><p class="soft mt">…</p></div>`);
   wireClosing();
-  wirePass(g);
-  void drawDevices(g, title, $('#gDevices'));
+  void theirKeys(g, title, $('#gKeys')).catch(oops);
+}
+async function theirKeys(g: Garden, title: string, host: HTMLElement): Promise<void> {
+  const all = await readGardens(wire),
+    v = all.others.find(o => o.id === g.id);
+  if (!host.isConnected) return;
+  if (!v) return void redraw();
+  if (v.mine) {
+    host.innerHTML = card(h('garden.opens'), `<p class="soft mt">${h('garden.opensMine')}</p>`);
+    return;
+  }
+  const alone = !v.pass,
+    now = alone ? '' : passField('gHere', 'garden.passNow');
+  host.innerHTML = `${
+    all.mine
+      ? `<details class="quiet card mt" id="gMoveBox"><summary>${h('garden.move')}</summary><p class="soft mt">${h('garden.moveHint')}</p>${alone ? `<form id="gMove"><div class="row mt"><button class="btn">${h('garden.moveGo')}</button></div></form>` : passForm('gMove', now, h('garden.moveGo'), { who: title })}</details>`
+      : ''
+  }${DEVICES}${alone ? card(h('garden.pass'), `<p class="soft mt">${h('garden.passAddHint')}</p>${passForm('gPassAdd', newPassFields('garden.passYours'), h('garden.passAdd'), { who: title })}`) : pass(title)}`;
+  void drawDevices(g, title, $('#gDevices'), alone);
+  /** What opens it today: the passphrase just typed, or the passkey, asked. */
+  const present = async (): Promise<GuestSecret> =>
+    alone
+      ? words(
+          ask(
+            v.id,
+            v.devices.map(d => d.id),
+          ),
+          true,
+          true,
+        )
+      : { passphrase: val('#gHere') };
+  if (all.mine)
+    submit('gMove', () =>
+      attempt(
+        button('gMove'),
+        async () => {
+          if (!(await askDoor()) || !host.isConnected) return;
+          const next = await changeGuestWay(wire, seen, v, await present(), { mine: mine()! });
+          if (!mine()) return next.close();
+          await opened(next, v.name);
+          if (host.isConnected) await redraw();
+          toast(tx('garden.moved'));
+        },
+        alone ? 'garden.deviceNotOnly' : 'garden.wrong',
+      ),
+    );
+  if (!alone) return wirePass(g);
+  submit('gPassAdd', () =>
+    attempt(
+      button('gPassAdd'),
+      async () => {
+        const passphrase = newPass('gPassAdd');
+        (await changeGuestWay(wire, seen, v, await present(), { passphrase })).close();
+        if (host.isConnected) await redraw();
+        toast(tx('garden.passAdded'));
+      },
+      'garden.deviceNotOnly',
+    ),
+  );
 }
 
 // ---- One locked category: whom it is open to, its bin, and what makes it an ordinary one again ----
@@ -135,7 +195,7 @@ export function drawManage(g: Garden): void {
   ${one.guest}
   ${closing()}
   ${DEVICES}
-  ${card(h('garden.backup'), `<p class="soft mt">${h('garden.backupHint')}</p><button type="button" class="btn mt" id="gBackup">${h('settings.download')}</button><details class="mt"><summary>${h('garden.restore')}</summary><p class="soft mt">${h('garden.restoreHint')}</p>${passForm('gRestore', `<label class="f" for="gCopyFile">${h('garden.restoreFile')}</label><input type="file" id="gCopyFile" required>${passField('gSecret', 'garden.restoreSecret')}`, h('garden.restoreGo'))}<p class="hint" id="gProgress" aria-live="polite"></p></details>`)}
+  ${card(h('garden.backup'), `<p class="soft mt">${h('garden.backupHint')}</p><button type="button" class="btn mt" id="gBackup">${h('settings.download')}</button><details class="mt"><summary>${h('garden.restore')}</summary><p class="soft mt">${h('garden.restoreHint')}</p>${passForm('gRestore', passField('gSecret', 'garden.restoreSecret'), h('garden.restoreGo'), { before: `<label class="f" for="gCopyFile">${h('garden.restoreFile')}</label><input type="file" id="gCopyFile" required>` })}<p class="hint" id="gProgress" aria-live="polite"></p></details>`)}
   ${pass()}
   ${card(h('garden.code'), `<p class="soft mt">${h('garden.codeNewHint')}</p>${passForm('gCodeForm', passField('gCodePass', 'garden.pass'), h('garden.codeNew'))}`, 'gCodeCard')}
   ${one.rest}
@@ -144,7 +204,7 @@ export function drawManage(g: Garden): void {
   wireClosing();
   wirePass(g);
   if (only) wireOne(only);
-  void drawDevices(g, tx('garden.title'), $('#gDevices'));
+  void drawDevices(g, tx('garden.keyMine'), $('#gDevices'));
   for (const b of $$<HTMLButtonElement>('[data-take]'))
     b.onclick = () =>
       attempt(b, async () => {
@@ -218,7 +278,7 @@ function wirePass(g: Garden): void {
       button('gPassForm'),
       async () => {
         const now = val('#gNow'),
-          next = newPass();
+          next = newPass('gPassForm');
         if (g.owner) await changeKeys(wire, g.id, { passphrase: now }, { passphrase: next });
         else {
           const v = (await readGardens(wire)).others.find(o => o.id === g.id);
@@ -288,8 +348,15 @@ const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, member: s
   attempt(b, async () => {
     const code = await g.invite(member, other);
     if (!host.isConnected) return;
-    host.innerHTML = `<h2>${h('garden.inviteFor', { name })}</h2><p class="mt">${h('garden.inviteGive', { name, days: GARDEN.inviteDays })}</p>${codeBox(code)}<div class="row mt"><button type="button" class="btn" id="gGiven">${h('garden.inviteDone')}</button></div>`;
+    const link = inviteLink(g.id, code),
+      shares = typeof navigator.share === 'function';
+    host.innerHTML = `<h2>${h('garden.inviteFor', { name })}</h2><p class="mt">${h('garden.inviteGive', { name, days: GARDEN.inviteDays })}</p>${qrPicture(link, h('garden.qr', { name }))}<div class="row mt">${
+      shares ? `<button type="button" class="btn" id="gShare">${h('garden.linkShare')}</button>` : ''
+    }<button type="button" class="btn ${shares ? 'ghost' : ''}" id="gLink">${h('garden.linkCopy')}</button></div><p class="notice mt">${h('garden.invitePrivate', { name })}</p><details class="quiet mt"><summary>${h('garden.inviteTypedFor')}</summary>${codeBox(code)}</details><div class="row mt"><button type="button" class="btn ghost" id="gGiven">${h('garden.inviteDone')}</button></div>`;
     wireCode(code);
+    $('#gLink').onclick = () => void copy(link);
+    // Neither the name nor the category goes with it; closing the system's menu is not a failure.
+    if (shares) $('#gShare').onclick = () => void navigator.share({ url: link }).catch(() => {});
     $('#gGiven').onclick = () => guest(g);
   });
 function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, partner: boolean): void {

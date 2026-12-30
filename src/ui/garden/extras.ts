@@ -9,7 +9,7 @@ import { redraw } from '../nav.ts';
 import { href } from '../store.ts';
 import { delay, delayKnown, setDelay } from './lock.ts';
 import { halfway, wireHalfway } from './convert.ts';
-import { attempt, catOf, draftOf, dropSecret, keepSecret, mine, pending, resume, ring } from './open.ts';
+import { attempt, catOf, draftOf, dropSecret, keepSecret, mine, pending, resume, ring, theirs } from './open.ts';
 import { inGarden } from './source.ts';
 import { readGardens, type Garden } from './vault.ts';
 import { wire } from './wire.ts';
@@ -43,11 +43,11 @@ export function gardenNotes(host: HTMLElement, g: Garden): void {
     index && h('garden.indexBad'),
     lost.length && h('garden.lost', { n: lost.length }) + (older ? '' : button('gForget', h('garden.forget'))),
     older && h('garden.older') + button('gOlder', h('garden.olderAccept')),
-    ring()?.broken && h('garden.ringBroken', { n: ring()!.broken }),
+    g.owner && ring()?.broken && h('garden.ringBroken', { n: ring()!.broken }),
     g.owner && g.about.from && halfway('from'),
     g.owner && !g.about.from && g.about.leaving && halfway('leaving'),
   ].filter(Boolean);
-  const drafts = mine() ? pending() : [];
+  const drafts = g.owner ? pending() : [];
   host.innerHTML = `${
     delayKnown()
       ? ''
@@ -101,6 +101,6 @@ export async function guestGardens(): Promise<string[]> {
   const { others } = await readGardens(wire).catch(() => ({ others: [] }));
   return others.map(
     o =>
-      `<li><a href="${href({ kind: 'garden', id: o.id })}"><b>${h('garden.of', { name: o.name })}</b><small>${h(o.pass ? 'garden.locked' : 'garden.invitation')}</small></a></li>`,
+      `<li><a href="${href({ kind: 'garden', id: o.id })}"><b>${h('garden.of', { name: o.name })}</b><small>${h(o.invite ? 'garden.invitation' : theirs(o.id) ? 'garden.isOpen' : 'garden.locked')}</small></a></li>`,
   );
 }

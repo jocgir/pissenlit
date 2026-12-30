@@ -1301,6 +1301,16 @@ footer {
   letter-spacing: 0.04em;
   user-select: all;
 }
+/* Dark on white in both themes: some readers know nothing else. */
+.garden .qr {
+  display: block;
+  width: min(100%, 260px);
+  margin: 16px auto 0;
+  border-radius: 14px;
+}
+.garden details.card > summary {
+  cursor: pointer;
+}
 /* The « new version » bar waits while something is being written, unless the server refuses it from this version. */
 body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, dialog[open])) .pwa-update {
   display: none;

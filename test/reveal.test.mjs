@@ -159,7 +159,7 @@ test('the garden’s own page, open to someone: each form apart, hidden once clo
 
 test('the person it is open to: the invitation, the door, and their own passphrase', { skip }, async () => {
   await as('fanny');
-  await visit(`${site}/#g=${garden.id}`, '#gAccept');
+  await visit(`${site}/#i=${garden.id}.${invite.replaceAll('-', '')}`, '#gAccept');
   await box('gAccept', 'gNew', 'gAgain');
   const w = wireOf('fanny');
   (await acceptInvite(w, none, (await readGardens(w)).others[0], invite, FANNY)).close();
