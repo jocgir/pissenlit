@@ -6,8 +6,8 @@ import { GARDEN, type DeviceSlot } from '../../../shared/garden.ts';
 import { Already, ask, datedName, keyName, madeHere, make, NoPrf, NotGiven, possible, rename } from './passkey.ts';
 import { random, Unopened, type Bytes } from './crypto.ts';
 import { unsure, type DeviceSecret, type Garden } from './vault.ts';
-import { passField, passForm } from './door.ts';
 import { attempt, closedHere } from './open.ts';
+import { expired, focusIn, titled, toldAtDoor, underWay } from './steps.ts';
 
 /** The site of the passkey that signs in to the account (descaps-common's rp.id): what tells it from the garden's, whatever their names. */
 const ACCOUNT_SITE = 'descaps.ca';
@@ -119,15 +119,13 @@ export async function wireDevice(
 }
 
 /**
- * The card of the passkeys, in an open garden; `whose`, for a guest.
+ * The passkeys that open an open garden, on their own page; `whose`, for a guest. `add`: the address of what turns on one more.
  * `alone`: nothing else opens it, so that a passphrase comes first, and the last one is not taken out lightly.
  */
-export async function drawDevices(g: Garden, whose: string, host: HTMLElement, alone = false): Promise<void> {
-  const label = keyName(whose),
-    // What they were called before.
-    old = whose ? tx('garden.of', { name: whose }) : tx('garden.keyMine');
-  g.dropKey();
-  const head = `<h2>${h('garden.deviceOpen')}</h2><p class="soft mt">${h(g.owner ? 'garden.deviceHint' : alone ? 'garden.deviceHintOnly' : 'garden.deviceHintGuest')}</p>`;
+export async function drawDevices(g: Garden, whose: string, host: HTMLElement, alone: boolean, add: string): Promise<void> {
+  // What they were called before.
+  const old = whose ? tx('garden.of', { name: whose }) : tx('garden.keyMine');
+  const head = `<p class="soft">${h(g.owner ? 'garden.deviceHint' : alone ? 'garden.deviceHintOnly' : 'garden.deviceHintGuest')}</p>`;
   host.innerHTML = `${head}<p class="soft mt">…</p>`;
   let devices: Awaited<ReturnType<Garden['devices']>>, can: boolean;
   try {
@@ -137,7 +135,7 @@ export async function drawDevices(g: Garden, whose: string, host: HTMLElement, a
     return;
   }
   if (!host.isConnected) return;
-  const again = (): Promise<void> => drawDevices(g, whose, host, alone);
+  const again = (): Promise<void> => drawDevices(g, whose, host, alone, add);
   host.innerHTML = `${head}${devices
     .map(
       d =>
@@ -151,7 +149,7 @@ export async function drawDevices(g: Garden, whose: string, host: HTMLElement, a
       : can && devices.length >= GARDEN.devices
         ? `<p class="mt">${h('garden.devicesMax', { max: GARDEN.devices })}</p>`
         : can
-          ? `<p class="notice mt">${h('garden.deviceWarn')} ${h('garden.deviceOthers')}</p>${beforeKey(label)}${passForm('gDevice', passField('gDevicePass', 'garden.passNow'), h('garden.deviceGo'))}`
+          ? `<p class="notice mt">${h('garden.deviceWarn')} ${h('garden.deviceOthers')}</p><div class="row mt"><a class="btn" id="gDeviceAdd" href="${esc(add)}">${h('garden.deviceGo')}</a></div>`
           : `<p class="mt">${h('garden.deviceNone')}</p>`
   }${
     devices.length
@@ -169,66 +167,69 @@ export async function drawDevices(g: Garden, whose: string, host: HTMLElement, a
         toast(tx('garden.deviceRemoved'), 6000);
       });
     };
-  if (!$('#gDevice')) return;
-  $<HTMLFormElement>('#gDevice').onsubmit = e => {
-    e.preventDefault();
-    // The passphrase first: deriving its key takes longer than a click allows before the device's own question.
-    void attempt(
-      $<HTMLButtonElement>('#gDevice .btn'),
-      async () => {
-        const have = await g.holdKey(val('#gDevicePass'));
-        if (host.isConnected) name(g, label, host, have, again);
-        else g.dropKey();
-      },
-      'garden.wrong',
-    );
-  };
 }
-function name(g: Garden, label: string, host: HTMLElement, have: string[], again: () => Promise<void>): void {
+/** The key is in hand (`holdKey`), with the passkeys there are: makes one more, under a name. `again`: back to their list. */
+export function nameDevice(g: Garden, whose: string, host: HTMLElement, have: string[], again: () => void): void {
+  const u = underWay(),
+    label = keyName(whose);
   // Tried again from here, the passkey takes the place of the one that was of no use. The time tells it from those there are.
   const who = random(32),
     title = have.length ? datedName(label, new Date()) : label;
   const step = (text: string, field: string, button: string): void => {
-    host.innerHTML = `<h2>${h('garden.deviceOpen')}</h2><p class="mt">${text}</p><form id="gDevice">${field}<div class="row mt"><button class="btn">${button}</button><button type="button" class="btn ghost" id="gDeviceNo">${h('common.cancel')}</button></div></form>`;
-    $('#gDeviceNo').onclick = () => void again();
+    host.innerHTML = `<p tabindex="-1">${text}</p><form id="gDevice">${field}<div class="row mt"><button class="btn">${button}</button><button type="button" class="btn ghost" id="gDeviceNo">${h('common.cancel')}</button></div></form>`;
+    $('#gDeviceNo').onclick = again;
+    titled($('#gDevice'));
+    ($<HTMLInputElement>('input', host) ?? $('p', host)).focus({ preventScroll: true });
   };
   const submit = (fn: () => Promise<void>): void => {
     $<HTMLFormElement>('#gDevice').onsubmit = e => {
       e.preventDefault();
-      const no = $<HTMLButtonElement>('#gDeviceNo');
+      if (expired()) return;
+      const no = $<HTMLButtonElement>('#gDeviceNo'),
+        f = $('#gDevice');
       // Under way, only the device's own question can be cancelled: past it, the passkey may be in use already.
       no.disabled = true;
+      if (u) u.going = true;
       void attempt($<HTMLButtonElement>('#gDevice .btn'), () =>
         words(fn()).finally(() => {
           no.disabled = false;
+          if (u) u.going = false;
         }),
-      );
+      ).then(() => focusIn(f));
     };
   };
   const done = async (s: DeviceSecret, called: string): Promise<void> => {
+    if (u) u.says = tx('garden.midSent');
     try {
       await g.addDevice(s, called);
     } catch (e) {
-      if (host.isConnected) await again();
-      throw leftOver(e);
+      const why = leftOver(e);
+      toldAtDoor(u, why instanceof Left ? `${tx('garden.midNothing')} ${left()}` : tx('garden.midDevice'));
+      if (host.isConnected) again();
+      throw why;
     }
-    if (host.isConnected) await again();
+    if (toldAtDoor(u, tx('garden.deviceDone'))) return;
+    if (host.isConnected) again();
     toast(tx('garden.deviceDone'));
   };
   step(
     h('garden.deviceReady'),
-    `<label class="f" for="gDeviceName">${h('garden.deviceName')}</label><input type="text" id="gDeviceName" required maxlength="60" autocomplete="off" value="${esc(madeHere())}">`,
+    `<label class="f" for="gDeviceName">${h('garden.deviceName')}</label><input type="text" id="gDeviceName" required maxlength="60" autocomplete="off" value="${esc(madeHere())}">${beforeKey(label)}`,
     h('garden.deviceConfirm'),
   );
   submit(async () => {
     const called = val('#gDeviceName').trim();
     const s = await newPasskey(g.id, who, title, have, second => {
-      if (!host.isConnected) throw new NotGiven();
+      // It is made, and stays on the device whatever comes next.
+      const no = `${tx('garden.deviceNotMade')} ${left()}`;
+      if (u) u.left = left();
+      if (toldAtDoor(u, no)) return;
+      if (!host.isConnected) throw new Error(no);
       step(h('garden.deviceAgain'), '', h('garden.deviceConfirm'));
       submit(async () => done(await second(), called));
       $('#gDeviceNo').onclick = () => {
-        toast(`${tx('garden.deviceNotMade')} ${left()}`, 8000, true);
-        void again();
+        toast(no, 8000, true);
+        again();
       };
     });
     if (s) await done(s, called);
