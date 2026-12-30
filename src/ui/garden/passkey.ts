@@ -9,6 +9,7 @@
 // The server checks nothing of WebAuthn, since the passkey signs nobody in: what it gives is the secret, never sent.
 import { b64, prfInput, random, unb64, type Bytes } from './crypto.ts';
 import type { DeviceSecret } from './vault.ts';
+import { lang, tx } from '../lang.ts';
 
 /** This device or browser cannot give the secret. `made`: it kept a passkey, of no use. */
 export class NoPrf extends Error {
@@ -24,6 +25,16 @@ export class Already extends Error {}
 export class NotGiven extends Error {}
 
 const LONGEST = 90_000;
+
+/**
+ * What a password manager calls it, in the page's language: never a category's name, which anyone who looks there would read.
+ * `who`: whose garden it is, for a guest. Every name starts like one's own, which is the one the pages quote. The passkey that
+ * signs in to the account has a name of the same shape (« DesCaps – Connexion · address »).
+ */
+export const keyName = (who = ''): string => tx('garden.keyName') + (who && ` · ${who}`);
+/** With its time, where there are several. */
+export const datedName = (name: string, when: Date): string =>
+  `${name}, ${when.toLocaleString(lang(), { dateStyle: 'medium', timeStyle: 'short' })}`;
 
 /** Whether to offer it at all. What the browser's name promises does not count: the PRF is known by trying. */
 export async function possible(): Promise<boolean> {
@@ -41,6 +52,8 @@ const failed = (e: unknown): never => {
   if (name === 'NotAllowedError' || name === 'AbortError') throw new NotGiven();
   throw e;
 };
+/** In some password manager's copies: said only when the passkey itself says so (« backup eligible » and « backup state »). */
+const isSynced = (data: ArrayBuffer): boolean => (new Uint8Array(data)[32] & 0x18) === 0x18;
 /** The secret, only from an answer for which the person was verified. */
 function secretOf(c: PublicKeyCredential, data: ArrayBuffer): Bytes | null {
   const verified = !!(new Uint8Array(data)[32] & 4),
@@ -57,11 +70,17 @@ function secretOf(c: PublicKeyCredential, data: ArrayBuffer): Bytes | null {
  * `who`: a passkey made with the same one takes the place of the first, so it is another for each that may be of use.
  * To be called from a click, before anything else that takes time.
  */
-export async function make(garden: string, who: Bytes, label: string, have: string[]): Promise<{ device: string; prf: Bytes | null }> {
+export async function make(
+  garden: string,
+  who: Bytes,
+  label: string,
+  have: string[],
+): Promise<Omit<DeviceSecret, 'prf'> & { prf: Bytes | null }> {
   const c = (await navigator.credentials
     .create({
       publicKey: {
-        rp: { id: location.hostname, name: 'Pissenlit' },
+        // The same name in each: which one is shown depends on the password manager.
+        rp: { id: location.hostname, name: label },
         user: { id: who, name: label, displayName: label },
         challenge: random(32),
         pubKeyCredParams: [
@@ -76,9 +95,12 @@ export async function make(garden: string, who: Bytes, label: string, have: stri
     })
     .catch(failed)) as PublicKeyCredential;
   const device = b64(new Uint8Array(c.rawId)),
-    prf = secretOf(c, (c.response as AuthenticatorAttestationResponse).getAuthenticatorData());
+    data = (c.response as AuthenticatorAttestationResponse).getAuthenticatorData(),
+    prf = secretOf(c, data);
   if (!prf && !c.getClientExtensionResults().prf?.enabled) throw new NoPrf(true);
-  return { device, prf };
+  // Named as it should be: `rename` leaves it alone.
+  void firstTime(device);
+  return { device, prf, synced: isSynced(data) };
 }
 /** Asks one of these passkeys for its secret. To be called from a click. */
 export async function ask(garden: string, devices: string[]): Promise<DeviceSecret> {
@@ -95,11 +117,55 @@ export async function ask(garden: string, devices: string[]): Promise<DeviceSecr
       },
     })
     .catch(failed)) as PublicKeyCredential;
-  const prf = secretOf(c, (c.response as AuthenticatorAssertionResponse).authenticatorData);
+  const { authenticatorData: data, userHandle } = c.response as AuthenticatorAssertionResponse,
+    prf = secretOf(c, data);
   if (!prf) throw new NoPrf();
-  return { device: b64(new Uint8Array(c.rawId)), prf };
+  return {
+    device: b64(new Uint8Array(c.rawId)),
+    prf,
+    synced: isSynced(data),
+    user: userHandle ? (new Uint8Array(userHandle) as Bytes) : undefined,
+  };
 }
-/** What to call this device, for a start. */
+
+const NAMED = 'pissenlit-key-names';
+/** Whether this browser has not named this passkey yet; it has, from now on. A mark is kept, not the passkey's id. */
+async function firstTime(device: string): Promise<boolean> {
+  try {
+    const mark = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', unb64(device))).subarray(0, 9)),
+      all = JSON.parse(localStorage.getItem(NAMED) ?? '[]') as string[];
+    if (all.includes(mark)) return false;
+    localStorage.setItem(NAMED, JSON.stringify([...all, mark].slice(-50)));
+    return true;
+  } catch {
+    // Not known: a name someone chose since would be written over each time.
+    return false;
+  }
+}
+/** Not one that an extension put in its place, bound or wrapped: what a password manager would change with it is not known. */
+const isBrowsers = (f: unknown): boolean =>
+  typeof f === 'function' &&
+  /^function signalCurrentUserDetails\(\)\s*\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(f).trim());
+/**
+ * Gives a passkey made under an older name (« Pissenlit ») the present one, where the browser can: once, so that a name the
+ * person chose stays. Only by the browser's own function. It only changes the words shown; the signals that make a password manager hide or remove passkeys are
+ * never sent. Nothing waits for it, and a failure says nothing.
+ */
+export async function rename({ device, user }: DeviceSecret, name: string): Promise<void> {
+  const Key = globalThis.PublicKeyCredential as unknown as
+    | { signalCurrentUserDetails?: (o: Record<string, string>) => Promise<void> }
+    | undefined;
+  if (!user || !Key || !isBrowsers(Key.signalCurrentUserDetails) || !(await firstTime(device))) return;
+  try {
+    await Key.signalCurrentUserDetails!({ rpId: location.hostname, userId: b64(user), name, displayName: name });
+  } catch {}
+}
+/** What the list calls a passkey made here, for a start: where it was made, since it may open elsewhere too. */
+export const madeHere = (): string => {
+  const device = deviceName();
+  return device && tx('garden.deviceFrom', { device });
+};
+/** This device, or nothing when it does not say. */
 export function deviceName(): string {
   const ua = navigator.userAgent;
   // An iPad says it is a Mac, but has a touch screen.

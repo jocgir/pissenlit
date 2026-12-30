@@ -8,10 +8,10 @@ import { go, redraw } from '../nav.ts';
 import { getSession, known, navLinks, needSession, signOutNow } from '../session.ts';
 import type { GardensView, GuestView } from '../../../shared/garden.ts';
 import { random, readCode } from './crypto.ts';
-import { leftOver, newPasskey, words } from './device.ts';
+import { beforeKey, leftOver, newPasskey, words } from './device.ts';
 import { APART, frame, newPass, newPassFields, onSubmit, openForm, passForm, wireCode, wireOpen } from './door.ts';
 import { attempt, mine, opened } from './open.ts';
-import { deviceName, possible } from './passkey.ts';
+import { deviceName, keyName, madeHere, possible } from './passkey.ts';
 import { type Garden, guestKey, openInvite, readGardens, type DeviceSecret, Unread, unsure, type Way } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -83,7 +83,7 @@ async function otherAccount(i: Invite): Promise<void> {
 let doubt = false;
 /** One was, since the page was drawn: it may still be received. */
 let sent = false;
-const unknown = (): Error => new Error(tx('garden.acceptDoubt'));
+const unknown = (): Error => new Error(tx('garden.acceptDoubt', { key: keyName() }));
 /** Whether it was, after all: its page is then the next one. */
 async function settled(i: Invite): Promise<boolean> {
   if (!doubt) return false;
@@ -141,7 +141,7 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
   const name = g.name,
     label = tx('garden.of', { name }),
     lose = `<p class="hint">${h('garden.keyLose', { name })}</p>`,
-    byKey = `<button type="button" class="btn mt" id="gWithKey">${h('garden.acceptKey')}</button>`,
+    byKey = `${beforeKey(keyName(name))}<button type="button" class="btn mt" id="gWithKey">${h('garden.acceptKey')}</button>`,
     byPass = passForm('gAccept', newPassFields('garden.passYours'), h('garden.accept'), { who: label }),
     fold = (title: 'garden.acceptOther' | 'garden.acceptPass', inner: string): string =>
       `<details class="quiet mt"><summary>${h(title)}</summary>${inner}</details>`;
@@ -188,7 +188,7 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
   let who = random(32);
   const use = async (s: DeviceSecret): Promise<void> => {
     try {
-      await accept(g, i, { ...s, name: deviceName() });
+      await accept(g, i, { ...s, name: madeHere() });
     } catch (e) {
       // It may be the only one that opens it: nothing is said of erasing it.
       if (!doubt) throw leftOver(e);
@@ -202,7 +202,7 @@ function draw(g: GuestView, i: Invite, v: GardensView, can: boolean): void {
     void attempt(e.currentTarget as HTMLButtonElement, async () => {
       if (await settled(i)) return;
       await words(
-        newPasskey(g.id, who, label, [], second => {
+        newPasskey(g.id, who, keyName(name), [], second => {
           if (!here()) return;
           $('#gWays').innerHTML =
             `<p>${h('garden.deviceAgain')}</p><button type="button" class="btn mt" id="gWithKey">${h('garden.deviceConfirm')}</button>`;

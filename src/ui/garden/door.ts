@@ -347,7 +347,7 @@ function drawTheirs(v: GuestView, then: Then): void {
     if (!is) throw new Error(tx('garden.gone'));
     await through(await openTheirs(wire, seen, is, s), is.name, then);
   };
-  void wireDevice(v.id, v.devices, byDevice, { alone });
+  void wireDevice(v.id, v.devices, byDevice, { alone, whose: name });
 }
 /** Someone's garden that mine opens: my door, or why that is no longer enough. */
 async function drawByMine(v: GuestView, all: GardensView, then: Then): Promise<void> {
