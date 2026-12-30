@@ -10,7 +10,7 @@ import { fatal, footer, top } from '../layout.ts';
 import { pageTitle } from '../list.ts';
 import { go, redraw } from '../nav.ts';
 import { known, navLinks, needSession } from '../session.ts';
-import { forgetList } from '../store.ts';
+import { forgetList, load, MINE } from '../store.ts';
 import { longDate } from '../words.ts';
 import { newCode, readCode, Unopened, weakness } from './crypto.ts';
 import { drawInvite } from './accept.ts';
@@ -35,6 +35,7 @@ import {
 } from './open.ts';
 import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
+import { acceptLoss, messagesOf } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -216,7 +217,15 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
   if (!isLocked(into)) return !secret || confirm(tx('garden.moveOutAsk')) ? into : null;
   const g = ofCat(into),
     who = g && whoOf(g);
-  if (!secret) return confirm(tx('garden.moveInAsk')) ? into : null;
+  if (!secret) {
+    // Read again: what was said since this page was drawn goes too.
+    forgetList();
+    const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
+      n = messagesOf(now);
+    if (!confirm(tx('garden.moveInAsk') + (n ? '\n\n' + tx('talk.lossAsk', { n }) : ''))) return null;
+    acceptLoss(now);
+    return into;
+  }
   return !who || confirm(tx('garden.moveSeen', { name: who })) ? into : null;
 }
 
