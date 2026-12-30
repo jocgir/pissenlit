@@ -94,6 +94,8 @@ export const LIMITS = {
   steps: 60,
   note: 4000,
   notes: 500,
+  /** How many times a dream can have come true, the first one included. */
+  times: 30,
   /** A message of a discussion, how many it holds, and how many one person sends in a minute and in a day, everywhere. */
   message: 2000,
   messages: 500,
@@ -104,7 +106,7 @@ export const LIMITS = {
   /** Categories of one's own, and the length of a name. */
   categories: 20,
   category: 60,
-  /** Photos of a dream, and as many of the day it came true. */
+  /** Photos of a dream, and as many of each time it came true. */
   photos: 12,
   /** An image read from another site for the page, which then shrinks it. */
   webPhotoBytes: 12_000_000,
@@ -144,6 +146,27 @@ export function isDay(x: unknown): x is string {
   const d = new Date(x + 'T00:00:00Z');
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === x;
 }
+
+/**
+ * When a dream came true: a day (2024-08-17), a month (2024-08) or a year (2024); « ~ » before a month or a year: about then.
+ * « About so long ago » is kept as the month it was, so that it stays true later.
+ */
+export const isWhen = (x: unknown): x is string =>
+  isDay(x) ? x >= '1900' : typeof x === 'string' && /^~?(19|20)\d\d(-(0[1-9]|1[0-2]))?$/.test(x);
+/** The same without « about »: what sorts, and what years are counted to. */
+export const whenAt = (on: string): string => on.replace('~', '');
+/** The day it starts on: for a page from before, which only knows days. */
+export const whenDay = (on: string): string => (whenAt(on) + '-01-01').slice(0, 10);
+/** The id of the time a dream always had, before there could be several. */
+export const FIRST = 'first';
+/** The times a dream came true, given as they were added: the latest first, and of two at the same date, the last added. */
+export const latestFirst = <T extends { on: string }>(times: T[]): T[] =>
+  [...times].reverse().sort((a, b) => (whenAt(b.on) < whenAt(a.on) ? -1 : whenAt(b.on) > whenAt(a.on) ? 1 : 0));
+
+/** Whether it is still to come: not come true yet, or its owner would like to do it again. */
+export const toCome = (d: { status: Status; again?: boolean }): boolean => d.status !== 'done' || !!d.again;
+/** The photos of every time it came true, the latest first. */
+export const memories = <P>(d: { times: { photos: P[] }[] }): P[] => d.times.flatMap(t => t.photos);
 
 /** What a request says of « since when », or null when it makes no sense. */
 export function readSince(x: unknown): Since | null {
@@ -194,7 +217,8 @@ export function aboutSince(months: number, day: string): Since {
 }
 /** The months from then to a day; null when the month it started is not known. */
 function monthsSince(s: Since, to: string): number | null {
-  if (!s.month) return null;
+  // Nor when « to » is a year alone.
+  if (!s.month || to.length < 7) return null;
   return Math.max(0, (Number(to.slice(0, 4)) - Number(s.at)) * 12 + Number(to.slice(5, 7)) - s.month);
 }
 /** An « about » as it is typed, on that day: months under a year, or when years would not say it. */
@@ -223,11 +247,14 @@ function spoken(m: number): { n: number; unit: AgoUnit | 'half' } {
   return { n: Math.floor(halves / 2), unit: halves % 2 ? 'half' : 'years' };
 }
 
-/** The full years from then to a day (YYYY-MM-DD); null for childhood or not specified. A year alone counts from year to year. */
+/**
+ * The full years from then to a day (YYYY-MM-DD), a month or a year; null for childhood or not specified. A year alone counts
+ * from year to year.
+ */
 export function yearsSince(s: Since, to: string): number | null {
   if (!s.at) return null;
   const n = Number(to.slice(0, 4)) - Number(s.at.slice(0, 4));
-  return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5) ? n - 1 : n);
+  return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5, to.length) ? n - 1 : n);
 }
 
 /** What sorts the oldest dreams first: childhood before any year, not specified after them all. */
@@ -296,8 +323,9 @@ function dueEnd(d: Due, day: string): string {
  * What sorts the soonest first. A time gone by is not late, and is not put forward: it comes after those to come; then those
  * with only a few words, those with nothing, and those that came true.
  */
-export function dueRank(d: { dueOn: Due | null; due: string | null; status: Status }, day: string): string {
-  if (d.status === 'done') return '4';
+export function dueRank(d: { dueOn: Due | null; due: string | null; status: Status; again?: boolean }, day: string): string {
+  // To do again: what it said before it came true is no longer when.
+  if (d.status === 'done') return d.again ? '3' : '4';
   if (!d.dueOn) return d.due ? '2' : '3';
   const end = dueEnd(d.dueOn, day);
   return (end < day ? '1' : '0') + end;

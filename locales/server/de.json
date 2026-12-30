@@ -10,6 +10,7 @@
   "dream.bad": "Diese Änderung ist ungültig. Lade die Seite neu und versuch es noch einmal.",
   "dream.badSince": "Gib an, seit wann: ein gültiges Jahr oder Datum.",
   "dream.tooMany": "Du hast die Grenze von {max, number} Träumen erreicht.",
+  "dream.tooManyTimes": "Ein Traum kann höchstens {max, number}-mal als wahr geworden notiert werden.",
   "dream.tooManyNotes": "Das Tagebuch eines Traums hat höchstens {max, number} Notizen.",
   "talk.tooLong": "Deine Nachricht ist zu lang: höchstens {max, number} Zeichen.",
   "talk.otherName": "Das Konto oder der Name hat sich geändert, seit diese Seite geöffnet wurde. Es wurde nichts gesendet: Prüfe deinen Namen und versuch es noch einmal.",
