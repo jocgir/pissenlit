@@ -3,9 +3,9 @@
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
 import type { Dream, DreamInput, GuestView, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
 import { GUEST, isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind, type PlaceInput } from '../../shared/dream.ts';
-import { api, upload, type ApiError } from './api.ts';
+import { api, refused, upload, writes, type ApiError } from './api.ts';
 import { tx } from './lang.ts';
-import { closedError, fresh, old, theirs } from './garden/open.ts';
+import { closedError, fresh, old, readingAgain, theirs } from './garden/open.ts';
 import * as garden from './garden/source.ts';
 
 export type Place = { kind: 'mine' } | { kind: 'as' | 'list' | 'link'; id: string } | { kind: 'garden'; id: string };
@@ -32,24 +32,69 @@ export function href(p: Place, key?: 'd' | 'c' | 'all', value = ''): string {
 /** How long a list read is used again as is: moving from page to page is instant, and another device's changes come soon. */
 const FRESH = 20_000;
 let kept: { path: string; at: number; list: ListView } | null = null;
+/** The one being read. Forgotten meanwhile, its answer is not kept. */
+let asking: { path: string; list: Promise<ListView> } | null = null;
 let groups: Promise<ShareGroup[]> | null = null;
 export const forgetList = (): void => {
-  kept = groups = null;
+  kept = asking = groups = null;
 };
 const past = (): boolean => !!kept && Date.now() - kept.at > FRESH;
 /** Whether what is shown was read a while ago; a garden opened to me is read without any list. */
 export const stale = (): boolean => past() || old();
 
+const pathOf = (p: Exclude<Place, { kind: 'garden' }>): string => {
+  const id = p.kind === 'mine' ? '' : encodeURIComponent(p.id);
+  return { mine: '/list', as: '/list/as/' + id, list: '/shared/' + id, link: '/link/' + id }[p.kind];
+};
 /** A list as the server has it: without anything of a garden, open or not. */
 export async function load(p: Exclude<Place, { kind: 'garden' }>): Promise<ListView> {
-  const id = p.kind === 'mine' ? '' : encodeURIComponent(p.id),
-    path = { mine: '/list', as: '/list/as/' + id, list: '/shared/' + id, link: '/link/' + id }[p.kind];
+  const path = pathOf(p);
   if (kept?.path === path && !past()) return kept.list;
+  if (asking?.path === path) return asking.list;
   // Whom it is shared with may have changed with it, on another device or by a guest who accepted.
   if (p.kind === 'mine') groups = null;
-  const list = await api<ListView>('GET', path);
-  kept = { path, at: Date.now(), list };
-  return list;
+  const mine: { path: string; list: Promise<ListView> } = {
+    path,
+    list: ask(path, () => asking === mine).finally(() => {
+      if (asking === mine) asking = null;
+    }),
+  };
+  asking = mine;
+  return mine.list;
+}
+/** `wanted`: whether its answer is still to be kept. */
+async function ask(path: string, wanted: () => boolean): Promise<ListView> {
+  for (let i = 0; ; i++) {
+    const { over } = writes;
+    let list: ListView;
+    try {
+      list = await api<ListView>('GET', path);
+    } catch (e) {
+      // No longer shared, or signed out: nothing is shown from the one before.
+      if (wanted() && kept?.path === path && refused(e)) kept = null;
+      throw e;
+    }
+    // Something was changed from here meanwhile: this may be from before, and it is not put over what the change gave.
+    if (over !== writes.over && i < 3 && wanted()) continue;
+    if (wanted()) kept = { path, at: over === writes.over ? Date.now() : 0, list };
+    return list;
+  }
+}
+/** How long the list of someone else may be shown from what was read, while it is read again. */
+const SHORTLY = 300_000;
+/** A list as it was last read, however long ago, to show at once what is then read again (behind); null when there is none. */
+export function already(p: Place): ListView | null {
+  if (p.kind === 'garden') return theirs(p.id) ? garden.guestList(p.id) : null;
+  if (kept?.path !== pathOf(p)) return null;
+  if (p.kind === 'mine') return garden.withGarden(kept.list);
+  return Date.now() - kept.at < SHORTLY ? kept.list : null;
+}
+/** Reads again what `already` gave: false when it had just been read. */
+export async function behind(p: Place): Promise<boolean> {
+  const garden = readingAgain();
+  if (!stale() && !asking && !garden) return false;
+  await Promise.all([see(p), garden]);
+  return true;
 }
 /** A list as it is shown: mine has my garden among its categories, and its dreams while it is open. */
 export async function see(p: Place): Promise<ListView> {

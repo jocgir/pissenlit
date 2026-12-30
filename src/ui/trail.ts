@@ -12,20 +12,23 @@ import { href, type Place } from './store.ts';
 
 /** The last list shown: whose, its address, its dreams in order, and how far it was scrolled. */
 let trail: { place: string; from: string; ids: string[]; y: number } | null = null;
-/** The dream just asked for, which may be gone. */
-let asked: { id: string; way: number } | null = null;
+/** The dream just asked for, which may be gone, and its address, until its page is drawn: the next key goes on from it. */
+let asked: { id: string; way: number; to: string } | null = null;
+/** The way one last went. */
+let lastWay = 1;
 /** The dream's page now there, and its sequence. */
 let here: { p: Place; d: Dream; list: ListView; ids: string[] } | null = null;
-/** Another page is asked for: this one, still there until that one is read, no longer takes the keys. */
+/** A page that is not the next dream's is asked for: this one, still there until that one is read, no longer takes the keys. */
 let leaving = false;
-/** What a key asks of that page. */
-let leave: (id: string | undefined, way: number) => boolean = () => false;
+/** What a key asks of that page. `end`: the first one or the last, not the one beside. */
+let leave: (way: number, end?: boolean) => boolean = () => false;
 /** What a screen reader is told of a dream that a key or a finger brought. */
 const told = document.body.appendChild(document.createElement('div'));
 told.className = 'unseen';
 told.setAttribute('aria-live', 'polite');
 onClose(() => {
   told.textContent = '';
+  if (asked && isEntry(asked.id)) asked = null;
   if (trail) trail.ids = trail.ids.filter(id => !isEntry(id));
   if (!here) return;
   if (inGarden(here.d)) {
@@ -33,18 +36,24 @@ onClose(() => {
     return;
   }
   // An ordinary dream's page stays: its place is said again, without those of the garden.
-  here.list = { ...here.list, dreams: here.list.dreams.filter(d => !inGarden(d)) };
-  const nav = $('.ways');
-  if (!nav) return;
-  const at = nav.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.way : null;
-  nav.outerHTML = steps(here.p, here.d, here.list);
-  bindButtons();
-  if (at) $(`[data-way="${at}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  place({ ...here.list, dreams: here.list.dreams.filter(d => !inGarden(d)) });
 });
 addEventListener('hashchange', () => {
   told.textContent = '';
-  leaving = true;
+  if (asked && location.hash !== asked.to) asked = null;
+  leaving = !asked;
 });
+/** Whether this address is only on the way to the dream asked for: the keys went on before its page was drawn. */
+export const passing = (url: string): boolean => !!asked && location.hash === asked.to && new URL(url).hash !== asked.to;
+/** Says again where the page's dream is, in this list. */
+export function place(list: ListView): void {
+  const nav = $('.ways');
+  if (!here || !nav) return;
+  const at = nav.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.way : null;
+  nav.outerHTML = steps(here.p, here.d, list);
+  bindButtons();
+  if (at) $(`[data-way="${at}"]:not(:disabled)`)?.focus({ preventScroll: true });
+}
 
 /** A list is shown: these are its dreams, in order. */
 export function follow(p: Place, ds: Dream[]): void {
@@ -93,8 +102,28 @@ function among(p: Place, d: Dream, list: ListView): string[] {
 }
 /** Goes to another dream in the place of this one: « back » does not go through each of them. */
 function to(p: Place, id: string, way: number): void {
-  asked = { id, way };
-  location.replace(href(p, 'd', id));
+  const address = href(p, 'd', id);
+  lastWay = way;
+  asked = { id, way, to: address };
+  location.replace(address);
+}
+/** Whether this dream is the one that a key, a button or a finger asked for. */
+export const stepping = (id: string): boolean => asked?.id === id;
+/** The page's dream was no longer there when the list was read again: nothing says it any more, and it is as if it was just asked for (skip). */
+export const missed = (p: Place, id: string): void => {
+  told.textContent = '';
+  asked = { id, way: lastWay, to: href(p, 'd', id) };
+};
+/** The page is about to be drawn again: the focus stays on its button. */
+export const keepWay = (): void => {
+  pressed = Number($('.ways :focus')?.dataset.way ?? 0);
+};
+/** The dreams before and after the page's. */
+export function beside(): Dream[] {
+  if (!here) return [];
+  const { ids, d, list } = here,
+    i = ids.indexOf(d.id);
+  return i < 0 ? [] : [ids[i + lastWay], ids[i - lastWay]].flatMap(id => list.dreams.filter(x => x.id === id));
 }
 /** The dream asked for is no longer there: goes on to the one after it, the same way. False when it was not asked for so. */
 export function skip(p: Place, id: string, list: ListView): boolean {
@@ -133,7 +162,31 @@ export function steps(p: Place, d: Dream, list: ListView): string {
 const TYPED =
   'input:not([type="checkbox"], [type="file"]), textarea, select, [contenteditable], [role="menu"], [role="combobox"], [data-grip], .moves, .inplace';
 /** The strip's own arrows, when it has several photos to go through. */
-const STRIP = '#big:has([data-go])';
+const STRIP = '#big:not([data-pointed]):has([data-go])';
+/** A photo touched, by a finger or the mouse, does not take the keys: only those who go to the photos by the keyboard, or by their buttons, do. */
+let pointed = false;
+addEventListener(
+  'pointerdown',
+  () => {
+    pointed = true;
+  },
+  true,
+);
+addEventListener(
+  'keydown',
+  e => {
+    if (e.key === 'Tab') pointed = false;
+  },
+  true,
+);
+addEventListener('focusin', e => {
+  const on = e.target as Element;
+  on.closest('#big')?.toggleAttribute('data-pointed', pointed && !!on.closest('[data-open]'));
+});
+/** Held down, a key goes on at this pace, in ms, and no further than the finger: one that comes late was for a page not drawn yet. */
+const PACE = 120;
+const LATE = 100;
+let last = 0;
 /** Something is open over the page, or held. In the header, by its button: a closed menu may keep a branch of its own open. */
 const TAKES = 'dialog[open], .top [aria-haspopup][aria-expanded="true"], html[data-holding]';
 addEventListener('keydown', e => {
@@ -144,13 +197,12 @@ addEventListener('keydown', e => {
   if (on?.closest(TYPED) || (arrow && on?.closest(STRIP)) || $(TAKES)) return;
   // At either end too: the page does not move for it.
   e.preventDefault();
-  const { ids, d } = here,
-    i = ids.indexOf(d.id),
-    side = (e.key === 'ArrowLeft') !== rtl() ? -1 : 1,
-    id = arrow ? ids[i + side] : e.key === 'Home' ? ids[0] : ids.at(-1),
+  if (e.repeat && (asked || e.timeStamp - last < PACE || performance.now() - e.timeStamp > LATE)) return;
+  const back = arrow ? (e.key === 'ArrowLeft') !== rtl() : e.key === 'Home',
     button = on?.closest<HTMLElement>('[data-way]');
-  // One that is gone meanwhile gives way to the next, away from the end that was asked for.
-  if (id !== d.id && leave(id, arrow ? side : e.key === 'Home' ? 1 : -1) && button) pressed = Number(button.dataset.way);
+  if (!leave(back ? -1 : 1, !arrow)) return;
+  last = e.timeStamp;
+  if (button) pressed = Number(button.dataset.way);
 });
 
 /** How near the edge a slide may not start: there, it is the browser's own « back ». */
@@ -168,27 +220,33 @@ function bindButtons(): void {
   for (const b of $$<HTMLButtonElement>('[data-way]'))
     b.onclick = () => {
       const way = Number(b.dataset.way);
-      if (leave(b.dataset.to, way)) pressed = way;
+      if (leave(way)) pressed = way;
     };
 }
 /** What a dream's page does with them. `busy`: why it is not to be left now, if so. */
 export function bindSteps(p: Place, busy: () => string): void {
   const main = $('main'),
     page = $('.dream', main),
-    came = asked;
-  asked = null;
+    came = asked && asked.id === here?.d.id ? asked : null;
+  if (came) asked = null;
   leaving = false;
   const button = (way: number): HTMLButtonElement | null => $(`[data-way="${way}"]`, main);
   if (!button(1)) return;
   /** False when the dream stays: there is none that way, or something would be lost. */
-  leave = (id, way) => {
-    if (!id) return false;
+  leave = (way, end) => {
+    if (!here) return false;
+    // From the one asked for, when its page is not drawn yet: no key is lost.
+    const { ids } = here,
+      from = asked?.id ?? here.d.id,
+      id = end ? ids.at(way < 0 ? 0 : -1) : ids[ids.indexOf(from) + way];
+    if (!id || id === from) return false;
     const why = busy();
     if (why) {
       toast(why, 5000);
       return false;
     }
-    to(p, id, way);
+    // One that is gone meanwhile gives way to the next, away from the end that was asked for.
+    to(p, id, end ? -way : way);
     return true;
   };
   bindButtons();
@@ -263,7 +321,7 @@ export function bindSteps(p: Place, busy: () => string): void {
     // What is under the finger is not tapped as well.
     if (sliding) e.preventDefault();
     const way = x < 0 ? 1 : -1;
-    if (sliding && far && leave(button(way)?.dataset.to, way)) {
+    if (sliding && far && leave(way)) {
       begun = null;
       slid = true;
       return;

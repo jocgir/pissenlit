@@ -201,6 +201,8 @@ const typing = (but: Open): boolean =>
   (!inGarden(but.d) && !!readDraft(but.d.id));
 /** Whether something here is still to save, that leaving the page by the arrows would set aside. */
 export const unsaved = (): boolean => live.some(e => !!e.stuck || (!!e.f.panel?.asks && e.raw !== null));
+/** Whether anything is open here, typed in or not, or on its way: the page is not drawn again behind it. */
+export const editing = (): boolean => live.length > 0;
 /** The words of a step, a note or a memory that is no longer there: in the field of a new one, if it is free. A choice is dropped. */
 function orphan(d: Dream, key: string, raw: string): void {
   if (!/^(step|note|memory|thanks):/.test(key)) {
