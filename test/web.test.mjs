@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { PNG } from './chrome.mjs';
 import { startApp } from './server.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
-import { publicUrl } from '../server/web.ts';
+import { publicUrl, readWeb } from '../server/web.ts';
 
 const AT = 'https://photos.exemple.com';
 let app;
@@ -18,6 +18,9 @@ const flow = (piece, n, end = true) => {
     pull: c => (i++ < n ? c.enqueue(piece) : end ? c.close() : new Promise(() => {})),
   });
 };
+/** The start of a photo, and a megabyte. */
+const BIG = new Uint8Array(1_000_000);
+BIG.set(PNG);
 const SITE = {
   '/a.png': () => new Response(PNG),
   '/moved': () => to('/a.png', 301),
@@ -32,7 +35,7 @@ const SITE = {
   '/round': () => to('/round'),
   '/nowhere': () => new Response(null, { status: 302 }),
   '/says-photo': () => new Response('<script>1</script>', { headers: { 'content-type': 'image/png' } }),
-  '/heavy': () => new Response(flow(new Uint8Array(1_000_000).fill(1), 40), { headers: { 'content-type': 'image/png' } }),
+  '/heavy': () => new Response(flow(BIG, 40), { headers: { 'content-type': 'image/png' } }),
   '/endless': () => new Response(flow(PNG, 1, false)),
   '/page': () => new Response('<title>Un kayak</title>', { headers: { 'content-type': 'text/html' } }),
   '/page-moved': () => to('/page'),
@@ -125,6 +128,29 @@ test('refused: what is no photo, whatever it says; too big, without its size sai
   assert.equal(await photo(AT + '/endless'), 404);
   const took = Date.now() - start;
   assert.ok(took > 9_000 && took < 20_000, `${took} ms`);
+});
+
+test('what does not begin as a photo is left there, not read to its end', async t => {
+  let given = 0;
+  t.mock.method(
+    globalThis,
+    'fetch',
+    async () =>
+      new Response(
+        new ReadableStream({
+          pull: c => {
+            given++;
+            c.enqueue(new Uint8Array(65_536).fill(65));
+          },
+        }),
+      ),
+  );
+  t.mock.method(console, 'log', () => {});
+  const want = { accept: 'image/*', max: 20_000_000, ms: 5000 };
+  assert.equal(await readWeb(AT + '/text', { ...want, like: b => b[0] === 0x89 }), null);
+  assert.ok(given < 5, `${given} pieces`);
+  assert.equal(await readWeb(AT + '/text', want), null);
+  assert.ok(given > 300, 'and without that, up to the most');
 });
 
 test('the site is told nothing of the person; and one signs in first', async () => {

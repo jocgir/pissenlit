@@ -93,7 +93,8 @@ function found(page: PageRead, list: ListView): void {
     if (!file) return;
     try {
       const chosen = await readyOne(file);
-      if (!chosen) return;
+      // The page left meanwhile keeps nothing.
+      if (!chosen || !f.isConnected) return;
       const before = shot;
       shot = addressOf(new Uint8Array(await chosen.arrayBuffer()), chosen.type);
       photo = chosen;

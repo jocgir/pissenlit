@@ -301,6 +301,7 @@
   "photos.sending": "Enviando la foto {n} de {total}…",
   "photos.added": "{n, plural, one {# foto añadida} other {# fotos añadidas}}",
   "photos.failed": "{n, plural, one {No se añadió # foto} other {No se añadieron # fotos}}: {why}",
+  "photos.lightening": "Aligerando la animación…",
   "photos.gifHeavy": "{n, plural, one {Este GIF pesa demasiado para seguir animado (1 MB como máximo). ¿Guardar una imagen fija en su lugar?} other {# GIF pesan demasiado para seguir animados (1 MB como máximo). ¿Guardar imágenes fijas en su lugar?}}",
   "drop.hint": "También puedes soltar o pegar fotos aquí.",
   "drop.here": "Suelta tus fotos aquí",

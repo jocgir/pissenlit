@@ -301,6 +301,7 @@
   "photos.sending": "사진 보내는 중 {n}/{total}…",
   "photos.added": "{n, plural, other {사진 #장을 추가했어요}}",
   "photos.failed": "{n, plural, other {사진 #장을 추가하지 못했어요}}: {why}",
+  "photos.lightening": "애니메이션 용량을 줄이는 중…",
   "photos.gifHeavy": "{n, plural, other {GIF #개가 너무 커서 움직이는 상태로 저장할 수 없어요(최대 1MB). 대신 정지 이미지로 저장할까요?}}",
   "drop.hint": "사진을 여기에 끌어다 놓거나 붙여 넣을 수도 있습니다.",
   "drop.here": "여기에 사진을 놓으세요",
