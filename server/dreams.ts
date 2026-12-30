@@ -75,6 +75,7 @@ function view(d: DreamRow, categories: Own[], photos?: Photos, times?: TimeRow[]
     memory: d.memory,
     times: timesView(d, times, photos),
     first: firstOf(d),
+    again: !!d.again,
     steps: parseList<Step>(d.steps),
     photos: photos?.dream ?? [],
     memoryPhotos: photos?.memory ?? [],
@@ -281,6 +282,9 @@ async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow
   if (b.doneOn !== undefined) c.done_on = b.doneOn === null ? null : isWhen(b.doneOn) ? b.doneOn : fail(400, 'dream.bad');
   if (b.steps !== undefined) c.steps = steps(b.steps);
   if (b.audience !== undefined) c.audience = oneOf<Audience>(AUDIENCES, b.audience);
+  if (typeof b.again === 'boolean') c.again = b.again ? 1 : 0;
+  // Taken back, it is to come anyway; the next time, that is asked anew.
+  if (c.status && c.status !== 'done') c.again = 0;
   if (typeof b.inbox === 'boolean') c.inbox = b.inbox ? 1 : 0;
   if (c.status === 'done' && !c.done_on) fail(400, 'dream.bad');
   return c;

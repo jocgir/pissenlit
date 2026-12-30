@@ -72,6 +72,7 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
     memory: c.memory,
     times: latestFirst([...was, ...(c.times ?? []).map(t => ({ ...t, photos: photos(true, t.id) }))]),
     first,
+    again: !!c.again,
     steps: c.steps.map(s => ({ ...s })),
     photos: photos(false),
     memoryPhotos: photos(true),
@@ -208,6 +209,8 @@ function patched(c: Content, b: DreamInput): Content {
   if (b.url !== undefined) n.url = address(b.url);
   for (const k of ['due', 'thanks', 'memory'] as const) if (b[k] !== undefined) n[k] = clip(b[k], LIMITS[k]);
   if (b.status !== undefined) n.status = b.status;
+  if (b.again !== undefined) n.again = b.again;
+  if (n.status !== 'done') n.again = undefined;
   if (b.doneOn !== undefined) n.doneOn = b.doneOn || null;
   if (b.steps !== undefined) {
     if (b.steps.length > LIMITS.steps) throw tooLong();
@@ -220,7 +223,7 @@ const ofFirst = (b: DreamInput): boolean => b.doneOn !== undefined || b.thanks !
 /** Whether another device changed the very fields that `b` changes, since `base` was read, or put another time in the first's place. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (ofFirst(b) && is.first !== base.first) ||
-  (['title', 'since', 'why', 'url', 'due', 'thanks', 'memory', 'status', 'doneOn', 'steps'] as const).some(
+  (['title', 'since', 'why', 'url', 'due', 'thanks', 'memory', 'status', 'doneOn', 'again', 'steps'] as const).some(
     k => b[k] !== undefined && J(is[k]) !== J(base[k]) && J(is[k]) !== J(b[k]),
   );
 
@@ -607,6 +610,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       memory: c.memory,
       // One that never said when, from a backup say, has to say something.
       times: c.times.map(({ on, thanks, memory }) => ({ on: on || today(), thanks, memory })),
+      again: !!c.again,
       steps: c.steps,
       audience: 'private',
       created: c.created,

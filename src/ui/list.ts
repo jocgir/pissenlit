@@ -1,7 +1,7 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
 import type { Dream, ListView, SharedList } from '../../shared/api.ts';
-import { CATEGORIES, isCategory, isLocked, placeIn, type Status } from '../../shared/dream.ts';
+import { CATEGORIES, isCategory, isLocked, placeIn, toCome, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
@@ -64,7 +64,9 @@ export async function open(
 }
 
 const sinceAndStatus = (d: Dream): string =>
-  [sinceOf(d), timesText(d) || (d.status !== 'someday' && tx(`status.${d.status}`))].filter(Boolean).join(' · ');
+  [sinceOf(d), timesText(d) || (d.status !== 'someday' && tx(`status.${d.status}`)), d.status === 'done' && d.again && tx('time.wished')]
+    .filter(Boolean)
+    .join(' · ');
 const card = (d: Dream, p: Place, small = sinceAndStatus(d)): string =>
   `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div><div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
 export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): string =>
@@ -116,7 +118,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
       return own.length ? own : [...new Set([...c.of.map(cover), ...drawings[i]])];
     }),
     first = firstPhotos(photos);
-  const oldest = ds.filter(d => d.status !== 'done').slice(0, 4);
+  const oldest = ds.filter(toCome).slice(0, 4);
   const html = `<div class="row between"><h2>${h('home.categories')}</h2>${
     empty ? `<button type="button" class="link" id="empties">${h(hiding ? 'home.showEmpty' : 'home.hideEmpty', { n: empty })}</button>` : ''
   }</div><div class="tiles">${shown
@@ -158,7 +160,7 @@ export async function viewList(p: Place): Promise<void> {
   if (!o) return;
   const { list, bar, nav } = o,
     ds = list.dreams.filter(d => !d.own?.inbox),
-    gone = ds.filter(d => d.status === 'done').length,
+    gone = ds.filter(d => !toCome(d)).length,
     toDream = (id: string): string => href(p, 'd', id),
     title = p.kind === 'mine' ? tx('home.title') : tx('home.titleOf', { name: list.name });
   pageTitle(title);

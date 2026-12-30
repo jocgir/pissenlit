@@ -123,6 +123,8 @@ export interface Dream {
   /** Every time it came true, the latest first; `first`: the id of the one above. */
   times: Time[];
   first: string;
+  /** Come true, and still a dream to come: its owner would like to do it again. */
+  again: boolean;
   steps: Step[];
   /** In order, the main one first. */
   photos: Photo[];
@@ -214,6 +216,7 @@ export interface DreamInput {
   first?: string;
   /** For a new dream that comes out of the garden: the other times it came true. */
   times?: TimeInput[];
+  again?: boolean;
   steps?: Step[];
   /** Private when a new dream does not say. */
   audience?: Audience;

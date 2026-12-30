@@ -95,7 +95,9 @@ export function asText(list: ListView): string {
     const part = (title: string, body: string | null | undefined): string => (body ? `\n${title}\n${body}` : '');
     return [
       d.title.toUpperCase(),
-      [categoryOf(list, d), tx(`status.${d.status}`), d.due].filter(Boolean).join(' · '),
+      [categoryOf(list, d), tx(`status.${d.status}`), d.status === 'done' && d.again && tx('time.wished'), d.due]
+        .filter(Boolean)
+        .join(' · '),
       [sinceOf(d), sinceDetail(d)].filter(Boolean).join(' · '),
       d.url,
       whoSees(d, list),

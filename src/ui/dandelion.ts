@@ -1,5 +1,6 @@
 // The dandelion of a list: one seed per dream, those come true flying away; and the seeds that cross the page when one does.
 import type { Dream } from '../../shared/api.ts';
+import { toCome } from '../../shared/dream.ts';
 import { $, esc } from './dom.ts';
 import { h, tx } from './lang.ts';
 import { reducedMotion } from './rotate.ts';
@@ -51,7 +52,7 @@ type Href = (id: string) => string;
 const seeds = (dreams: Dream[], href: Href): [Seed[], Seed[]] => {
   const of = (done: boolean, most: number): Seed[] =>
     dreams
-      .filter(d => (d.status === 'done') === done)
+      .filter(d => !toCome(d) === done)
       .slice(0, most)
       .map(d => ({ title: d.title, href: href(d.id) }));
   return [of(false, MOST), of(true, 9)];

@@ -236,3 +236,29 @@ test('in a locked category, a time changed here and replaced elsewhere: both may
   const all = [...(await now()).entries.values()].filter(x => x.content.title === 'Ailleurs').map(x => x.content.memory);
   assert.deepEqual(all.sort(), ['deux', 'un, corrigé']);
 });
+
+test('« I would like to do it again »: it stays among the dreams to come, and in a locked category too', { skip }, async () => {
+  const { id } = await plant('Danser dehors');
+  assert.equal((await find('Danser dehors')).again, false, 'off at first');
+  await open('d=' + id, '#wish');
+  const seeds = 'document.querySelectorAll(".dandelion .seed:not(.gone), .hero > svg .seed:not(.gone)").length';
+  await page("q('#wish').click(); await settled()");
+  assert.equal((await find('Danser dehors')).again, true);
+  // Taken back, then come true anew: off again.
+  await wire.call('PUT', '/dreams/' + id, { status: 'ongoing' });
+  assert.equal((await wire.call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05-04' })).again, false);
+  await wire.call('PUT', '/dreams/' + id, { again: true });
+  const tile = await page(
+    `await go('', '.tiles'); await until(() => entry('Danser dehors')); return [entry('Danser dehors').textContent, ${seeds}]`,
+  );
+  assert.match(tile[0], /refaire|again/);
+  assert.ok(tile[1] > 0);
+  await open('c=garden');
+  await page(enter);
+  await page(
+    `await go('edit=${id}', '#category'); ${pick('#category', 'garden')} save(); await until(() => q('main[data-garden] #wish')?.checked)`,
+  );
+  assert.equal((await entryOf('Danser dehors')).content.again, true);
+  await page("q('#wish').click(); await settled()");
+  assert.equal((await entryOf('Danser dehors')).content.again, undefined);
+});

@@ -18,3 +18,6 @@ ALTER TABLE dreams ADD COLUMN first_time TEXT;
 
 -- The time a memory's photo belongs to; NULL: the one in the dream's own columns.
 ALTER TABLE dream_images ADD COLUMN time TEXT;
+
+-- 1: it came true, and its owner would like to do it again: it stays among the dreams to come, with its memories.
+ALTER TABLE dreams ADD COLUMN again INTEGER NOT NULL DEFAULT 0;

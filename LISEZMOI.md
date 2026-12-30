@@ -16,6 +16,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   rêve qu'il voit.
 - **Accompli**, une fois ou plus, trente au plus : chaque fois a sa date (un jour, un mois, une année, ou il y a environ tant de
   temps), grâce à qui, quelques mots et ses photos. La plus récente vient en premier, et la tuile dit combien il y en a.
+  « J'aimerais le refaire », désactivé au départ, garde le rêve parmi ceux à réaliser, avec ses souvenirs.
 - **Les photos** : jusqu'à douze par rêve, et douze de plus pour chaque fois qu'il s'est réalisé, dans l'ordre choisi, chacune avec un crédit
   facultatif (auteur, licence, lien). Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
   d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement

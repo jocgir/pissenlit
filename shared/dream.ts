@@ -158,6 +158,8 @@ export const FIRST = 'first';
 export const latestFirst = <T extends { on: string }>(times: T[]): T[] =>
   [...times].reverse().sort((a, b) => (whenAt(b.on) < whenAt(a.on) ? -1 : whenAt(b.on) > whenAt(a.on) ? 1 : 0));
 
+/** Whether it is still to come: not come true yet, or its owner would like to do it again. */
+export const toCome = (d: { status: Status; again?: boolean }): boolean => d.status !== 'done' || !!d.again;
 /** The photos of every time it came true, the latest first. */
 export const memories = <P>(d: { times: { photos: P[] }[] }): P[] => d.times.flatMap(t => t.photos);
 

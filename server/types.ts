@@ -41,6 +41,7 @@ export interface DreamRow {
   memory: string | null;
   /** The id of the time these three are of (server/times.ts); null for the one that was always there. */
   first_time: string | null;
+  again: number;
   steps: string;
   audience: Audience;
   inbox: number;

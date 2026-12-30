@@ -27,6 +27,8 @@ export interface Content {
   /** The other times it came true, as they were added. The first one is the three above, `first` being its id once another took its place. */
   times?: Again[];
   first?: string;
+  /** Only when true: see Dream.again. */
+  again?: boolean;
   steps: Step[];
   /** The journal: under a key of its owner's, within the entry. A guest gets none of it. */
   notes: Note[];
@@ -101,6 +103,7 @@ export function clean(x: Partial<Content>): Content {
     // Nothing more is written when there is only one: the longest entry from before still fits.
     ...(times.length ? { times } : {}),
     ...(text(x.first) && x.first !== FIRST ? { first: x.first } : {}),
+    ...(x.again === true ? { again: true } : {}),
     steps: list(x.steps).flatMap(s => {
       const t = text((s as Step | null)?.text);
       return t ? [{ text: t, done: (s as Step).done === true }] : [];
