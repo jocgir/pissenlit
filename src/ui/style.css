@@ -1508,6 +1508,13 @@ body:has(.pwa-update:not([hidden])) .acts {
   overflow-wrap: anywhere;
   background: var(--tint);
 }
+/* Room for the ring around ×, and at the rounded end for it not to be cut. */
+.pick .x {
+  margin: 0 5px 0 7px;
+}
+.pick > span {
+  min-width: 0;
+}
 .pick small,
 .offers small {
   display: block;

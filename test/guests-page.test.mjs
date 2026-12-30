@@ -207,6 +207,11 @@ test('in every language, all of it fits a phone, and each button has a name', { 
     await as('jules');
     await at('share', '#guests');
     assert.equal(await page('return document.documentElement.scrollWidth'), 375, lang);
+    // What the chip says, and the ring around ×, never meet.
+    const [words, button] = await page(`const r = document.createRange(); r.selectNodeContents(q('#with .pick span'));
+      const x = q('#with .pick .x'); x.focus(); const s = getComputedStyle(x);
+      return [Math.max(...[...r.getClientRects()].map(c => c.right)), x.getBoundingClientRect().left - parseFloat(s.outlineWidth) - parseFloat(s.outlineOffset)]`);
+    assert.ok(words <= button, `${lang}: ${words} > ${button}`);
     assert.ok(await page("q('[data-tell]').click(); const d = q('dialog'); return d.scrollWidth <= d.clientWidth"), lang);
     await as('lea');
     await at('shared', '[data-invited]');
