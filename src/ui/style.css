@@ -544,6 +544,10 @@ main:has(.ways) {
     display: block;
   }
 }
+/* In a locked category, no site is asked without a yes: the question says it. */
+body:has(main[data-garden]) .asks {
+  display: none;
+}
 /* Where photos may be dropped, while they are dragged over it. */
 [data-over] {
   outline: 3px dashed var(--tick);

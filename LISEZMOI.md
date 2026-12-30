@@ -28,8 +28,10 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé est ajouté par sa première image.
 - **Un journal** par rêve, pour son propriétaire seulement.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
-  reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse. « Coller une photo » le fait
-  sur un téléphone ou une tablette, lu au toucher seulement; si seule une adresse a été copiée, il le dit et ne va rien chercher.
+  reçoit, l'app Photos. « Coller une photo » le fait sur un téléphone ou une tablette, lu au toucher seulement.
+- **Un GIF copié d'un site et collé reste animé** : les navigateurs n'en copient qu'une image fixe, alors le serveur demande l'original
+  au site et ne le garde que s'il bouge; sinon, ou si le formulaire est envoyé ou la page quittée avant, c'est l'image collée qui reste. Si seule une adresse a été
+  copiée, l'image qui s'y trouve est prise. Dans une catégorie verrouillée, aucun site n'est contacté sans un oui, car le serveur saurait alors de quelle image il s'agit.
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
