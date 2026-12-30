@@ -90,9 +90,10 @@ is sent.
     unless this one still serves a `/.well-known/webauthn` that names it; the passphrase opens the garden there.
   - In a password manager it is called « Pissenlit – Jardin » in the page's language, with whose garden it is for a guest and
     never a category's name; the one that signs in to the account is « DesCaps – Connexion ». The site of the entry
-    (`pissenlit.descaps.ca` or `descaps.ca`) tells them apart whatever their names. One made as « Pissenlit » or « Mon jardin » is named again
-    the next time it opens the garden, once, where the browser can (`signalCurrentUserDetails`); the app never asks a
-    password manager to hide or remove a passkey, nor the person to erase one.
+    (`pissenlit.descaps.ca` or `descaps.ca`) tells them apart whatever their names. One made as « Pissenlit » or « Mon
+    jardin » is named again the next time it opens the garden, once, where the browser can (its own
+    `signalCurrentUserDetails`, not one that an extension put in its place); the app never asks a password manager to
+    hide or remove a passkey, nor the person to erase one.
   - The list says that a passkey is synced only if it said so itself (its backup flags) when it was made.
   - A new passphrase or code does not turn them off, and neither does a change of data key: the garden's page lists them,
     and a lost device is taken out from any other. The guest's go away with their access, or when they are invited again.

@@ -142,18 +142,22 @@ async function firstTime(device: string): Promise<boolean> {
     return false;
   }
 }
+/** Not one that an extension put in its place, bound or wrapped: what a password manager would change with it is not known. */
+const isBrowsers = (f: unknown): boolean =>
+  typeof f === 'function' &&
+  /^function signalCurrentUserDetails\(\)\s*\{\s*\[native code\]\s*\}$/.test(Function.prototype.toString.call(f).trim());
 /**
  * Gives a passkey made under an older name (« Pissenlit ») the present one, where the browser can: once, so that a name the
- * person chose stays. It only changes the words shown; the signals that make a password manager hide or remove passkeys are
+ * person chose stays. Only by the browser's own function. It only changes the words shown; the signals that make a password manager hide or remove passkeys are
  * never sent. Nothing waits for it, and a failure says nothing.
  */
 export async function rename({ device, user }: DeviceSecret, name: string): Promise<void> {
   const Key = globalThis.PublicKeyCredential as unknown as
     | { signalCurrentUserDetails?: (o: Record<string, string>) => Promise<void> }
     | undefined;
-  if (!user || !Key?.signalCurrentUserDetails || !(await firstTime(device))) return;
+  if (!user || !Key || !isBrowsers(Key.signalCurrentUserDetails) || !(await firstTime(device))) return;
   try {
-    await Key.signalCurrentUserDetails({ rpId: location.hostname, userId: b64(user), name, displayName: name });
+    await Key.signalCurrentUserDetails!({ rpId: location.hostname, userId: b64(user), name, displayName: name });
   } catch {}
 }
 /** What the list calls a passkey made here, for a start: where it was made, since it may open elsewhere too. */
