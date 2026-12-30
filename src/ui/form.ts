@@ -32,6 +32,7 @@ import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { filesOf, sendPhotos } from './photo.ts';
+import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
 import { pickerValue, sharePicker, wirePickers } from './share.ts';
 import { create, href, MINE, shareGroups, update } from './store.ts';
 import { firstAudience, listSeers, sinceText, today } from './words.ts';
@@ -117,13 +118,13 @@ const radio = (v: Audience, checked: Audience, title: string, hint: string): str
   `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(checked === v)}><span>${title}<small>${hint}</small></span></label>`;
 /** Who can see a dream: like my list, with whom that is; `some`, the choice of certain people; or me alone. */
 export const audienceField = (list: ListView, audience: Audience, some = ''): string =>
-  `<fieldset class="plain" id="audience"><legend>${h('form.audience')}</legend>${radio('list', audience, h('form.asList'), esc(listSeers(list) || tx('form.nobodyYet')))}${some}${radio('private', audience, h('form.private'), h('form.privateHint'))}</fieldset>`;
+  `<fieldset class="plain" id="audience"><legend>${h('form.audience')}</legend>${radio('list', audience, h('form.asList'), esc([listSeers(list) || tx('form.nobodyYet'), listReaders(list)].filter(Boolean).join('. ')))}${some}${radio('private', audience, h('form.private'), h('form.privateHint'))}</fieldset>`;
 export const audienceValue = (): Audience => checked('audience') as Audience;
 
 const read = (): Draft =>
   Object.fromEntries(
     $$<HTMLInputElement>('#dreamForm :is(input, select, textarea)')
-      .filter(e => e.type !== 'file')
+      .filter(e => e.type !== 'file' && !e.dataset.journal)
       .map(e => [e.id || `${e.dataset.share}:${e.dataset.id}`, /radio|checkbox/.test(e.type) ? e.checked : e.value]),
   );
 function write(d: Draft): void {
@@ -144,7 +145,7 @@ function input(isDone: boolean): DreamInput {
     since: sinceValue(),
     why: val('#why').trim() || null,
     url: val('#url').trim() || null,
-    ...(apart ? {} : { audience, shares: audience === 'some' ? pickerValue($('#some')) : [] }),
+    ...(apart ? {} : { audience, shares: audience === 'some' ? withJournals($('#some'), pickerValue($('#some'))) : [] }),
     ...(isDone
       ? { doneOn: val('#doneOn'), thanks: val('#thanks').trim() || null, memory: val('#memory').trim() || null }
       : { status: val('#status') as Status, due: val('#due').trim() || null }),
@@ -203,7 +204,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}
   <p class="notice mt" id="apart" hidden></p>
-  ${audienceField(o.list, audience, `${groups.length ? radio('some', audience, h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}</div>`)}
+  ${audienceField(o.list, audience, `${groups.length ? radio('some', audience, h('form.some'), h('form.someHint')) : ''}<div id="some">${sharePicker(groups, e.own?.shares ?? [])}${journalPicker(e.own?.shares ?? [])}</div>`)}
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
   const f = $<HTMLFormElement>('#dreamForm'),
@@ -224,6 +225,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     if (into && !d && mine()) $<HTMLInputElement>('#a-private').checked = true;
     $('#some').hidden = checked('audience') !== 'some';
     wirePickers();
+    syncJournals($('#some'), groups, pickerValue($('#some')));
   };
   sync();
   bindSince();
@@ -235,6 +237,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
     write(draft);
+    checkJournals($('#some'), e.own?.shares ?? []);
     // It said « like my list » by itself, and new dreams no longer do.
     if (!d && first === 'list' && audience === 'private' && audienceValue() === 'list') $<HTMLInputElement>('#a-private').checked = true;
     // The one chosen then is gone.
@@ -290,6 +293,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   });
   bindNew(menu, o.list);
   if (!d) takePhotos(f, '#file', { waits: true, web: () => !isLocked(menu.value) });
+  bindJournals($('#some'), () => (d ? (d.own?.notes ?? []).map(note => ({ title: d.title, note })) : []), keep);
   f.addEventListener('input', keep);
   files?.addEventListener('change', keep);
   $('#cancel').onclick = forget;
