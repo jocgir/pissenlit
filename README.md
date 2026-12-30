@@ -175,7 +175,8 @@ is sent.
   - Their own garden opens what is shared with them, if they have one: the data key goes under their master key. Else Face
     ID is enough, or a passphrase. A lost key needs another invitation, and costs the owner nothing.
   - The owner is told that they accepted, never how, nor whether they have a garden. The server, and who administers it, can tell.
-  - The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at once,
+  - The journal, the priorities and how likely a dream is are encrypted apart, with the master key: they do not get them. They
+    could tell that an entry was written again, not why. Ending the access cuts them off at once,
     then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.

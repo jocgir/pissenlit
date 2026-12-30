@@ -402,7 +402,10 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
     wish.onchange = () =>
       busy(null, async () => {
         try {
-          d.again = (await update(d.id, { again: wish.checked })).again;
+          const x = await update(d.id, { again: wish.checked });
+          // Among those to come, or no longer: how likely it is comes or goes with it.
+          again(x);
+          $('#wish')?.focus({ preventScroll: true });
         } catch (e) {
           wish.checked = !wish.checked;
           throw e;
@@ -415,6 +418,9 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
           x = await update(d.id, { odds: d.own!.odds === o ? null : o });
         d.own!.odds = x.own!.odds;
         for (const y of $$('[data-odds]')) y.setAttribute('aria-pressed', String(y.dataset.odds === d.own!.odds));
+      }).then(() => {
+        // Out of use while it was saved, it lost the focus.
+        if (b.isConnected && document.activeElement === document.body) b.focus({ preventScroll: true });
       });
   if ($('#again')) $('#again').onclick = () => ask(NEW_TIME);
   for (const b of $$('[data-time-edit]')) b.onclick = () => ask(b.dataset.timeEdit!);

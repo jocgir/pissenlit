@@ -4,14 +4,15 @@ import { imageType } from '../../../shared/image.ts';
 import { readyAnyhow } from '../photo.ts';
 import type { CategoryView, Deleted, Dream, DreamInput, EraseInput, ListView, Photo, Step, Time, TimeInput } from '../../../shared/api.ts';
 import {
+  compareRanks,
   FIRST,
   GARDEN_ID,
   isLocked,
   isOdds,
-  lastRank,
   latestFirst,
   LIMITS,
   placeBeside,
+  rankAt,
   rankOf,
   sinceRank,
   type Drawing,
@@ -299,7 +300,7 @@ export const create = (b: DreamInput): Promise<Dream> =>
     const key = b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(J([salt, g.id, b])))));
     if (trying?.key !== key) trying = { key, id: newId(), created: new Date().toISOString() };
     const { id, created } = trying;
-    await g.save(id, 0, patched(clean({ created }), b), []);
+    await g.save(id, 0, patched(clean({ created, rank: endOf(g, id, created) }), b), []);
     const e = g.entries.get(id);
     if (!e || !isOpen(g)) throw new Unopened();
     trying = null;
@@ -430,14 +431,17 @@ export const restore = (id: string): Promise<void> =>
   doing(holder(id), async g => {
     await g.restore(id);
     // It is back anyway; at the end if that goes through.
-    await change(g, id, atEnd).catch(() => {});
+    await change(g, id, ({ content: c }) => ({ what: { ...c, rank: endOf(g, id) }, shots: shotsOf(c) })).catch(() => {});
   });
 /** After every other one of its category, among the priorities. */
-const atEnd = ({ id, content: c }: Entry): Next => ({
-  what: { ...c, rank: lastRank(id, new Date().toISOString()) },
-  shots: shotsOf(c),
-});
-/** Puts it beside another one of its category, among the priorities: only this entry is written, and the server learns nothing of the order. */
+function endOf(g: Garden, id: string, now = new Date().toISOString()): string {
+  const others = [...g.entries.values()]
+    .filter(e => e.id !== id)
+    .map(e => placeOf(e.id, e.content))
+    .sort(compareRanks);
+  return rankAt(others, others.length, id, now);
+}
+/** Puts it beside another one of its category, among the priorities: only this entry is written. The server sees that it was, not where it went. */
 export const place = (id: string, where: PlaceInput): Promise<string> =>
   doing(holder(id), async g => {
     const e = await change(g, id, x => {
@@ -457,7 +461,7 @@ export const saveCopy = (base: Dream, b: DreamInput, at: string): Promise<{ drea
     const { what, shots } = fromDream(base);
     // Tried before without an answer: it may be there.
     await g.load();
-    const missing = g.entries.has(at) ? 0 : (await g.saveCopy(patched(what, b), shots, at)).missing,
+    const missing = g.entries.has(at) ? 0 : (await g.saveCopy({ ...patched(what, b), rank: endOf(g, at) }, shots, at)).missing,
       e = g.entries.get(at);
     if (!e) throw new Unopened();
     return { dream: toDream(e, g), missing };
@@ -486,8 +490,6 @@ function fromDream(d: Dream): Next {
       memoryPhotos: [],
       notes: d.own?.notes ?? [],
       odds: d.own?.odds ?? undefined,
-      // Elsewhere than where it was: at the end.
-      rank: lastRank(d.id, new Date().toISOString()),
     }),
     shots: [
       ...d.photos.map(p => shot(p, false)),
@@ -575,7 +577,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         )
       )
         throw new Error(tx('garden.badUrl'));
-      const what: Content = { ...patched(from.what, b), moved: id },
+      const what: Content = { ...patched(from.what, b), rank: endOf(g, id), moved: id },
         urls = new Map(photosIn(d).map(p => [p.id, p.url])),
         shots: Shot[] = [];
       for (const s of from.shots) {
@@ -619,7 +621,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     const shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
     // Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
-    const made = await comeIn(to, { ...patched(atEnd(e).what, b), moved: `${id}/${e.version}` }, shots);
+    const made = await comeIn(to, { ...patched(e.content, b), rank: endOf(to, id), moved: `${id}/${e.version}` }, shots);
     try {
       await from.remove(id, e.version);
     } catch (x) {

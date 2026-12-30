@@ -41,3 +41,16 @@ test('beside one that is no longer there: nowhere; after one whose clock was ahe
   // Two in the same gap, on two devices, are not at the same place.
   assert.notEqual(rankAt([rankOf(a), rankOf(b)], 1, 'aaaa1', NOW), rankAt([rankOf(a), rankOf(b)], 1, 'bbbb1', NOW));
 });
+
+test('two at the very same place: what goes between them goes right after both, not to the end', () => {
+  const [x, y] = ['2026-01-01T00:00:00.000Z x', '2026-01-02T00:00:00.000Z y'],
+    r = rankAt([x, x, y], 1, 'dddd', NOW);
+  assert.ok(x < r && r < y);
+});
+
+test('after a clock that was ahead, again and again: at the end each time, and never longer', () => {
+  const all = ['2031-01-01T00:00:00.000Z first'];
+  for (let i = 0; i < 300; i++) all.push(rankAt(all, all.length, id(i), NOW));
+  assert.deepEqual([...all].sort(compareRanks), all);
+  assert.ok(all.at(-1)!.length < 60, all.at(-1));
+});

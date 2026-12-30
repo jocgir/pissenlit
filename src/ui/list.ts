@@ -161,8 +161,15 @@ export function flow(
 /** Draws part of a page again, the keyboard's focus staying where it was. */
 export function inPlace(host: HTMLElement, draw: () => void): void {
   if (!host.isConnected) return;
-  const at = host.contains(document.activeElement) ? document.activeElement!.getAttribute('href') : null;
+  const on = host.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null,
+    at = on?.getAttribute('href'),
+    // One of the buttons that put a dream in order.
+    by = on?.dataset.do && [on.closest('li')?.dataset.id, on.dataset.do];
   draw();
+  if (by)
+    $$<HTMLButtonElement>(`[data-do="${by[1]}"]`, host)
+      .find(b => b.closest('li')?.dataset.id === by[0])
+      ?.focus({ preventScroll: true });
   if (at)
     $$<HTMLAnchorElement>('a', host)
       .find(a => a.getAttribute('href') === at)
@@ -359,7 +366,7 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
         `${first.length > 1 ? priorityHint() : ''}${first.length || !done.length ? cards(first, p, undefined, false, true) : ''}${done.length ? `<h2 class="group">${h('filter.done')}</h2>${cards(done, p)}` : ''}`,
         [...first, ...done],
       );
-      bindPriorities(host, all, followed, () => show(all));
+      bindPriorities(host, all, followed, () => inPlace(host, () => show(all)));
       order.innerHTML = `<p class="soft">${h('order.mine')}</p><div class="row">${byTime(all)}</div>`;
       for (const b of $$<HTMLButtonElement>('[data-by]', order))
         b.onclick = () => {

@@ -21,7 +21,7 @@ import type {
 import { GARDEN } from '../../../shared/garden.ts';
 import type { Note } from '../../../shared/api.ts';
 import { isDrawing, type Drawing } from '../../../shared/dream.ts';
-import { asShot, clean, same, withPhotos, type Content, type PhotoItem, type Shot, type Words } from './content.ts';
+import { alike, asShot, clean, type Content, type PhotoItem, same, type Shot, withPhotos, type Words } from './content.ts';
 import {
   b64,
   codeProof,
@@ -679,7 +679,9 @@ export class Garden {
           p.gen = this.gen;
           this.#sent.set(p.clear, { entry: at, id: p.id, gen: p.gen });
         }
-      const content = withPhotos(what, sent, updated),
+      const next = withPhotos(what, sent, updated),
+        // A guest reads when it changed: not when it was put elsewhere among my priorities, nor given a word they do not get.
+        content = now && alike(now.content, next) ? { ...next, updated: now.content.updated } : next,
         version = base + 1,
         data = await sealJson(this.#key, ['entry', this.id, this.gen, at, version], await pack(this.#mine.key, this.id, at, content));
       if (data.length > GARDEN.entryBytes) throw tooLong();

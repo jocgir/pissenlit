@@ -172,6 +172,27 @@ test('refused, the order saved comes back', { skip }, async () => {
   assert.deepEqual(await shown(), was);
 });
 
+test('drawn again before the answer comes, or left and come back to: it is where it was put', { skip }, async () => {
+  await travel();
+  const [a, b, c] = await shown();
+  const down = t => `entry(${JSON.stringify(t)}).closest('li').querySelector('[data-do="down"]').click();`;
+  await page(`hold('/place'); ${down(a)} await asked('/place'); await go('', '.to-all'); await go('c=travel', '[data-grip]')`);
+  assert.deepEqual((await shown()).slice(0, 3), [b, a, c], 'before the answer');
+  await page("free('/place'); await settled()");
+  assert.deepEqual(
+    [(await shown()).slice(0, 3), await saved()],
+    [
+      [b, a, c],
+      [b, a, c],
+    ],
+  );
+  // Several at once, the first one refused: the page shows what was saved.
+  await page(`const real = window.fetch; let n = 0; window.fetch = (u, o) => (String(u).includes('/place') && !n++ ? Promise.reject(new TypeError('x')) : real(u, o));
+    ${down(b)} ${down(c)} ${down(a)} await until(() => n === 3 || (n === 2 && q('#toast')?.textContent)); await wait(300); await settled(); window.fetch = real`);
+  assert.deepEqual((await shown()).slice(0, 3), await saved());
+  assert.equal(await page('return !!document.activeElement.dataset.do'), true, 'and the focus is still on a button of theirs');
+});
+
 test('all my dreams: the priorities of each category, one after the other; a search moves among those shown', { skip }, async () => {
   await at('all', '#by');
   await page("q('#by').value = 'mine'; q('#by').dispatchEvent(new Event('change', { bubbles: true }))");
@@ -207,6 +228,7 @@ test('how likely: on its page, in the form, and those only', { skip }, async () 
   ]);
   await page('q(\'[data-odds="near"]\').click(); await settled()');
   assert.equal((await on())[0][1], 'true');
+  assert.equal(await page('return document.activeElement.dataset.odds'), 'near', 'the focus stays there');
   await page("q('.odds').scrollIntoView({ block: 'center' })");
   await shot('odds');
   await page('q(\'[data-odds="near"]\').click(); await settled()');
@@ -227,9 +249,18 @@ test('how likely: on its page, in the form, and those only', { skip }, async () 
   );
   await page('q(\'[data-odds="crazy"]\').click()');
   assert.ok((await shown()).length > 3);
-  // One that came true no longer says it.
+  // One that came true no longer says it, unless it is to do again: on its page and in its form.
   await at('d=' + D['Voir Venise'], '#again');
   assert.equal((await on()).length, 0);
+  await page("q('#wish').click(); await until(() => q('.odds'))");
+  assert.equal(await page('return document.activeElement.id'), 'wish');
+  await at('edit=' + D['Voir Venise'], '#odds');
+  await page(
+    "q('#odds').value = 'possible'; q('#odds').dispatchEvent(new Event('input', { bubbles: true })); q('#dreamForm .btn').click(); await until(() => q('#wish'))",
+  );
+  assert.equal((await on())[1][1], 'true');
+  await page("q('#wish').click(); await until(() => !q('.odds'))");
+  await call('PUT', '/dreams/' + D['Voir Venise'], { odds: null });
 });
 
 test('« See as… »: neither, whatever this browser remembers', { skip }, async () => {

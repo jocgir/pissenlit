@@ -148,6 +148,8 @@ export const same = (a: Content, b: Content): boolean =>
   JSON.stringify({ ...clean(a), updated: '' }) === JSON.stringify({ ...clean(b), updated: '' });
 /** Without its place, which is not something it says. */
 export const unplaced = (c: Content): Content => ({ ...c, rank: undefined });
+/** Whether a guest reads the same thing in both: only what is said to the owner alone differs, at most. */
+export const alike = (a: Content, b: Content): boolean => same({ ...unplaced(a), odds: undefined }, { ...unplaced(b), odds: undefined });
 /** An entry's photos, to save it again with them. */
 export const shotsOf = (c: Content): Shot[] =>
   c.photos.map(is => ({

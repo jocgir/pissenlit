@@ -407,13 +407,16 @@ function between(a: string, b: string): string {
 /** The place of a dream put at `at` among the others, whose places are given in order. `now`: when that is. */
 export function rankAt(others: string[], at: number, id: string, now: string): string {
   const a = others[at - 1] ?? '',
-    b = others[at],
+    // Two at the very same place, from a backup say: after both.
+    b = others.slice(at).find(x => x > a),
     // Two devices that put two dreams in the same gap do not give them the same place.
     own = id.slice(0, 4);
-  if (b !== undefined && a < b) return between(a, b) + own;
+  if (b !== undefined) return between(a, b) + own;
   const end = lastRank(id, now);
-  // After one placed by a clock that is ahead.
-  return end > a ? end : `${a}~${own}`;
+  if (end > a) return end;
+  // After one placed by a clock that is ahead: just after, by that clock.
+  const ahead = Date.parse(a.slice(0, now.length));
+  return Number.isNaN(ahead) ? `${a}~${own}` : lastRank(id, new Date(ahead + 1).toISOString());
 }
 /** What a page asks for: right after this dream, or right before that one; the one it saw there. */
 export type PlaceInput = { after: string } | { before: string };

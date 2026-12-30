@@ -180,7 +180,8 @@ WebCrypto, avant d'être envoyé.
     propriétaire ne perd rien.
   - Le propriétaire apprend qu'elle a accepté, jamais comment, ni si elle a un jardin. Le serveur, et la personne qui
     l'administre, peuvent le savoir.
-  - Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer l'accès le coupe tout de suite,
+  - Le journal, les priorités et les chances d'un rêve sont chiffrés à part, par la clé maîtresse : elle ne les reçoit pas. Elle
+    pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
     puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a été lu ou copié.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce

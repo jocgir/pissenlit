@@ -135,8 +135,9 @@ function input(isDone: boolean, first?: string): DreamInput {
           status: val('#status') as Status,
           due: val('#due').trim() || null,
           dueOn: dueValue(),
-          odds: (val('#odds') || null) as Odds | null,
         }),
+    // Not there for one that came true, unless it is to do again.
+    ...($('#odds') ? { odds: (val('#odds') || null) as Odds | null } : {}),
   };
 }
 
@@ -189,8 +190,12 @@ export async function viewForm(id: string | null, category: string | null): Prom
       : `<label class="f" for="status">${h('form.status')}</label><select id="status">${STATUSES.filter(s => s !== 'done')
           .map(s => `<option value="${s}" ${s === e.status ? 'selected' : ''}>${h(`status.${s}`)}</option>`)
           .join('')}</select>
-  ${dueFields(e.dueOn ?? null, e.due)}
-  <label class="f" for="odds">${h('odds.title')}</label><select id="odds" aria-describedby="oddsHint"><option value="">${h('form.unknown')}</option>${ODDS.map(o => `<option value="${o}" ${o === e.own?.odds ? 'selected' : ''}>${h(`odds.${o}`)}</option>`).join('')}</select><p class="hint" id="oddsHint">${h('odds.hint')}</p>`
+  ${dueFields(e.dueOn ?? null, e.due)}`
+  }
+  ${
+    done && !e.again
+      ? ''
+      : `<label class="f" for="odds">${h('odds.title')}</label><select id="odds" aria-describedby="oddsHint"><option value="">${h('form.unknown')}</option>${ODDS.map(o => `<option value="${o}" ${o === e.own?.odds ? 'selected' : ''}>${h(`odds.${o}`)}</option>`).join('')}</select><p class="hint" id="oddsHint">${h('odds.hint')}</p>`
   }
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}" aria-describedby="whyHint">${esc(e.why)}</textarea><p class="hint" id="whyHint">${h(d ? 'form.whyHint' : 'form.whyHintNew')}</p>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">

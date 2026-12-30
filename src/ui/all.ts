@@ -139,7 +139,7 @@ export async function viewAll(p: Place): Promise<void> {
             p,
             sorted(list, ds, by).flatMap(g => g.of),
           ),
-        draw,
+        () => inPlace(host, draw),
       );
     if (!all.length) return;
     $('#count').textContent = tx('home.count', { n: ds.length });
