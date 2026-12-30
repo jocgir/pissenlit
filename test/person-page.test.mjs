@@ -189,7 +189,7 @@ test('no longer a couple: the invitation stays as it was, and a new one asks the
   couple(false);
   await manage();
   const r = await page(
-    `const text = q('#gGuest').innerText; await tap('#gAgain'); await until(() => q('dialog')); const ask = q('dialog').innerText; q('[data-no]').click(); return { text, ask }`,
+    `const text = q('#gGuest').innerText; await tap('#gInviteAgain'); await until(() => q('dialog')); const ask = q('dialog').innerText; q('[data-no]').click(); return { text, ask }`,
   );
   assert.match(r.text, /Fanny a une invitation/);
   assert.match(r.ask, /n'est pas votre partenaire/);
