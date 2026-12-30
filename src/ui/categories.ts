@@ -1,7 +1,7 @@
 // The categories on a list's home: every one of mine but those hidden in the settings, or only those that hold a dream.
 // Someone else sees only those that hold a dream they may see: one that holds only private dreams must not show.
 import type { Dream, ListView } from '../../shared/api.ts';
-import { isCategory, placeIn } from '../../shared/dream.ts';
+import { isCategory, memories, placeIn } from '../../shared/dream.ts';
 
 export type Shown = { id: string; of: Dream[] };
 /** Those to show, and how many empty ones the button hides or brings back. What is still to sort fills none. */
@@ -41,7 +41,7 @@ export function hideEmpty(on: boolean): void {
  */
 export function tilePhotos(dreams: Dream[]): string[] {
   const spread = dreams.flatMap(d => {
-    const all = d.status === 'done' ? [...d.memoryPhotos, ...d.photos] : d.photos;
+    const all = d.status === 'done' ? [...memories(d), ...d.photos] : d.photos;
     return all.map((p, i) => ({ url: p.url, at: i / all.length }));
   });
   return spread.sort((a, b) => a.at - b.at).map(p => p.url);

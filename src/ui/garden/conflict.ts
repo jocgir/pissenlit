@@ -1,6 +1,6 @@
 // The same thing of a dream of the garden changed on two devices: both are there to read, and nothing goes away unasked.
 import type { Dream, DreamInput } from '../../../shared/api.ts';
-import { isLocked } from '../../../shared/dream.ts';
+import { isLocked, memories } from '../../../shared/dream.ts';
 import { $, $$, busy, esc, toast, warn } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { update } from '../store.ts';
@@ -19,13 +19,15 @@ export function askConflict(
     { category, ...fields } = b,
     copy = newId(),
     leaves = !!category && !isLocked(category),
+    // Another time is now in the place of the one it speaks of: it would write over that one's words.
+    over = !!theirs && (theirs.first === base.first || ![b.doneOn, b.thanks, b.memory].some(x => x !== undefined)),
     small = theirs ? [tx(`status.${theirs.status}`), ...dueOf(theirs), sinceOf(theirs)].filter(Boolean).join(' · ') : '',
-    text = theirs ? [theirs.why, theirs.url, theirs.memory].filter(Boolean).join('\n\n') : '';
+    text = theirs ? [theirs.why, theirs.url, ...theirs.times.map(t => t.memory)].filter(Boolean).join('\n\n') : '';
   d.innerHTML = `<form><h2>${h('garden.conflict')}</h2><p class="mt">${h(theirs ? 'garden.conflictHint' : 'garden.conflictGone')}</p>${
     theirs
-      ? `<div class="card mt"><b>${esc(theirs.title)}</b><p class="soft">${esc(small)}</p>${text ? `<p class="text mt">${esc(text)}</p>` : ''}<p class="soft">${h('garden.photoCount', { n: theirs.photos.length + theirs.memoryPhotos.length })}</p></div>`
+      ? `<div class="card mt"><b>${esc(theirs.title)}</b><p class="soft">${esc(small)}</p>${text ? `<p class="text mt">${esc(text)}</p>` : ''}<p class="soft">${h('garden.photoCount', { n: theirs.photos.length + memories(theirs).length })}</p></div>`
       : ''
-  }<div class="row mt"><button type="button" class="btn" data-both>${h(theirs ? 'garden.keepBoth' : 'garden.keepMine')}</button>${theirs ? `<button type="button" class="btn ghost" data-over>${h('garden.overwrite')}</button>` : ''}<button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div></form>`;
+  }<div class="row mt"><button type="button" class="btn" data-both>${h(theirs ? 'garden.keepBoth' : 'garden.keepMine')}</button>${over ? `<button type="button" class="btn ghost" data-over>${h('garden.overwrite')}</button>` : ''}<button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div></form>`;
   document.body.append(d);
   const leave = (): void => d.close();
   addEventListener('hashchange', leave);

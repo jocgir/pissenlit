@@ -1135,6 +1135,9 @@ progress {
 }
 [data-order] > * {
   position: relative;
+}
+[data-order=""] > *,
+[data-grip] {
   cursor: grab;
   /* A long press picks up: neither the menu of an image nor a selection. */
   -webkit-touch-callout: none;
@@ -1319,6 +1322,14 @@ progress {
   display: flex;
   align-items: center;
 }
+.steps [data-grip] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 46px;
+  margin-inline-start: -17px;
+}
 .steps .chk {
   flex: 1;
   overflow-wrap: anywhere;
@@ -1334,6 +1345,20 @@ progress {
 .note small {
   color: var(--soft);
   font-size: 14px;
+}
+.time > .row:last-child:not(:first-child) {
+  margin-top: 0.5rem;
+}
+.time h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.time[data-shown] {
+  border-left: 4px solid var(--line);
+  padding-left: 10px;
+}
+.when > :is(select, div) {
+  margin-top: 6px;
 }
 /* The discussion: bubbles, unlike the journal's plain notes. */
 .talk {

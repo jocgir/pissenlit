@@ -15,7 +15,7 @@ import { pace, PACES, setPace, type Pace } from './pace.ts';
 import { calm, reducedMotion } from './rotate.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, load, MINE, restore } from './store.ts';
-import { categoryOf, dueOf, longDate, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+import { categoryOf, dueOf, longDate, sinceDetail, sinceOf, timeText, today, whoSees } from './words.ts';
 
 /** How fast the photos change; and, where the device asks for less motion, that it goes first. */
 const paceCard = (): string =>
@@ -95,13 +95,17 @@ export function asText(list: ListView): string {
     const part = (title: string, body: string | null | undefined): string => (body ? `\n${title}\n${body}` : '');
     return [
       d.title.toUpperCase(),
-      [categoryOf(list, d), tx(`status.${d.status}`), ...dueOf(d)].filter(Boolean).join(' · '),
+      [categoryOf(list, d), tx(`status.${d.status}`), d.status === 'done' && d.again && tx('time.wished'), ...dueOf(d)]
+        .filter(Boolean)
+        .join(' · '),
       [sinceOf(d), sinceDetail(d)].filter(Boolean).join(' · '),
       d.url,
       whoSees(d, list),
       part(tx('form.why'), d.why),
       part(tx('dream.steps'), d.steps.map(s => `[${s.done ? 'x' : ' '}] ${s.text}`).join('\n')),
-      part(tx('dream.memory'), d.memory),
+      ...(d.times.length > 1
+        ? d.times.map(t => part(timeText(t) || tx('dream.memory'), t.memory ?? '…'))
+        : [part(tx('dream.memory'), d.times[0]?.memory ?? d.memory)]),
       part(tx('dream.journal'), d.own!.notes.map(n => `${longDate(n.created)}\n${n.text}`).join('\n\n')),
     ]
       .filter(Boolean)

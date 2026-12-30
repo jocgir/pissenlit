@@ -1,4 +1,4 @@
-// The photos: up to twelve of the dream and twelve of the day it came true, in order, the main one first; each may have
+// The photos: up to twelve of the dream and twelve of each time it came true, in order, the main one first; each may have
 // a credit. They are kept in the database, in a table of their own; only this module reads or writes them, so they could
 // move elsewhere (R2) without touching the rest. The page shrinks a photo before sending it; one from the web is kept as
 // is, and skipped when too big. The type is read from the bytes, never from what the sender says; a GIF loses what it
@@ -16,10 +16,12 @@ import type { Body, DreamRow, Env } from './types.ts';
 const FILM = 'image/jpeg; video=mp4';
 export const isKind = (x: unknown): x is PhotoKind => x === 'dream' || x === 'memory';
 
-export type Photos = Record<PhotoKind, Photo[]>;
+/** `times`: those of the times but the first, by the time's id. */
+export type Photos = Record<PhotoKind, Photo[]> & { times: Record<string, Photo[]> };
 interface PhotoRow extends Omit<Photo, 'url'> {
   dream_id: string;
   kind: PhotoKind;
+  time: string | null;
   type: string;
 }
 /**
@@ -27,14 +29,15 @@ interface PhotoRow extends Omit<Photo, 'url'> {
  * the addresses start with (the API's, or a secret link's).
  */
 export async function photosOf(env: Env, where: string, binds: string[], base = '/api'): Promise<Map<string, Photos>> {
-  const rows = await env.DB.prepare(`SELECT p.id, p.dream_id, p.kind, p.type, p.author, p.license, p.source
+  const rows = await env.DB.prepare(`SELECT p.id, p.dream_id, p.kind, p.time, p.type, p.author, p.license, p.source
     FROM dream_images p JOIN dreams d ON d.id=p.dream_id WHERE ${where} ORDER BY p.dream_id, p.kind, p.pos, p.id`)
     .bind(...binds)
     .all<PhotoRow>();
   const of = new Map<string, Photos>();
-  for (const { dream_id, kind, id, type, ...credit } of rows.results) {
-    if (!of.has(dream_id)) of.set(dream_id, { dream: [], memory: [] });
-    of.get(dream_id)![kind].push({
+  for (const { dream_id, kind, time, id, type, ...credit } of rows.results) {
+    if (!of.has(dream_id)) of.set(dream_id, { dream: [], memory: [], times: {} });
+    const all = of.get(dream_id)!;
+    (time ? (all.times[time] ??= []) : all[kind]).push({
       id,
       url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}${type === 'image/gif' ? '?gif' : type === FILM ? '?film' : ''}`,
       ...credit,
@@ -43,11 +46,22 @@ export async function photosOf(env: Env, where: string, binds: string[], base = 
   return of;
 }
 
-const COUNT = '(SELECT COUNT(*) FROM dream_images WHERE dream_id=?1 AND kind=?2)',
+const COUNT = '(SELECT COUNT(*) FROM dream_images WHERE dream_id=?1 AND kind=?2 AND time IS ?8)',
   USED = '(SELECT COALESCE(SUM(p.bytes), 0) FROM dream_images p JOIN dreams d ON d.id=p.dream_id WHERE d.owner=?3)',
-  ALL = '(SELECT COALESCE(SUM(bytes), 0) FROM dream_images)';
-/** Adds a photo after those there are. The limits are checked as it is written: two sent at once cannot both pass. */
-export async function addPhoto(env: Env, d: Pick<DreamRow, 'id' | 'owner'>, kind: PhotoKind, bytes: Uint8Array): Promise<void> {
+  ALL = '(SELECT COALESCE(SUM(bytes), 0) FROM dream_images)',
+  THERE = `(CASE WHEN ?2='dream' THEN 1 WHEN ?8 IS NULL THEN EXISTS (SELECT 1 FROM dreams WHERE id=?1 AND first_time IS ?9)
+    ELSE EXISTS (SELECT 1 FROM dream_times WHERE id=?8 AND dream_id=?1) END)`;
+/**
+ * Adds a photo after those there are. `time`: which one a memory's is of (server/times.ts), null for the first. All is checked as
+ * it is written: two sent at once cannot both pass the limits, nor one go to a time just removed, or to the one now in its place.
+ */
+export async function addPhoto(
+  env: Env,
+  d: Pick<DreamRow, 'id' | 'owner'> & { first_time?: string | null },
+  kind: PhotoKind,
+  bytes: Uint8Array,
+  time: string | null = null,
+): Promise<void> {
   if (!bytes.length) fail(400, 'photo.badType');
   if (bytes.length > LIMITS.photoBytes) fail(413, 'photo.tooBig');
   let type = imageType(bytes) || fail(415, 'photo.badType');
@@ -61,15 +75,16 @@ export async function addPhoto(env: Env, d: Pick<DreamRow, 'id' | 'owner'>, kind
     else bytes = trimmed(bytes);
   }
   const n = bytes.length;
-  const added = await env.DB.prepare(`INSERT INTO dream_images (id, dream_id, kind, pos, type, bytes, data)
-    SELECT ?4, ?1, ?2, (SELECT COALESCE(MAX(pos) + 1, 0) FROM dream_images WHERE dream_id=?1 AND kind=?2), ?5, ?6, ?7
-    WHERE ${COUNT} < ${LIMITS.photos} AND ${USED} + ?6 <= ${LIMITS.accountBytes} AND ${ALL} + ?6 <= ${LIMITS.allBytes}`)
-    .bind(d.id, kind, d.owner, rid(), type, n, bytes)
+  const added = await env.DB.prepare(`INSERT INTO dream_images (id, dream_id, kind, time, pos, type, bytes, data)
+    SELECT ?4, ?1, ?2, ?8, (SELECT COALESCE(MAX(pos) + 1, 0) FROM dream_images WHERE dream_id=?1 AND kind=?2 AND time IS ?8), ?5, ?6, ?7
+    WHERE ${THERE} AND ${COUNT} < ${LIMITS.photos} AND ${USED} + ?6 <= ${LIMITS.accountBytes} AND ${ALL} + ?6 <= ${LIMITS.allBytes}`)
+    .bind(d.id, kind, d.owner, rid(), type, n, bytes, time, d.first_time ?? null)
     .run();
   if (added.meta.changes) return;
-  const is = (await env.DB.prepare(`SELECT ${COUNT} count, ${USED} used`)
-    .bind(d.id, kind, d.owner)
-    .first<{ count: number; used: number }>())!;
+  const is = (await env.DB.prepare(`SELECT ${COUNT} count, ${USED} used, ${THERE} there, ?4 + ?5 + ?6 + ?7 unused`)
+    .bind(d.id, kind, d.owner, 0, 0, 0, 0, time, d.first_time ?? null)
+    .first<{ count: number; used: number; there: number }>())!;
+  if (!is.there) fail(409, 'dream.changed');
   if (is.count >= LIMITS.photos) fail(400, 'photo.tooMany', { max: LIMITS.photos });
   fail(413, is.used + n > LIMITS.accountBytes ? 'photo.full' : 'photo.noRoom');
 }
@@ -86,11 +101,13 @@ const touched = (env: Env, dream: string): D1PreparedStatement =>
   env.DB.prepare('UPDATE dreams SET updated=? WHERE id=?').bind(new Date().toISOString(), dream);
 /** Puts these first, in this order; any other (added meanwhile on another device) stays after them. */
 export async function orderPhotos(env: Env, dream: string, raw: unknown): Promise<void> {
-  if (!Array.isArray(raw) || raw.length > 2 * LIMITS.photos || raw.some(x => typeof x !== 'string')) fail(400, 'dream.bad');
+  if (!Array.isArray(raw) || raw.length > (1 + LIMITS.times) * LIMITS.photos || raw.some(x => typeof x !== 'string'))
+    fail(400, 'dream.bad');
   const order = JSON.stringify(raw);
   await env.DB.batch([
     env.DB.prepare(`UPDATE dream_images SET pos=COALESCE((SELECT key FROM json_each(?1) WHERE value=dream_images.id), pos + 1000)
-    WHERE dream_id=?2 AND kind IN (SELECT kind FROM dream_images WHERE dream_id=?2 AND id IN (SELECT value FROM json_each(?1)))`).bind(
+    WHERE dream_id=?2 AND (kind, COALESCE(time, '')) IN
+      (SELECT kind, COALESCE(time, '') FROM dream_images WHERE dream_id=?2 AND id IN (SELECT value FROM json_each(?1)))`).bind(
       order,
       dream,
     ),

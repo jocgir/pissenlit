@@ -10,7 +10,7 @@ import { askDoor, startWith } from './garden/door.ts';
 import { catOf, ofCat, ring } from './garden/open.ts';
 import { describe, saveOrder, withGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
-import { free, moves, orderable, orderHint } from './order.ts';
+import { free, GRIP, moves, orderable, orderHint } from './order.ts';
 import { drawing, LOCK } from './scenes.ts';
 import { forgetList, load, MINE } from './store.ts';
 import { appName, nameIn } from './words.ts';
@@ -161,9 +161,6 @@ function askRemove(c: CategoryView, list: ListView, done: () => void): void {
   );
 }
 
-/** Says that a line can be picked up; the whole line can. */
-const GRIP =
-  '<svg class="grip" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2h.01M8 2h.01M2 8h.01M8 8h.01M2 14h.01M8 14h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 /** The categories in the settings, put in order by drag and drop (order.ts). */
 export function manageCategories(host: HTMLElement, first: ListView): void {
   let list = first,
