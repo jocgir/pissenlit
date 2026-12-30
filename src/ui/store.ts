@@ -2,7 +2,7 @@
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
 import type { Dream, DreamInput, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
-import { isCategory, isLocked, sinceRank, type PhotoKind } from '../../shared/dream.ts';
+import { isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
 import { closedError, fresh, old, theirs } from './garden/open.ts';
 import * as garden from './garden/source.ts';
@@ -111,6 +111,9 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
 /** Changes the steps of a dream; in the garden, those it has now, whatever another device did to them since. */
 export const changeSteps = async (d: Dream, make: (steps: Step[]) => Step[]): Promise<Dream> =>
   garden.isEntry(d.id) ? garden.changeSteps(d.id, make) : update(d.id, { steps: make(d.steps) });
+/** Puts them in this order, those there are now, on this device or another. */
+export const sortSteps = async (id: string, order: Step[]): Promise<Dream> =>
+  garden.isEntry(id) ? garden.changeSteps(id, l => stepsInOrder(l, order)) : put(await api<Dream>('PUT', at(id) + '/steps', { order }));
 export const addNote = async (id: string, text: string, who: NoteReaders): Promise<Dream> =>
   garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text, ...who }));
 /** Keeps a note for oneself alone, or lets those shares read it. */

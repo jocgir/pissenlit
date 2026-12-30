@@ -1115,6 +1115,9 @@ dialog[data-over] {
 }
 [data-order] > * {
   position: relative;
+}
+[data-order=""] > *,
+[data-grip] {
   cursor: grab;
   /* A long press picks up: neither the menu of an image nor a selection. */
   -webkit-touch-callout: none;
@@ -1298,6 +1301,14 @@ dialog[data-over] {
 .steps li {
   display: flex;
   align-items: center;
+}
+.steps [data-grip] {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 46px;
+  margin-inline-start: -17px;
 }
 .steps .chk {
   flex: 1;
