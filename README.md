@@ -27,9 +27,13 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **For when**: a time gone by stays written as it was, never « late »; « in about 2 years » becomes with time « in about a
   year », then « soon ». A season follows the hemisphere of the device it is chosen on, told by its time zone, and its months are shown. A
   list is sorted from the oldest dream, or from the soonest deadline.
-- **From one dream to the next**: two buttons, or a finger that slides anywhere but on the photos, in the order of the list one
-  came from (a category, a search, the whole list). It stops at both ends, and « back » returns to that list, where it was left. A locked
-  category's dreams follow one another only among themselves.
+- **All my dreams** on one page, whatever their category: from the oldest, by deadline, by the last added, by title or by
+  category, an order the device remembers. The search and the status apply there, and one can keep some categories only. A list
+  shared with someone has the same page, with what they may see of it.
+- **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
+  in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
+  that list, where it was left. The keys are left to a field, a menu, a dialog, the photos and the order of the steps when they
+  are in use. The dreams of a locked category are among them while it is open.
 - **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all; a heavier one may be kept as
   its first frame, if one says yes. They are sent as they are, without their comments or XMP, and stay still wherever nothing
   is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP is added as its first frame.
@@ -99,7 +103,9 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
 - **Open**, it uses the same pages, the same form and the same gestures as any category; only where its dreams are read and
   written differs ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Its place among the categories is kept in clear, its
   name is encrypted. An open padlock at the top of every page closes it, and closing takes its titles and photos off every
-  page at once; a form being written waits, encrypted, in the page's memory.
+  page at once; a form being written waits, encrypted, in the page's memory. While it is open,
+  its dreams are mixed with the others: on the home page, in searches, on « All my dreams », from one dream to the next and in
+  the counts, each with a small lock. They leave all of it as soon as it closes.
 - **Several locked categories** (the first and ten more) open together: one passphrase, one recovery code, one Face ID. Each
   has its own keys and its own guest, or none. A guest is told of theirs only, by the app and by the server's answers; and
   the owner's own session does not say that there are others until the garden is open

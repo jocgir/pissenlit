@@ -19,11 +19,11 @@ export function placeOf(q: URLSearchParams): Place {
   }
   return MINE;
 }
-/** The address of a list, or of something in it: href(place, 'd', id). */
-export function href(p: Place, key?: 'd' | 'c', value = ''): string {
+/** The address of a list, or of something in it: href(place, 'd', id); 'all': all of its dreams on one page. */
+export function href(p: Place, key?: 'd' | 'c' | 'all', value = ''): string {
   const parts = [
     ...(p.kind === 'mine' ? [] : [PARAM[p.kind] + '=' + encodeURIComponent(p.id)]),
-    ...(key ? [key + '=' + encodeURIComponent(value)] : []),
+    ...(key ? [key === 'all' ? key : key + '=' + encodeURIComponent(value)] : []),
   ];
   return '#' + parts.join('&');
 }

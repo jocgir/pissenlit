@@ -8,7 +8,7 @@ import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories
 import { dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
 import { gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
 import { mine, ofCat, onClose, theirs } from './garden/open.ts';
-import { asTheyOpen, dreamNow, inGarden } from './garden/source.ts';
+import { asTheyOpen, dreamNow, inGarden, together } from './garden/source.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
@@ -19,7 +19,21 @@ import { drawing, LOCK, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, see, shareGroups, type Place } from './store.ts';
 import { unreadDot } from './talk.ts';
-import { appName, categoryOf, cover, drawingsOf, dueOf, flat, nameIn, picture, pictures, sinceOf, timesText, today } from './words.ts';
+import {
+  appName,
+  categoryOf,
+  cover,
+  drawingsOf,
+  dueOf,
+  flat,
+  LOCKED,
+  nameIn,
+  picture,
+  pictures,
+  sinceOf,
+  timesText,
+  today,
+} from './words.ts';
 
 export const pageTitle = (t: string): void => {
   document.title = `${t} · ${tx('layout.appName')}`;
@@ -72,18 +86,20 @@ const statusOf = (d: Dream): (string | false)[] => [
   d.status === 'done' && d.again && tx('time.wished'),
 ];
 const sinceAndStatus = (d: Dream): string => [sinceOf(d), ...statusOf(d)].filter(Boolean).join(' · ');
-const card = (d: Dream, p: Place, small = sinceAndStatus(d)): string =>
-  `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
+/** `locked`: a dream of a locked category, among others, says so. */
+const card = (d: Dream, p: Place, small = sinceAndStatus(d), locked = false): string =>
+  `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}</b>${small || (locked && inGarden(d)) ? `<small>${locked && inGarden(d) ? LOCKED() : ''}${esc(small)}</small>` : ''}</div></a></li>`;
 /** The dreams in the order chosen; within a same time, from the oldest. */
-const inOrder = (ds: Dream[]): Dream[] => {
-  if (!soonest) return ds;
+const inOrder = (ds: Dream[]): Dream[] => (soonest ? bySoonest(ds) : ds);
+export const bySoonest = (ds: Dream[]): Dream[] => {
   const day = today(),
     rank = new Map(ds.map(d => [d, dueRank(d, day)]));
   return [...ds].sort((a, b) => rank.get(a)!.localeCompare(rank.get(b)!));
 };
 /** In that order, a card says for when. */
-const saying = (): ((d: Dream) => string) | undefined =>
-  soonest ? d => [...(d.status === 'done' ? [] : dueOf(d)), ...statusOf(d)].filter(Boolean).join(' · ') || sinceOf(d) : undefined;
+export const dueAndStatus = (d: Dream): string =>
+  [...(d.status === 'done' ? [] : dueOf(d)), ...statusOf(d)].filter(Boolean).join(' · ') || sinceOf(d);
+const saying = (): ((d: Dream) => string) | undefined => (soonest ? dueAndStatus : undefined);
 /** The button from one order to the other, where some dream says for when. */
 const orderButton = (ds: Dream[]): string =>
   soonest || ds.some(d => d.dueOn && d.status !== 'done')
@@ -98,14 +114,16 @@ function bindOrder(host: HTMLElement, draw: () => void): void {
       $('[data-order]', host)?.focus();
     };
 }
-export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): string =>
-  ds.length ? `<ul class="list">${ds.map(d => card(d, p, small?.(d))).join('')}</ul>` : `<p class="soft none">${h('home.nothing')}</p>`;
+export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string, locked = false): string =>
+  ds.length
+    ? `<ul class="list">${ds.map(d => card(d, p, small?.(d), locked)).join('')}</ul>`
+    : `<p class="soft none">${h('home.nothing')}</p>`;
 
 /**
  * Cards whose photos take turns, after `tiles` if there are any (each with its pictures, the one it shows, and the drawing
  * for when none of them loads): together, so that only one thing moves on the page. In a box of their own, which goes away with them when they are drawn again.
  */
-function flow(
+export function flow(
   host: HTMLElement,
   html: string,
   ds: Dream[],
@@ -117,7 +135,7 @@ function flow(
   rotateTiles(host.firstElementChild as HTMLElement, [...tiles, ...ds.map(pictures)], [...first, ...ds.map(cover)], spares);
 }
 /** Draws part of a page again, the keyboard's focus staying where it was. */
-function inPlace(host: HTMLElement, draw: () => void): void {
+export function inPlace(host: HTMLElement, draw: () => void): void {
   if (!host.isConnected) return;
   const at = host.contains(document.activeElement) ? document.activeElement!.getAttribute('href') : null;
   draw();
@@ -126,20 +144,47 @@ function inPlace(host: HTMLElement, draw: () => void): void {
       .find(a => a.getAttribute('href') === at)
       ?.focus({ preventScroll: true });
 }
+/** Those of a list that are shown together, and that the search and the status keep. */
+export function found(list: ListView): Dream[] {
+  const words = flat(query).split(/\s+/).filter(Boolean);
+  return together(list).filter(d => {
+    if (filter && d.status !== filter) return false;
+    if (!words.length) return true;
+    const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
+    return words.every(w => text.includes(w));
+  });
+}
+/** The search and the status, for a page that lists dreams. */
+export const searchBar = (): string =>
+  `<div class="row bar"><label class="find">${LOUPE}<input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"></label><div class="row">${(
+    ['', ...FILTERS] as const
+  )
+    .map(
+      f =>
+        `<button type="button" class="chip" data-f="${f}" aria-pressed="${filter === f}">${f ? h(`filter.${f}`) : h('home.all')}</button>`,
+    )
+    .join('')}</div></div>`;
+export function bindSearch(draw: () => void): void {
+  const q = $<HTMLInputElement>('#q');
+  if (q)
+    q.oninput = () => {
+      query = q.value.trim();
+      draw();
+    };
+  for (const b of $$<HTMLButtonElement>('[data-f]'))
+    b.onclick = () => {
+      filter = b.dataset.f as Status | '';
+      for (const x of $$('[data-f]')) x.setAttribute('aria-pressed', String(x === b));
+      draw();
+    };
+}
 function drawResults(host: HTMLElement, list: ListView, p: Place): void {
-  const words = flat(query).split(/\s+/).filter(Boolean),
-    all = list.dreams.filter(d => !d.own?.inbox),
-    ds = inOrder(
-      all.filter(d => {
-        const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
-        return (!filter || d.status === filter) && words.every(w => text.includes(w));
-      }),
-    );
+  const ds = inOrder(found(list));
   follow(p, ds);
-  if (words.length || filter) {
+  if (query || filter) {
     flow(
       host,
-      `<div class="row between"><h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${orderButton(ds)}</div>${cards(ds, p, saying())}`,
+      `<div class="row between"><h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${orderButton(ds)}</div>${cards(ds, p, saying(), true)}`,
       ds,
     );
     bindOrder(host, () => drawResults(host, list, p));
@@ -164,7 +209,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
     )
     .join(
       '',
-    )}</div>${oldest.length ? `<div class="row between"><h2>${h(soonest ? 'home.soonest' : 'home.oldest')}</h2>${orderButton(ds)}</div>${cards(oldest, p, saying())}` : ''}`;
+    )}</div>${oldest.length ? `<div class="row between"><h2>${h(soonest ? 'home.soonest' : 'home.oldest')}</h2>${orderButton(ds)}</div>${cards(oldest, p, saying(), true)}<p><a class="btn ghost" href="${href(p, 'all')}">${seeAll(p)}</a></p>` : ''}`;
   flow(
     host,
     html,
@@ -182,6 +227,8 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
     };
 }
 
+const seeAll = (p: Place): string => h(p.kind === 'mine' ? 'all.see' : 'all.seeOf');
+
 export async function viewList(p: Place): Promise<void> {
   if (p.kind === 'mine') {
     const s = await getSession();
@@ -198,7 +245,7 @@ export async function viewList(p: Place): Promise<void> {
   const o = await open(p);
   if (!o) return;
   const { list, bar, nav } = o,
-    ds = list.dreams.filter(d => !d.own?.inbox),
+    ds = together(list),
     gone = ds.filter(d => !toCome(d)).length,
     toDream = (id: string): string => href(p, 'd', id),
     title = p.kind === 'mine' ? tx('home.title') : tx('home.titleOf', { name: list.name });
@@ -214,16 +261,7 @@ export async function viewList(p: Place): Promise<void> {
     }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, toDream)}${ds.length ? smallDandelion(ds) : ''}</div>`,
   )}${bar}<main class="wrap" ${p.kind === 'mine' && mine() ? 'data-garden' : ''}>${p.kind === 'mine' ? inbox(list) : ''}
   ${
-    ds.length
-      ? `<div class="row bar"><label class="find">${LOUPE}<input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"></label><div class="row">${(
-          ['', ...FILTERS] as const
-        )
-          .map(
-            f =>
-              `<button type="button" class="chip" data-f="${f}" aria-pressed="${filter === f}">${f ? h(`filter.${f}`) : h('home.all')}</button>`,
-          )
-          .join('')}</div></div>`
-      : ''
+    ds.length ? `${searchBar()}<p class="to-all"><a href="${href(p, 'all')}">${seeAll(p)}</a></p>` : ''
   }<div id="results"></div></main>${footer()}`;
   const host = $('#results');
   drawResults(host, list, p);
@@ -236,18 +274,7 @@ export async function viewList(p: Place): Promise<void> {
         drawResults(host, list, p);
       }),
     );
-  const q = $<HTMLInputElement>('#q');
-  if (q)
-    q.oninput = () => {
-      query = q.value.trim();
-      drawResults(host, list, p);
-    };
-  for (const b of $$<HTMLButtonElement>('[data-f]'))
-    b.onclick = () => {
-      filter = b.dataset.f as Status | '';
-      for (const x of $$('[data-f]')) x.setAttribute('aria-pressed', String(x === b));
-      drawResults(host, list, p);
-    };
+  bindSearch(() => drawResults(host, list, p));
   if (!ds.length) return;
   nameSeeds($('.hero'), $('#tip'));
   $('.small-flower').onclick = () => openDandelion(ds, toDream);
@@ -256,8 +283,10 @@ export async function viewList(p: Place): Promise<void> {
 export const forgetSearch = (): void => {
   query = filter = '';
 };
-// What was looked for may name one of its dreams.
-onClose(forgetSearch);
+// What was looked for may name one of its dreams; not in someone else's list, whose page stays as it is.
+onClose(() => {
+  if (!$('#q') || $('main[data-garden]')) forgetSearch();
+});
 
 export async function viewCategory(p: Place, c: string): Promise<void> {
   const o = await open(p);
