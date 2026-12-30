@@ -3,7 +3,7 @@
 // another, by its secret link and in a locked category, which takes them away as it closes.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
 import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
 import { startApp } from './server.mjs';
@@ -79,9 +79,17 @@ before(async () => {
   );
   // The page's clock: each look of the slideshow (TICK) comes 25 times sooner, and a turn (DURATION) 9 times.
   await cdp('Page.addScriptToEvaluateOnNewDocument', {
-    source: `{ const later = window.setTimeout; window.setTimeout = (f, ms, ...x) => later(f, ms === 250 ? 10 : ms, ...x);
+    source: `{ const later = window.setTimeout; window.ticks = 0; window.setTimeout = (f, ms, ...x) => { if (ms === 250) ticks++; return later(f, ms === 250 ? 10 : ms, ...x); };
       const move = Element.prototype.animate; window.rolls = 0;
-      Element.prototype.animate = function (f, o) { if (o.duration === 900 && ++window.rolls) o = { ...o, duration: window.slowly ? 3000 : 100 }; return move.call(this, f, o); };
+      window.stays = []; let landed;
+      Element.prototype.animate = function (f, o) {
+        if (o.duration !== 900) return move.call(this, f, o);
+        // Two faces turn: the looks (TICK) since the last turn ended are counted once.
+        if (++window.rolls % 2 && landed !== undefined) stays.push(ticks - landed);
+        const a = move.call(this, f, { ...o, duration: window.slowly ? 3000 : 100 });
+        a.finished.then(() => (landed = ticks), () => {});
+        return a;
+      };
       window.at = () => +q('[data-at]').textContent.split(' ')[0];
       /** The photos seen, until so many have come. */
       window.watchFor = async n => { const l = [at()]; await until(() => { if (at() !== l.at(-1)) l.push(at()); return l.length >= n; }); return l; };
@@ -98,8 +106,10 @@ const media = reduce =>
 beforeEach(async () => {
   if (skip) return;
   await media(false);
+  await cdp('Storage.clearDataForOrigin', { origin: site, storageTypes: 'local_storage' });
   await cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 667, deviceScaleFactor: 1, mobile: true });
 });
+const speed = p => page(`localStorage.setItem('pissenlit-pace', '${p}')`);
 const open = (d = trip, more = '') => visit(`${site}/#d=${d.id}${more}`, '#big img');
 /** The number of the photo in the frame, by its address. */
 const SEEN = "q('#big li:not([inert]) img').src";
@@ -192,6 +202,64 @@ test('less motion asked for: nothing moves by itself, and no button to stop it; 
     ),
     [true, true, 2, 0],
   );
+});
+
+test('the pace chosen in the settings: at once, on this device; a photo that is late is waited for', { skip }, async () => {
+  /** How many looks of the slideshow (TICK, 250 ms) a photo stays. */
+  const stays = 'await until(() => stays.length); return stays[0]';
+  for (const [pace, seconds] of [
+    [null, 4],
+    ['fast', 2.5],
+    ['slow', 7],
+  ]) {
+    await visit(site + '/#settings', '#pace input');
+    if (pace) await page(`q('#pace [value=${pace}]').click()`);
+    assert.equal(await page("return q('#pace :checked').value"), pace ?? 'normal');
+    // By a link of the page, not by loading it again.
+    const n = await page(`await go('d=${trip.id}', '[data-play]'); ${stays}`);
+    assert.ok(Math.abs(n * 0.25 - seconds) <= 0.5, `${pace}: ${n * 0.25} s`);
+  }
+  await visit(site + '/#settings', '#pace input');
+  assert.deepEqual(
+    await page(`q('#pace [value=stopped]').click(); await go('d=${trip.id}', '[data-play]'); const s = await still(), hid = q('[data-play]').offsetWidth === 0;
+      q('[data-go="1"]').click(); return [s, hid, at(), rolls]`),
+    [true, true, 2, 0],
+  );
+  // Fast, and the next photo not there yet: the one seen stays, whole.
+  await speed('fast');
+  await visit(site + '/#settings', '#pace input');
+  const late = await page(`const real = HTMLImageElement.prototype.decode; let there; const wait1 = new Promise(r => (there = r));
+    HTMLImageElement.prototype.decode = async function () { if (this.src.includes('${trip.photos[1].id}')) await wait1; return real.call(this); };
+    await go('d=${trip.id}', '[data-play]'); const stayed = await still(), whole = q('#big li:not([inert]) img').naturalWidth > 0; there(); return [stayed, whole, await watchFor(2)]`);
+  assert.deepEqual(late, [true, true, [1, 2]]);
+});
+
+test('less motion asked for by the device goes first, and the settings say so; in every language, on a phone', { skip }, async () => {
+  const said = new Set();
+  for (const lang of readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''))) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    await media(true);
+    await visit(`${site}/?${lang}#settings`, '#pace input');
+    said.add(await page("return q('#pace').textContent"));
+    assert.deepEqual(
+      await page(`const cut = [...document.querySelectorAll('#pace *')].filter(e => e.clientWidth && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1).length;
+        return [!!q('#paceCalm').offsetHeight, document.documentElement.scrollWidth, cut]`),
+      [true, 375, 0],
+      lang,
+    );
+    if (process.env.SHOTS && ['fr', 'ru'].includes(lang)) {
+      await page("q('#pace').scrollIntoView({ block: 'center' })");
+      writeFileSync(`${process.env.SHOTS}/pace-${lang}.png`, (await cdp('Page.captureScreenshot')).data, 'base64');
+    }
+    await media(false);
+    await page("await until(() => !q('#paceCalm').offsetHeight)");
+  }
+  assert.equal(said.size, 12);
+  await cdp('Network.setCookie', { name: 'lang', value: 'fr', url: site });
+  await media(true);
+  await speed('fast');
+  await open(trip, '&t=calm');
+  assert.deepEqual(await page("return [await still(), q('[data-play]').offsetWidth]"), [true, 0]);
 });
 
 test('one photo: as before, without a mark or a button', { skip }, async () => {

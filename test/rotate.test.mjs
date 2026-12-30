@@ -98,6 +98,9 @@ globalThis.Image = class {
     this.ph.children = this.ph.children.filter(x => x !== this);
   }
 };
+/** The pace this browser keeps (pace.ts). */
+let kept = null;
+Object.defineProperty(globalThis, 'localStorage', { value: { getItem: () => kept }, configurable: true });
 Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true });
 Object.assign(globalThis, {
   document: Object.assign(new Target(), { cookie: 'lang=en', querySelector: () => null }),
@@ -211,6 +214,7 @@ beforeEach(() => {
   mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1e6 });
   countTimers();
   page = { reduced: false };
+  kept = null;
   document.hidden = false;
   document.body = { classList: { contains: c => c === 'selecting' && page.selecting } };
   navigator.onLine = true;
@@ -245,6 +249,26 @@ test('the pace follows the tiles on screen, within its limits, and varies a litt
   }
   assert.deepEqual([PER_TILE, MIN_GAP, MAX_GAP, VARIATION, DURATION], [30_000, 1200, 4000, 0.2, 900]);
   assert.ok(MIN_GAP * (1 - VARIATION) >= DURATION, 'a turn has the time to end');
+});
+
+test('the pace chosen: the same flow, faster or slower, and never a turn that starts before the last is over', () => {
+  for (const [name, times] of Object.entries({ fast: 0.625, normal: 1, slow: 1.75, 'something else': 1 })) {
+    kept = name;
+    for (const [n, gap] of [
+      [6, 4000],
+      [12, 2500],
+      [30, 1200],
+    ])
+      assert.equal(gapOf(n, 0.5), Math.max(DURATION, gap * times), `${name}, ${n} tiles`);
+    assert.ok(gapOf(30, 0) >= DURATION);
+  }
+});
+
+test('stopped in the settings: each tile keeps its first photo, and nothing else is loaded', async () => {
+  kept = 'stopped';
+  many();
+  await nothing('stopped');
+  assert.deepEqual(loads, []);
 });
 
 test('a steady flow, one tile at a time, at the pace of the tiles on screen, not of them all', async () => {
@@ -459,6 +483,16 @@ const pauses = {
     () => {
       page.reduced = false;
       motion.emit('change');
+    },
+  ],
+  'stopped in the settings, from another tab': [
+    () => {
+      kept = 'stopped';
+      win.emit('storage');
+    },
+    () => {
+      kept = null;
+      win.emit('storage');
     },
   ],
   'the data saver': [

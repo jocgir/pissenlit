@@ -8,6 +8,7 @@ import { keepTyped, typedOn } from './garden/extras.ts';
 import { onClose } from './garden/open.ts';
 import { inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
+import { slower } from './pace.ts';
 import { offline, reducedMotion, roll, still } from './rotate.ts';
 import { creditPhoto, dropPhoto, sortPhotos } from './store.ts';
 
@@ -85,8 +86,9 @@ function strip(host: HTMLElement, photos: Photo[], start: number, slide: (p: Pho
   return { box, at: () => at, go };
 }
 
-/** How long each photo stays before the next one comes: longer than the tiles, since it is what one came to see. */
-export const HOLD = 6000;
+/** How long each photo stays before the next one comes, at the « normal » pace. */
+export const HOLD = 4000;
+const hold = (): number => HOLD * slower();
 /** How often the page looks at whether to go on. */
 export const TICK = 250;
 const PAUSE = '<path d="M8 5v14M16 5v14"/>',
@@ -120,7 +122,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
     failed = new Set<number>(),
     asked = new Set<number>();
   let on = was?.on ?? true,
-    left = HOLD,
+    left = hold(),
     timer: ReturnType<typeof setTimeout> | undefined,
     turning: { from: number; to: number; imgs: HTMLImageElement[] } | null = null;
   const frame = (i: number): HTMLElement => $(`[data-open="${i}"]`, host);
@@ -181,7 +183,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
     go: Strip['go'] = () => {},
     box = host;
   const seen = (i: number): void => {
-    left = HOLD;
+    left = hold();
     if (!images.length) images.push(...$$<HTMLImageElement>('[data-open] img', host));
     load(i);
     const next = nextOf(i);
@@ -207,7 +209,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
       moving: (a, b) => {
         // Only a finger or a wheel scrolls while a photo turns.
         land();
-        left = HOLD;
+        left = hold();
         load(a);
         load(b);
       },
@@ -249,7 +251,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
   };
   box.onpointerdown = () => {
     land();
-    left = HOLD;
+    left = hold();
   };
   seen(start);
   say();
@@ -268,21 +270,22 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
       !!other?.()
     );
   };
-  let calm = still();
+  let quiet = still();
   const step = (): void => {
     if (!box.isConnected) return;
     timer = setTimeout(step, TICK);
-    if (still() !== calm) {
-      calm = !calm;
+    if (still() !== quiet) {
+      quiet = !quiet;
       say();
     }
     if (waits()) {
       land();
-      left = HOLD;
+      left = hold();
       return;
     }
     if (!on || turning) return;
-    left -= TICK;
+    // A faster pace chosen in another tab counts at once.
+    left = Math.min(left, hold()) - TICK;
     const from = at(),
       to = nextOf(from);
     if (to === undefined) return;

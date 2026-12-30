@@ -1,4 +1,4 @@
-// The settings (#settings): the categories (category.ts), the dreams deleted lately, and a copy of everything as text.
+// The settings (#settings): the categories (category.ts), how fast the photos change, the dreams deleted lately, and a copy of everything as text.
 import type { Deleted, Dream, ListView } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, toast } from './dom.ts';
@@ -11,9 +11,32 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { redraw } from './nav.ts';
+import { pace, PACES, setPace, type Pace } from './pace.ts';
+import { calm, reducedMotion } from './rotate.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, load, MINE, restore } from './store.ts';
 import { categoryOf, longDate, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+
+/** How fast the photos change; and, where the device asks for less motion, that it goes first. */
+const paceCard = (): string =>
+  `<section class="card" id="pace"><h2 id="paceTitle">${h('settings.pace')}</h2><div class="row radios" role="radiogroup" aria-labelledby="paceTitle">${PACES.map(
+    p =>
+      `<label class="chk"><input type="radio" name="pace" value="${p}" ${p === pace() ? 'checked' : ''}><span>${h(`pace.${p}`)}</span></label>`,
+  ).join(
+    '',
+  )}</div><p class="notice" id="paceCalm" hidden>${h('settings.paceCalm')}</p><p class="hint">${h('settings.paceHint')}</p></section>`;
+function bindPace(): void {
+  const card = $('#pace'),
+    motion = reducedMotion();
+  card.onchange = e => setPace((e.target as HTMLInputElement).value as Pace);
+  const say = (): void => {
+    $('#paceCalm', card).hidden = !calm();
+  };
+  say();
+  const left = new AbortController();
+  motion.addEventListener('change', say, { signal: left.signal });
+  addEventListener('hashchange', () => left.abort(), { once: true });
+}
 
 export async function viewSettings(): Promise<void> {
   // Read again: how many dreams each category holds is said before one is removed.
@@ -35,7 +58,7 @@ export async function viewSettings(): Promise<void> {
   pageTitle(tx('settings.title'));
   app.innerHTML = `${top(navLinks(known()))}<main class="wrap" ${mine() ? 'data-garden' : ''}><h1>${h('settings.title')}</h1><div class="two">
   <section class="card" id="cats"></section>
-  <div><section class="card"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}${o.list.own?.garden ? ` ${h('garden.notExported')}` : ''}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
+  <div>${paceCard()}<section class="card mt"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}${o.list.own?.garden ? ` ${h('garden.notExported')}` : ''}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
   <section class="card mt"><h2>${h('settings.bin')}</h2><p class="soft">${h('settings.binHint', { days: LIMITS.binDays })}</p>${
     bin.length
       ? bin
@@ -48,6 +71,7 @@ export async function viewSettings(): Promise<void> {
   }</section><section class="card mt" id="gardenCard" hidden></section></div></div></main>${footer()}`;
   void gardenCard($('#gardenCard'));
   manageCategories($('#cats'), list);
+  bindPace();
   for (const b of $$<HTMLButtonElement>('[data-restore]'))
     b.onclick = () =>
       busy(b, async () => {
