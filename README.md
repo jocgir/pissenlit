@@ -30,6 +30,11 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **All my dreams** on one page, whatever their category: from the oldest, by deadline, by the last added, by title or by
   category, an order the device remembers. The search and the status apply there, and one can keep some categories only. A list
   shared with someone has the same page, with what they may see of it.
+- **My priorities**: in a category, one puts one's dreams in order by their handle, or with buttons from the keyboard; on « All my
+  dreams », the priorities of each category follow one another. A new dream, one moved or brought back from the bin goes at the
+  end; one that came true leaves them, and finds its place again if it is « to do again ». Three optional words say **how
+  likely** a dream is (Within reach, Possible, A bit crazy), on its page and in the form, and filter the lists. Both are for the
+  owner alone: neither « See as… », nor a share, nor the secret link, nor the text copy says anything of them.
 - **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
   in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
   that list, where it was left. The keys are left to a field, a menu, a dialog, the photos and the order of the steps when they
@@ -121,7 +126,7 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
   backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
 
 It never appears in the sharing, « See as… », the secret link or the text copy. Everything in one of its dreams (title,
-text, since when, status, steps, journal, memory, credits, photos) is encrypted by the browser, with WebCrypto, before it
+text, since when, status, steps, journal, memory, credits, photos, priority, likelihood) is encrypted by the browser, with WebCrypto, before it
 is sent.
 
 - **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key

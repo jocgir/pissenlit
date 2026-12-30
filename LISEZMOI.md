@@ -32,6 +32,11 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Tous mes rêves** sur une page, quelle que soit leur catégorie : du plus vieux, par échéance, du dernier ajouté, par titre ou
   par catégorie, un ordre que l'appareil retient. La recherche et l'état s'y appliquent, et on peut ne garder que certaines
   catégories. Une liste partagée a la même page, avec ce que la personne peut en voir.
+- **Mes priorités** : dans une catégorie, on met ses rêves en ordre par leur poignée, ou avec des boutons au clavier; sur « Tous
+  mes rêves », les priorités de chaque catégorie se suivent. Un nouveau rêve, un rêve déplacé ou repris de la corbeille va à la
+  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Trois mots facultatifs disent **ses chances de
+  se réaliser** (À portée de main, Possible, Un peu fou), sur sa page et dans le formulaire, et filtrent les listes. Les deux
+  sont pour le propriétaire seul : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent rien.
 - **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
   photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
   bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos et l'ordre des
@@ -129,7 +134,7 @@ pas une app à part :
   après une question claire.
 
 Il n'apparaît jamais dans le partage, « Voir comme… », le lien secret ni la copie en texte. Tout ce que contient un de ses
-rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos) est chiffré par le navigateur, avec
+rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos, priorité, chances) est chiffré par le navigateur, avec
 WebCrypto, avant d'être envoyé.
 
 - **Les clés.** Une clé de données au hasard chiffre les entrées, les photos et leur index (AES-256-GCM). Une clé maîtresse

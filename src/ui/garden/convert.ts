@@ -2,7 +2,7 @@
 // saved, read again and compared before the other is erased (source.ts). What is under way is written in the locked category
 // itself: stopped anywhere, each dream is whole on one side or the other, and it goes on from there.
 import type { CategoryView, Dream, ListView, Ok } from '../../../shared/api.ts';
-import { baseOf, DRAWN, isCategory, LIMITS, placeIn } from '../../../shared/dream.ts';
+import { baseOf, compareRanks, DRAWN, isCategory, LIMITS, placeIn } from '../../../shared/dream.ts';
 import { GARDEN } from '../../../shared/garden.ts';
 import { $, busy, esc, oops, toast, warn } from '../dom.ts';
 import { api } from '../api.ts';
@@ -13,7 +13,7 @@ import { forgetList, load, MINE } from '../store.ts';
 import { askDoor, startWith } from './door.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
-import { Half, moveIn, moveOut, saveOrder, withGarden } from './source.ts';
+import { Half, moveIn, moveOut, placeOf, saveOrder, withGarden } from './source.ts';
 import { acceptLoss, lossAccepted, messagesOf } from './talk-loss.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
@@ -68,7 +68,8 @@ async function fill(g: Garden, say: Say, on: () => boolean): Promise<Left> {
   // Again as long as one is planted there meanwhile, on another device.
   for (let ds = held(list, from); ds.length; ds = held(list, from)) {
     left = await each(
-      ds.map(d => d.id),
+      // Each goes after the one before: they keep the order of my priorities.
+      ds.sort((a, b) => compareRanks(a.own!.rank, b.own!.rank)).map(d => d.id),
       id => moveIn(id, {}, g),
       say,
       on,
@@ -101,7 +102,12 @@ async function empty(g: Garden, say: Say, on: () => boolean): Promise<Left> {
   await g.load();
   if (g.wrong.lost.length || g.wrong.index || g.wrong.older) throw new Error(tx('garden.damagedAny'));
   const category = to,
-    left = await each([...g.entries.keys()], id => moveOut(id, { category }), say, on);
+    left = await each(
+      [...g.entries.values()].sort((a, b) => compareRanks(placeOf(a.id, a.content), placeOf(b.id, b.content))).map(e => e.id),
+      id => moveOut(id, { category }),
+      say,
+      on,
+    );
   if (!on() || left.n) return left;
   await g.load();
   // One added meanwhile, on another device.

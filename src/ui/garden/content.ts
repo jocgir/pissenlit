@@ -2,7 +2,20 @@
 // held all of this is read as it is, with nothing in what it lacks. Any new field: raise GARDEN.format, so that a page left
 // open since before does not save an entry without it.
 import type { Note, Step, Time } from '../../../shared/api.ts';
-import { FIRST, isWhen, LIMITS, readDue, readSince, STATUSES, UNKNOWN, type Due, type Since, type Status } from '../../../shared/dream.ts';
+import {
+  FIRST,
+  isOdds,
+  isWhen,
+  LIMITS,
+  readDue,
+  readSince,
+  STATUSES,
+  UNKNOWN,
+  type Due,
+  type Odds,
+  type Since,
+  type Status,
+} from '../../../shared/dream.ts';
 import { safeUrl } from '../../../shared/text.ts';
 import type { Bytes } from './crypto.ts';
 
@@ -43,6 +56,9 @@ export interface Content {
   credits: Record<string, Credit>;
   created: string;
   updated: string;
+  /** How likely it is, and its place among my priorities (rankOf): like the journal, a guest gets none of it. */
+  odds?: Odds;
+  rank?: string;
   /** For one brought back from a backup: where it comes from, so that it comes back once. */
   origin?: string;
   /** For one that was a dream in clear: which one, so that it is moved once. */
@@ -67,6 +83,8 @@ const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const strings = (v: unknown): string[] => list(v).filter(p => typeof p === 'string');
 /** One made sure of before is longer than what was typed, once its accents are encoded: it is not cut again. */
 const address = (v: unknown): string | null => safeUrl(v, 10 * LIMITS.url);
+/** The most a place takes, which only grows when it is put again and again in the same gap. */
+const RANK = 200;
 /** An entry as it was decrypted, made sure of: a backup may come from someone else. */
 export function clean(x: Partial<Content>): Content {
   const photos = strings(x.photos),
@@ -120,12 +138,16 @@ export function clean(x: Partial<Content>): Content {
     credits,
     created: text(x.created),
     updated: text(x.updated),
+    ...(isOdds(x.odds) ? { odds: x.odds } : {}),
+    ...(text(x.rank) ? { rank: text(x.rank).slice(0, RANK) } : {}),
     ...(x.origin ? { origin: text(x.origin) } : {}),
     ...(x.moved ? { moved: text(x.moved) } : {}),
   };
 }
 export const same = (a: Content, b: Content): boolean =>
   JSON.stringify({ ...clean(a), updated: '' }) === JSON.stringify({ ...clean(b), updated: '' });
+/** Without its place, which is not something it says. */
+export const unplaced = (c: Content): Content => ({ ...c, rank: undefined });
 /** An entry's photos, to save it again with them. */
 export const shotsOf = (c: Content): Shot[] =>
   c.photos.map(is => ({

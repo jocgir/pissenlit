@@ -1,7 +1,7 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
 import type { Dream, ListView, SharedList } from '../../shared/api.ts';
-import { CATEGORIES, dueRank, isCategory, isLocked, placeIn, toCome, type Status } from '../../shared/dream.ts';
+import { CATEGORIES, dueRank, isCategory, isLocked, ODDS, placeIn, toCome, type Odds, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
@@ -13,6 +13,8 @@ import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
+import { free } from './order.ts';
+import { bindPriorities, fulfilled, prioritized, priorityHandle, priorityHint } from './priorities.ts';
 import { follow } from './trail.ts';
 import { firstPhotos, rotateTiles } from './rotate.ts';
 import { drawing, LOCK, scenesOf } from './scenes.ts';
@@ -43,9 +45,27 @@ const LOUPE =
 const WAITS = drawing('sprout');
 const FILTERS = ['planned', 'ongoing', 'done'] as const;
 let query = '',
-  filter: Status | '' = '';
+  filter: Status | '' = '',
+  /** How likely: of my own list only. */
+  likely: Odds | '' = '';
 /** Whether the lists are shown by « for when », the soonest first, rather than from the oldest dream: until the page is loaded again. */
 let soonest = false;
+/** Whether my categories are shown by my priorities: this browser remembers it. */
+const BY_MINE = 'pissenlit-by-priority';
+let byMine: boolean | undefined;
+function mineFirst(): boolean {
+  try {
+    byMine ??= localStorage.getItem(BY_MINE) === '1';
+  } catch {}
+  return !!byMine;
+}
+function setMineFirst(on: boolean): void {
+  byMine = on;
+  try {
+    if (on) localStorage.setItem(BY_MINE, '1');
+    else localStorage.removeItem(BY_MINE);
+  } catch {}
+}
 
 /** The bar that says whose eyes these are, on « See as… ». */
 async function asBar(p: Place): Promise<string> {
@@ -87,8 +107,8 @@ const statusOf = (d: Dream): (string | false)[] => [
 ];
 const sinceAndStatus = (d: Dream): string => [sinceOf(d), ...statusOf(d)].filter(Boolean).join(' · ');
 /** `locked`: a dream of a locked category, among others, says so. */
-const card = (d: Dream, p: Place, small = sinceAndStatus(d), locked = false): string =>
-  `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}</b>${small || (locked && inGarden(d)) ? `<small>${locked && inGarden(d) ? LOCKED() : ''}${esc(small)}</small>` : ''}</div></a></li>`;
+const card = (d: Dream, p: Place, small = sinceAndStatus(d), locked = false, handle = ''): string =>
+  `<li data-id="${esc(d.id)}">${handle}<a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}</b>${small || (locked && inGarden(d)) ? `<small>${locked && inGarden(d) ? LOCKED() : ''}${esc(small)}</small>` : ''}</div></a></li>`;
 /** The dreams in the order chosen; within a same time, from the oldest. */
 const inOrder = (ds: Dream[]): Dream[] => (soonest ? bySoonest(ds) : ds);
 export const bySoonest = (ds: Dream[]): Dream[] => {
@@ -105,6 +125,9 @@ const orderButton = (ds: Dream[]): string =>
   soonest || ds.some(d => d.dueOn && d.status !== 'done')
     ? `<button type="button" class="link" data-order>${h(soonest ? 'home.byOldest' : 'home.bySoonest')}</button>`
     : '';
+/** The buttons that leave my priorities for another order. */
+const byTime = (ds: Dream[]): string =>
+  `<button type="button" class="link" data-by="oldest">${h('home.byOldest')}</button>${ds.some(d => d.dueOn && d.status !== 'done') ? `<button type="button" class="link" data-by="soonest">${h('home.bySoonest')}</button>` : ''}`;
 function bindOrder(host: HTMLElement, draw: () => void): void {
   const b = $('[data-order]', host);
   if (b)
@@ -114,9 +137,10 @@ function bindOrder(host: HTMLElement, draw: () => void): void {
       $('[data-order]', host)?.focus();
     };
 }
-export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string, locked = false): string =>
+/** `mine`: they are my priorities, to be put in order. */
+export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string, locked = false, mine = false): string =>
   ds.length
-    ? `<ul class="list">${ds.map(d => card(d, p, small?.(d), locked)).join('')}</ul>`
+    ? `<ul class="list" ${mine && ds.length > 1 ? 'data-order="grip"' : ''}>${ds.map((d, i) => card(d, p, small?.(d), locked, mine ? priorityHandle(d, i, ds.length) : '')).join('')}</ul>`
     : `<p class="soft none">${h('home.nothing')}</p>`;
 
 /**
@@ -148,14 +172,14 @@ export function inPlace(host: HTMLElement, draw: () => void): void {
 export function found(list: ListView): Dream[] {
   const words = flat(query).split(/\s+/).filter(Boolean);
   return together(list).filter(d => {
-    if (filter && d.status !== filter) return false;
+    if ((filter && d.status !== filter) || (likely && (d.own?.odds !== likely || !toCome(d)))) return false;
     if (!words.length) return true;
     const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
     return words.every(w => text.includes(w));
   });
 }
-/** The search and the status, for a page that lists dreams. */
-export const searchBar = (): string =>
+/** The search, the status, and how likely where some dream of mine says it, for a page that lists dreams. */
+export const searchBar = (list: ListView): string =>
   `<div class="row bar"><label class="find">${LOUPE}<input type="search" id="q" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(query)}"></label><div class="row">${(
     ['', ...FILTERS] as const
   )
@@ -163,7 +187,13 @@ export const searchBar = (): string =>
       f =>
         `<button type="button" class="chip" data-f="${f}" aria-pressed="${filter === f}">${f ? h(`filter.${f}`) : h('home.all')}</button>`,
     )
-    .join('')}</div></div>`;
+    .join('')}</div>${
+    likely || together(list).some(d => d.own?.odds && toCome(d))
+      ? `<div class="row" role="group" aria-label="${h('odds.title')}">${ODDS.map(
+          o => `<button type="button" class="chip" data-odds="${o}" aria-pressed="${likely === o}">${h(`odds.${o}`)}</button>`,
+        ).join('')}</div>`
+      : ''
+  }</div>`;
 export function bindSearch(draw: () => void): void {
   const q = $<HTMLInputElement>('#q');
   if (q)
@@ -177,11 +207,18 @@ export function bindSearch(draw: () => void): void {
       for (const x of $$('[data-f]')) x.setAttribute('aria-pressed', String(x === b));
       draw();
     };
+  // Pressed again, it no longer counts.
+  for (const b of $$<HTMLButtonElement>('[data-odds]'))
+    b.onclick = () => {
+      likely = likely === b.dataset.odds ? '' : (b.dataset.odds as Odds);
+      for (const x of $$('[data-odds]')) x.setAttribute('aria-pressed', String(x.dataset.odds === likely));
+      draw();
+    };
 }
 function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   const ds = inOrder(found(list));
   follow(p, ds);
-  if (query || filter) {
+  if (query || filter || likely) {
     flow(
       host,
       `<div class="row between"><h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${orderButton(ds)}</div>${cards(ds, p, saying(), true)}`,
@@ -261,7 +298,7 @@ export async function viewList(p: Place): Promise<void> {
     }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, toDream)}${ds.length ? smallDandelion(ds) : ''}</div>`,
   )}${bar}<main class="wrap" ${p.kind === 'mine' && mine() ? 'data-garden' : ''}>${p.kind === 'mine' ? inbox(list) : ''}
   ${
-    ds.length ? `${searchBar()}<p class="to-all"><a href="${href(p, 'all')}">${seeAll(p)}</a></p>` : ''
+    ds.length ? `${searchBar(list)}<p class="to-all"><a href="${href(p, 'all')}">${seeAll(p)}</a></p>` : ''
   }<div id="results"></div></main>${footer()}`;
   const host = $('#results');
   drawResults(host, list, p);
@@ -281,7 +318,7 @@ export async function viewList(p: Place): Promise<void> {
 }
 /** A search belongs to the list it was made in: forgotten when another one opens. */
 export const forgetSearch = (): void => {
-  query = filter = '';
+  query = filter = likely = '';
 };
 // What was looked for may name one of its dreams; not in someone else's list, whose page stays as it is.
 onClose(() => {
@@ -310,16 +347,45 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
   if (g) gardenNotes($('#gNotes'), g);
   const host = $('#results');
   const show = (all: Dream[]): void => {
-    const ds = inOrder(all),
-      order = $('#order');
+    const order = $('#order'),
+      own = p.kind === 'mine';
+    if (own && mineFirst()) {
+      const first = prioritized(all),
+        done = fulfilled(all),
+        followed = (): void => follow(p, [...prioritized(all), ...done]);
+      followed();
+      flow(
+        host,
+        `${first.length > 1 ? priorityHint() : ''}${first.length || !done.length ? cards(first, p, undefined, false, true) : ''}${done.length ? `<h2 class="group">${h('filter.done')}</h2>${cards(done, p)}` : ''}`,
+        [...first, ...done],
+      );
+      bindPriorities(host, all, followed, () => show(all));
+      order.innerHTML = `<p class="soft">${h('order.mine')}</p><div class="row">${byTime(all)}</div>`;
+      for (const b of $$<HTMLButtonElement>('[data-by]', order))
+        b.onclick = () => {
+          setMineFirst(false);
+          soonest = b.dataset.by === 'soonest';
+          show(all);
+          $('[data-mine]', order)?.focus();
+        };
+      return;
+    }
+    const ds = inOrder(all);
     follow(p, ds);
     flow(host, cards(ds, p, saying()), ds);
-    order.innerHTML = `<p class="soft">${h(soonest ? 'home.soonestFirst' : 'home.oldestFirst')}</p>${orderButton(ds)}`;
+    order.innerHTML = `<p class="soft">${h(soonest ? 'home.soonestFirst' : 'home.oldestFirst')}</p><div class="row">${orderButton(ds)}${own && ds.length > 1 ? `<button type="button" class="link" data-mine>${h('order.byMine')}</button>` : ''}</div>`;
     bindOrder(order, () => show(all));
+    if ($('[data-mine]', order))
+      $('[data-mine]', order).onclick = () => {
+        setMineFirst(true);
+        show(all);
+        $('[data-by]', order)?.focus();
+      };
   };
   const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
   show(ds);
-  if (secret) void asTheyOpen(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id) ?? []))), g ?? undefined);
+  if (secret)
+    void asTheyOpen(() => void free().then(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id) ?? [])))), g ?? undefined);
 }
 
 export async function viewShared(): Promise<void> {

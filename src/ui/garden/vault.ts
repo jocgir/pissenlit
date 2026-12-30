@@ -136,12 +136,16 @@ const STOP = [Damaged, Older, Unopened];
 
 /**
  * An entry as it is encrypted: its journal within it, under the master key, which a guest does not have; and where it comes
- * from (`kept`), which would tell them of another category. That one is always there, so that it says nothing by itself.
+ * from, how likely it is and its place (`kept`), which are not theirs to know. That one is always there, so that it says nothing by itself.
  */
 type Packed = Omit<Content, 'notes'> & { journal?: string; kept?: string };
-type From = Pick<Content, 'origin' | 'moved'>;
-async function pack(master: CryptoKey, garden: string, id: string, { notes, origin, moved, ...x }: Content): Promise<Packed> {
-  const kept = b64(await sealJson(master, ['kept', garden, id], { origin, moved } satisfies From));
+type From = Pick<Content, 'origin' | 'moved' | 'odds' | 'rank'>;
+/** Its size says nothing either: a guest sees it, and one word is longer than another. */
+const KEPT = 256;
+async function pack(master: CryptoKey, garden: string, id: string, { notes, origin, moved, odds, rank, ...x }: Content): Promise<Packed> {
+  const from = { origin, moved, odds, rank } satisfies From,
+    fill = KEPT - (new TextEncoder().encode(JSON.stringify({ ...from, fill: '' })).length % KEPT),
+    kept = b64(await sealJson(master, ['kept', garden, id], { ...from, fill: ' '.repeat(fill) }));
   return { ...x, kept, ...(notes.length ? { journal: b64(await sealJson(master, ['journal', garden, id], notes)) } : {}) };
 }
 /**

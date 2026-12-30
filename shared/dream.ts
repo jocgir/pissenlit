@@ -372,3 +372,67 @@ export function stepsInOrder<S extends { text: string; done: boolean }>(now: S[]
   const same = order.map(o => take(s => s.text === o.text && s.done === o.done));
   return [...order.flatMap((o, i) => (same[i].length ? same[i] : take(s => s.text === o.text))), ...left];
 }
+
+/** How likely a dream is, in its owner's eyes and for them alone: within reach, possible, a bit crazy. */
+export const ODDS = ['near', 'possible', 'crazy'] as const;
+export type Odds = (typeof ODDS)[number];
+export const isOdds = (x: unknown): x is Odds => (ODDS as readonly unknown[]).includes(x);
+
+// ---- One's priorities ----
+// Each dream carries its own place among those of its category, a text that is compared as it is: put between two others, it takes
+// one that falls between theirs, and only that dream is written. So nothing is lost when two devices do it, and one that came
+// true keeps its place for when it is to do again.
+
+/** What puts a dream at the end, from now on: anything placed later comes after it. */
+export const lastRank = (id: string, at: string): string => `${at} ${id}`;
+/** Its place; one never placed goes by when it was added. */
+export const rankOf = (d: { id: string; created: string; rank?: string | null }): string => d.rank || lastRank(d.id, d.created);
+export const compareRanks = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** The first and the last sign a place is written with, from the space to the one after « ~ ». */
+const LOW = 32;
+const HIGH = 127;
+/** A text that comes after `a` and before `b`, which comes after `a`. */
+function between(a: string, b: string): string {
+  let r = '',
+    under = true;
+  for (let i = 0; ; i++) {
+    const x = i < a.length ? a.charCodeAt(i) : LOW,
+      y = under ? b.charCodeAt(i) : HIGH;
+    if (y - x > 1) return r + String.fromCharCode((x + y) >> 1);
+    r += String.fromCharCode(x);
+    // Already before `b`, whatever follows.
+    if (x !== y) under = false;
+  }
+}
+/** The place of a dream put at `at` among the others, whose places are given in order. `now`: when that is. */
+export function rankAt(others: string[], at: number, id: string, now: string): string {
+  const a = others[at - 1] ?? '',
+    b = others[at],
+    // Two devices that put two dreams in the same gap do not give them the same place.
+    own = id.slice(0, 4);
+  if (b !== undefined && a < b) return between(a, b) + own;
+  const end = lastRank(id, now);
+  // After one placed by a clock that is ahead.
+  return end > a ? end : `${a}~${own}`;
+}
+/** What a page asks for: right after this dream, or right before that one; the one it saw there. */
+export type PlaceInput = { after: string } | { before: string };
+/** The place asked for, among the other dreams of the category; null when the one beside is no longer there. */
+export function placeBeside(
+  others: { id: string; created: string; rank?: string | null }[],
+  where: PlaceInput,
+  id: string,
+  now: string,
+): string | null {
+  const all = others.map(d => ({ id: d.id, rank: rankOf(d) })).sort((a, b) => compareRanks(a.rank, b.rank)),
+    beside = 'after' in where ? where.after : where.before,
+    at = all.findIndex(d => d.id === beside);
+  return at < 0
+    ? null
+    : rankAt(
+        all.map(d => d.rank),
+        'after' in where ? at + 1 : at,
+        id,
+        now,
+      );
+}

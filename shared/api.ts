@@ -1,5 +1,5 @@
 // What the API sends and takes (functions/api/, src/ui/).
-import type { Audience, Category, Drawing, Due, Since, Status } from './dream.ts';
+import type { Audience, Category, Drawing, Due, Odds, Since, Status } from './dream.ts';
 
 export interface Ok {
   ok: true;
@@ -160,8 +160,17 @@ export interface Dream {
   journal?: JournalNote[];
   /** Someone else's message there that I have not seen. */
   unread?: boolean;
-  /** What only its owner gets. `talk`: when it has messages. */
-  own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string; talk?: TalkState };
+  /** What only its owner gets. `talk`: when it has messages; `rank`: its place among those of its category (rankOf). */
+  own?: {
+    audience: Audience;
+    shares: ShareView[];
+    inbox: boolean;
+    notes: Note[];
+    updated: string;
+    talk?: TalkState;
+    odds: Odds | null;
+    rank: string;
+  };
 }
 /** A category of a list. `name`: null for the app's own name; `drawing`: null for the app's categories. */
 export interface CategoryView {
@@ -242,6 +251,7 @@ export interface DreamInput {
   status?: Status;
   due?: string | null;
   dueOn?: Due | null;
+  odds?: Odds | null;
   doneOn?: string | null;
   thanks?: string | null;
   memory?: string | null;

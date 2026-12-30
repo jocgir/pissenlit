@@ -1,0 +1,131 @@
+// One's priorities and how likely a dream is, on the server: where a dream goes, two devices at once, and nothing of either for
+// anyone else, nor in the order of what they see.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { startApp } from './server.mjs';
+
+let app;
+before(async () => {
+  app = await startApp(
+    ['jules', 'fan'],
+    `INSERT INTO groups (id,name,created,created_by) VALUES ('G','Famille',$NOW,'acc-jules');
+     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
+      ('m-jules','G','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fan','G','Fanny','fan@exemple.test',NULL,0,1,0,$NOW);`,
+  );
+});
+after(() => app?.stop());
+
+async function api(who, method, path, body) {
+  const r = await fetch(app.base + '/api' + path, {
+    method,
+    headers: { 'content-type': 'application/json', 'accept-language': 'fr', ...(who && { cookie: `pl_session=t-${who}` }) },
+    body: body && JSON.stringify(body),
+  });
+  return { status: r.status, body: await r.json() };
+}
+async function ok(...a) {
+  const r = await api(...a);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  return r.body;
+}
+async function no(status, code, ...a) {
+  const r = await api(...a);
+  assert.deepEqual([r.status, r.body.code], [status, code]);
+}
+const ids = {};
+const plant = async (title, category = 'travel', more = {}) => {
+  ids[title] = (
+    await ok('jules', 'POST', '/dreams', { title, category, since: { kind: 'year', at: '2001' }, audience: 'list', ...more })
+  ).id;
+};
+const change = (title, b) => ok('jules', 'PUT', '/dreams/' + ids[title], b);
+const place = (title, where, beside) => ok('jules', 'PUT', `/dreams/${ids[title]}/place`, { [where]: ids[beside] });
+/** The titles of a category, by my priorities, those that came true included. */
+const order = async (category = 'travel') =>
+  (await ok('jules', 'GET', '/list')).dreams
+    .filter(d => (d.custom?.id ?? d.category) === category && !d.own.inbox)
+    .sort((a, b) => (a.own.rank < b.own.rank ? -1 : 1))
+    .map(d => d.title)
+    .join(' ');
+
+test('where one puts them; a new one, one moved, sorted or brought back goes at the end', async () => {
+  for (const t of ['A', 'B', 'C', 'D']) await plant(t);
+  assert.equal(await order(), 'A B C D', 'as they were added');
+  await place('C', 'before', 'A');
+  await place('A', 'after', 'B');
+  assert.equal(await order(), 'C B A D');
+  await plant('E');
+  // Made on a day long gone, as one that comes out of the garden.
+  await plant('Old', 'travel', { created: '2020-01-01T00:00:00.000Z' });
+  assert.equal(await order(), 'C B A D E Old');
+  await change('C', { category: 'food' });
+  await change('C', { category: 'travel' });
+  await ok('jules', 'DELETE', '/dreams/' + ids.B);
+  await ok('jules', 'POST', `/dreams/${ids.B}/restore`);
+  assert.equal(await order(), 'A D E Old C B');
+  await plant('Found', 'travel', { inbox: true });
+  await place('A', 'after', 'B');
+  await change('Found', { inbox: false });
+  assert.equal(await order(), 'D E Old C B A Found');
+  // Saved with the same category, it does not move.
+  await change('D', { category: 'travel', title: 'D' });
+  assert.equal(await order(), 'D E Old C B A Found');
+});
+
+test('two devices, and one that came true: nothing is lost, and it finds its place again', async () => {
+  // Both read the same list; one adds a dream, the other puts one first.
+  await plant('Meanwhile');
+  await place('A', 'before', 'D');
+  assert.equal(await order(), 'A D E Old C B Found Meanwhile');
+  await change('E', { status: 'done', doneOn: '2025-01-01' });
+  await place('Old', 'after', 'D');
+  await place('B', 'before', 'A');
+  await change('E', { again: true });
+  assert.equal(await order(), 'B A D Old E C Found Meanwhile', 'still after the one it followed');
+  // Beside one that left meanwhile: refused, and nothing moves.
+  await change('C', { category: 'food' });
+  await no(409, 'dream.changed', 'jules', 'PUT', `/dreams/${ids.B}/place`, { after: ids.C });
+  await no(400, 'dream.bad', 'jules', 'PUT', `/dreams/${ids.B}/place`, {});
+  await no(404, 'dream.notFound', 'fan', 'PUT', `/dreams/${ids.B}/place`, { after: ids.A });
+  assert.equal(await order(), 'B A D Old E Found Meanwhile');
+});
+
+test('a category that goes away: its dreams come after the others, in their order', async () => {
+  const c = await ok('jules', 'POST', '/categories', { name: 'Îles', drawing: 'fjord' });
+  for (const t of ['X', 'Y', 'Z']) await plant(t, c.id);
+  await place('Z', 'before', 'X');
+  assert.equal(await order(c.id), 'Z X Y');
+  await ok('jules', 'POST', `/categories/${c.id}/remove`, { to: 'food' });
+  assert.equal(await order('food'), 'C Z X Y');
+});
+
+test('how likely: three words, or nothing', async () => {
+  assert.equal((await change('A', { odds: 'near' })).own.odds, 'near');
+  assert.equal((await change('A', { title: 'A' })).own.odds, 'near', 'a page that does not know it leaves it');
+  assert.equal((await change('A', { odds: null })).own.odds, null);
+  await no(400, 'dream.bad', 'jules', 'PUT', '/dreams/' + ids.A, { odds: '50%' });
+});
+
+test('nobody else gets either, nor an order that tells: a list shared, « See as… », the secret link', async () => {
+  await ok('jules', 'PUT', '/list', { shares: [{ kind: 'member', id: 'm-fan' }] });
+  const { link } = await ok('jules', 'PUT', '/list/link', { on: true }),
+    [{ id }] = await ok('fan', 'GET', '/shared'),
+    seen = async () =>
+      JSON.stringify([
+        await ok('fan', 'GET', '/shared/' + id),
+        await ok('jules', 'GET', '/list/as/m-fan'),
+        await ok('jules', 'GET', '/list/as/link'),
+        await ok(null, 'GET', '/link/' + link),
+      ]),
+    was = await seen(),
+    before = await order();
+  assert.match(was, /"title":"Meanwhile"/);
+  // Every dream with a word, and the whole category turned round.
+  for (const [i, t] of ['A', 'B', 'D', 'Old', 'Found', 'Meanwhile'].entries())
+    await change(t, { odds: ['near', 'possible', 'crazy'][i % 3] });
+  const all = before.split(' ');
+  for (const t of all.slice(1)) await place(t, 'before', (await order()).split(' ')[0]);
+  assert.equal(await order(), all.reverse().join(' '));
+  assert.equal(await seen(), was, 'to the letter');
+  assert.doesNotMatch(was, /odds|rank|"own"|crazy/);
+});
