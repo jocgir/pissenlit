@@ -39,8 +39,9 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
   that list, where it was left. The keys are left to a field, a menu, a dialog, the photos and the order of the steps when they
   are in use. The dreams of a locked category are among them while it is open.
-- **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all; a heavier one may be kept as
-  its first frame, if one says yes. They are sent as they are, without their comments or XMP, and stay still wherever nothing
+- **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all, sent as they are, without their comments or XMP. A heavier one, up to 30 MB, 3000 frames and
+  two minutes, **becomes a short silent video on the device** (H.264, about 0.6 MB, 720 pixels a side at most), which the page says and lets one cancel; where the
+  browser cannot, its first frame is kept if one says yes. That video is kept behind its first picture, in the same JPEG: whatever only knows photos shows that one. All stay still wherever nothing
   is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP is added as its first frame.
 - **A journal** per dream, for its owner alone unless they share it: per person or group, the notes to come or all of them; a note may stay for oneself alone.
 - **A discussion** per shared dream, under its steps: its owner and the signed-in people who see the dream read it and write
