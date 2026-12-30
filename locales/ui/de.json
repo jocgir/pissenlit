@@ -345,6 +345,7 @@
   "whom.removed": "Entfernt: {name}",
   "whom.remove": "Entfernen: {name}",
   "whom.gone": "Nicht mehr in deinen Gruppen: wird bei der nächsten Änderung entfernt",
+  "whom.left": "Wählen Sie einen Namen aus den Vorschlägen oder löschen Sie Ihre Eingabe.",
   "share.saved": "Freigabe gespeichert.",
   "share.follow": "Meine neuen Träume automatisch den Personen zeigen, mit denen ich meine Liste teile",
   "share.followTo": "Sie werden gesehen von: {names}",

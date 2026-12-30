@@ -1535,6 +1535,9 @@ body:has(.pwa-update:not([hidden])) .acts {
   background: var(--bg);
   box-shadow: 0 8px 24px #0003;
 }
+.offers.up {
+  inset: auto 0 calc(100% + 4px);
+}
 .offers li {
   padding: 8px 10px;
   border-radius: 10px;

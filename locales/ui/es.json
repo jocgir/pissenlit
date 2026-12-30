@@ -345,6 +345,7 @@
   "whom.removed": "Quitado: {name}",
   "whom.remove": "Quitar: {name}",
   "whom.gone": "Ya no está en tus grupos: se quitará con el próximo cambio",
+  "whom.left": "Elija un nombre entre las sugerencias o borre lo que ha escrito.",
   "share.saved": "Uso compartido guardado.",
   "share.follow": "Mostrar automáticamente mis sueños nuevos a las personas con quienes comparto mi lista",
   "share.followTo": "Los verán: {names}",

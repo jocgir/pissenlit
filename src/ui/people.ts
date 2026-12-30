@@ -59,15 +59,32 @@ const found = (all: Choice[], { kind, id, name, group }: Omit<Choice, 'of'>): Ch
 export function peopleField(id: string, groups: ShareGroup[], chosen: ShareView[]): string {
   const all = everyone(groups),
     now = chosen.map(c => found(all, c));
-  return `<div class="whom"><input type="hidden" id="${id}" value="${esc(JSON.stringify(now))}"><ul class="picks" aria-label="${h('whom.chosen')}"></ul>
-  <div class="ask"><input type="text" data-typed role="combobox" aria-label="${h('whom.add')}" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}List" placeholder="${h('whom.type')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><ul class="offers" id="${id}List" role="listbox" aria-label="${h('whom.offers')}" hidden></ul></div>
-  <button type="button" class="link" data-everyone>${h('whom.everyone')}</button><p class="unseen" role="status"></p></div>`;
+  return `<div class="whom" tabindex="-1"><input type="hidden" id="${id}" value="${esc(JSON.stringify(now))}"><ul class="picks" aria-label="${h('whom.chosen')}"></ul>
+  ${groups.length ? '' : `<p class="soft">${h('share.noGroups')}</p>`}<button type="button" class="link" data-everyone ${groups.length ? '' : 'hidden'}>${h('whom.everyone')}</button>
+  <div class="ask" ${groups.length ? '' : 'hidden'}><input type="text" data-typed role="combobox" aria-label="${h('whom.add')}" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}List" placeholder="${h('whom.type')}" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done"><ul class="offers" id="${id}List" role="listbox" aria-label="${h('whom.offers')}" hidden></ul></div>
+  <p class="err" role="alert" data-left hidden></p><p class="unseen" role="status"></p></div>`;
 }
 /** What it holds, to send: a whole group stands for all that is in it, and the server refuses what is in none of my groups. */
 export function peopleValue(root: ParentNode): ShareTarget[] {
   const l = read(root),
     whole = l.filter(c => c.kind === 'group').map(c => c.of);
-  return l.filter(c => c.of && (c.kind === 'group' || !whole.includes(c.of))).map(({ kind, id }) => ({ kind, id }));
+  return (
+    l
+      .filter(c => c.of && (c.kind === 'group' || !whole.includes(c.of)))
+      .map(({ kind, id }) => ({ kind, id }))
+      // Taken away and put back, it is the same.
+      .sort((a, b) => (a.id < b.id ? -1 : 1))
+  );
+}
+/** A name typed and none chosen: said, before anything is sent as if it were. */
+export function leftTyped(root: ParentNode): boolean {
+  const field = $<HTMLInputElement>('.whom [data-typed]', root),
+    said = $('.whom [data-left]', root);
+  if (!field.value.trim()) return false;
+  said.textContent = tx('whom.left');
+  said.hidden = false;
+  field.focus();
+  return true;
 }
 /** Those shown that are in none of my groups any more: one taken away is a change, though peopleValue() says the same. */
 export const strangers = (root: ParentNode): string =>
@@ -75,34 +92,48 @@ export const strangers = (root: ParentNode): string =>
     .filter(c => !c.of)
     .map(c => c.id)
     .join();
-/** Puts these in it, as the boxes of a draft from before this field had them. */
+/** Puts these in it, as the boxes of a draft from before this field had them; it had none for those of no group of mine: they stay. */
 export function choose(root: ParentNode, groups: ShareGroup[], is: (t: ShareTarget) => boolean): void {
-  held(root).value = JSON.stringify(everyone(groups).filter(is));
+  held(root).value = JSON.stringify([...read(root).filter(c => !c.of), ...everyone(groups).filter(is)]);
 }
 
-/** `near`: whom to offer first; `changed`: something was chosen, or taken away. Returns what draws it anew after a draft. */
-export function wirePeople(root: HTMLElement, groups: ShareGroup[], near: ShareTarget[], changed: () => void): () => void {
+/** `near`: whom to offer first; `changed`: something was chosen, or taken away. Returns what draws it anew, after a draft or with the shares saved. */
+export function wirePeople(
+  root: HTMLElement,
+  groups: ShareGroup[],
+  near: ShareTarget[],
+  changed: () => void,
+): (saved?: ShareView[]) => void {
   const box = $('.whom', root),
     field = $<HTMLInputElement>('[data-typed]', box),
     list = $('.offers', box),
     chips = $('.picks', box),
     all = everyone(groups),
-    names = new Map<string, number>();
-  for (const c of all) names.set(c.name, (names.get(c.name) ?? 0) + 1);
+    /** Set aside by a whole group, by its id: back if it is taken away. */
+    aside = new Map<string, Choice[]>();
   let offered: Choice[] = [],
     at = -1,
     /** « See everyone »: until something is typed. */
     whole = false;
   const covered = (c: Choice, l = read(root)): boolean => c.kind !== 'group' && l.some(x => x.kind === 'group' && x.of === c.of);
 
+  /** What tells it from another of the same name. */
+  const more = (c: Choice): string =>
+    !c.of
+      ? tx('whom.gone')
+      : c.kind !== 'group' && all.some(x => x !== c && x.id !== c.id && x.kind !== 'group' && x.name === c.name)
+        ? SAYS[c.kind](c)
+        : '';
+  const full = (c: Choice): string => named(c) + (c.of && more(c) ? ` (${more(c)})` : '');
   const draw = (): void => {
+    const on = chips.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.id : null;
     chips.innerHTML = read(root)
       .map(c => {
-        const more = !c.of ? tx('whom.gone') : c.kind !== 'group' && names.get(c.name)! > 1 ? c.group : '';
-        return `<li class="pick"><span>${esc(named(c))}${more ? `<small>${esc(more)}</small>` : ''}</span><button type="button" class="x" data-id="${esc(c.id)}" aria-label="${h('whom.remove', { name: named(c) })}">×</button></li>`;
+        return `<li class="pick"><span>${esc(named(c))}${more(c) ? `<small>${esc(more(c))}</small>` : ''}</span><button type="button" class="x" data-id="${esc(c.id)}" aria-label="${h('whom.remove', { name: full(c) })}">×</button></li>`;
       })
       .join('');
     chips.hidden = !chips.childElementCount;
+    if (on) ($$('button', chips).find(b => b.dataset.id === on) ?? $('button', chips) ?? box).focus();
   };
   const say = (text: string): void => {
     $('[role=status]', box).textContent = text;
@@ -129,11 +160,16 @@ export function wirePeople(root: HTMLElement, groups: ShareGroup[], near: ShareT
       o.scrollIntoView({ block: 'nearest' });
     } else field.removeAttribute('aria-activedescendant');
   };
-  /** Above the keyboard of a phone: no longer than what is seen under the field. */
+  /** Above the keyboard of a phone: no longer than what is seen under the field, or over it where there is more room. */
   const fit = (): void => {
     const v = visualViewport,
-      end = v ? v.offsetTop + v.height : innerHeight;
-    list.style.maxHeight = `${Math.max(150, Math.min(340, end - field.getBoundingClientRect().bottom - 12))}px`;
+      start = v ? v.offsetTop : 0,
+      end = v ? v.offsetTop + v.height : innerHeight,
+      at = field.getBoundingClientRect(),
+      [over, under] = [at.top - start - 12, end - at.bottom - 12],
+      up = under < 180 && over > under;
+    list.classList.toggle('up', up);
+    list.style.maxHeight = `${Math.max(90, Math.min(340, up ? over : under))}px`;
   };
   const show = (): void => {
     const l = read(root),
@@ -168,20 +204,27 @@ export function wirePeople(root: HTMLElement, groups: ShareGroup[], near: ShareT
     const l = read(root);
     if (!c || covered(c, l) || l.some(x => x.id === c.id)) return;
     field.value = '';
+    $('[data-left]', box).hidden = true;
     close();
-    put([...l.filter(x => !(c.kind === 'group' && x.of === c.of)), c], tx('whom.added', { name: named(c) }));
+    if (c.kind === 'group')
+      aside.set(
+        c.id,
+        l.filter(x => x.of === c.of),
+      );
+    put([...l.filter(x => !(c.kind === 'group' && x.of === c.of)), c], tx('whom.added', { name: full(c) }));
   };
   const drop = (id: string): void => {
     const l = read(root),
       i = l.findIndex(c => c.id === id);
     if (i < 0) return;
     put(
-      l.filter(c => c.id !== id),
-      tx('whom.removed', { name: named(l[i]) }),
+      l.flatMap(c => (c.id === id ? (aside.get(id) ?? []) : [c])),
+      tx('whom.removed', { name: full(l[i]) }),
     );
+    aside.delete(id);
     // On the next one: in the field, a phone would open its keyboard.
     const left = $$('button', chips);
-    (left[Math.min(i, left.length - 1)] ?? $('[data-everyone]', box)).focus();
+    (left[Math.min(i, left.length - 1)] ?? (groups.length ? $('[data-everyone]', box) : box)).focus();
   };
 
   chips.onclick = e => {
@@ -197,10 +240,11 @@ export function wirePeople(root: HTMLElement, groups: ShareGroup[], near: ShareT
   for (const on of ['input', 'change']) box.addEventListener(on, e => e.stopPropagation());
   field.oninput = () => {
     whole = false;
+    $('[data-left]', box).hidden = true;
     show();
   };
   field.onfocus = () => {
-    if (matchMedia('(max-width: 700px)').matches) field.scrollIntoView({ block: 'start' });
+    if (matchMedia('(max-width: 700px), (max-height: 500px)').matches) field.scrollIntoView({ block: 'start' });
     if (list.hidden) show();
   };
   field.onclick = () => {
@@ -208,8 +252,8 @@ export function wirePeople(root: HTMLElement, groups: ShareGroup[], near: ShareT
   };
   field.onblur = close;
   field.onkeydown = e => {
-    // Composing (Japanese, Chinese…), Enter and the arrows are the keyboard's own.
-    if (e.isComposing) return;
+    // Composing (Japanese, Chinese…), Enter and the arrows are the keyboard's own. Safari says it by 229 only.
+    if (e.isComposing || e.keyCode === 229) return;
     const n = offered.length;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -249,14 +293,14 @@ export function wirePeople(root: HTMLElement, groups: ShareGroup[], near: ShareT
     show();
   };
   const seen = (): void => {
-    if (!box.isConnected) visualViewport?.removeEventListener('resize', seen);
+    if (!box.isConnected) for (const on of ['resize', 'scroll']) visualViewport?.removeEventListener(on, seen);
     else if (!list.hidden) fit();
   };
-  visualViewport?.addEventListener('resize', seen);
+  for (const on of ['resize', 'scroll']) visualViewport?.addEventListener(on, seen);
   draw();
-  return () => {
+  return saved => {
     // Kept in a draft, and gone from my groups since.
-    held(root).value = JSON.stringify(read(root).map(c => found(all, c)));
+    held(root).value = JSON.stringify((saved ?? read(root)).map(c => found(all, c)));
     draw();
   };
 }

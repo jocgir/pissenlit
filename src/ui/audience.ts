@@ -9,7 +9,7 @@ import { listReaders, nameOf } from './journal.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
-import { peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
+import { leftTyped, peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, load, MINE, shareGroups } from './store.ts';
 import { categoryOf, flat, listSeers, nameIn, namesOf, whoSees } from './words.ts';
@@ -396,6 +396,7 @@ export async function viewAudience(): Promise<void> {
     $('[data-no]', g).onclick = close;
     f.onsubmit = e => {
       e.preventDefault();
+      if (audience === 'some' && leftTyped(f)) return;
       const to = choice(),
         change = those.filter(d => !already(d, to)),
         asked = change.map(d => ({ id: d.id, updated: d.own!.updated, to })),

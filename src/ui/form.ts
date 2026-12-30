@@ -32,7 +32,7 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
-import { choose, peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
+import { choose, leftTyped, peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
 import { create, href, MINE, shareGroups, update } from './store.ts';
@@ -188,7 +188,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}
   <p class="notice mt" id="apart" hidden></p>
-  ${audienceField(o.list, audience, `${groups.length ? radio('some', audience, h('form.some'), h('form.someHint')) : ''}<div id="some">${peopleField('whom', groups, e.own?.shares ?? [])}${journalPicker(e.own?.shares ?? [])}</div>`)}
+  ${audienceField(o.list, audience, `${groups.length || e.own?.shares.length ? radio('some', audience, h('form.some'), h('form.someHint')) : ''}<div id="some">${peopleField('whom', groups, e.own?.shares ?? [])}${journalPicker(e.own?.shares ?? [])}</div>`)}
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
   const f = $<HTMLFormElement>('#dreamForm'),
@@ -303,6 +303,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
       });
   f.onsubmit = ev => {
     ev.preventDefault();
+    if (!$('#audience').hidden && audienceValue() === 'some' && leftTyped($('#some'))) return;
     void busy($<HTMLButtonElement>('.btn:not([type=button])', f), async () => {
       const now = input(done, one?.id);
       if (isLocked(now.category) && !mine()) {

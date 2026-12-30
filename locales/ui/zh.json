@@ -345,6 +345,7 @@
   "whom.removed": "已移除：{name}",
   "whom.remove": "移除：{name}",
   "whom.gone": "已不在您的群组中：下次更改时将被移除",
+  "whom.left": "请从建议中选择一个名字，或清除已输入的内容。",
   "share.saved": "分享设置已保存。",
   "share.follow": "自动向我分享清单的人展示我的新梦想",
   "share.followTo": "以下人可以看到：{names}",
