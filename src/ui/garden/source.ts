@@ -1,5 +1,7 @@
 // The open garden as a source of dreams: the lists' pages, a dream's page and the form show and change its entries as they do
 // any dream (store.ts sends here what is the garden's). Nothing here is sent in clear, but what leaves the garden on purpose.
+import { imageType } from '../../../shared/image.ts';
+import { readyAnyhow } from '../photo.ts';
 import type { CategoryView, Deleted, Dream, DreamInput, EraseInput, ListView, Step } from '../../../shared/api.ts';
 import { GARDEN_ID, isLocked, LIMITS, sinceRank, type Drawing, type PhotoKind } from '../../../shared/dream.ts';
 import { clip, safeUrl } from '../../../shared/text.ts';
@@ -287,7 +289,7 @@ export async function setPhoto(id: string, kind: PhotoKind, b: Blob): Promise<Dr
       return { what: c, shots: [...shots, { is: bytes, memory }] };
     });
     const added = e.content.photos.filter(p => !before.includes(p));
-    if (added.length === 1) keepPicture(g, added[0], b);
+    if (added.length === 1) keepPicture(g, added[0], bytes);
     return toDream(e, g);
   });
 }
@@ -420,7 +422,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         // This browser kept its photos: asked for again, they are no longer there.
         for (const url of urls.values()) void fetch(url, { credentials: 'same-origin', cache: 'reload' }).catch(() => {});
         if (!isOpen(g)) throw new Unopened();
-        for (const [n, s] of shots.entries()) keepPicture(g, made.content.photos[n], new Blob([s.is as Uint8Array<ArrayBuffer>]));
+        for (const [n, s] of shots.entries()) keepPicture(g, made.content.photos[n], s.is as Bytes);
         return toDream(made, g);
       }
       // Changed on another device since it was read: what was made goes to the garden's bin, and it is done again.
@@ -463,6 +465,12 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
 /** It did not go, and what was made in clear may still be there: the one thing to say first (convert.ts). */
 export class Half extends Error {}
 const half = (x: unknown): Half => new Half(tx('garden.outHalf', { why: said(x, 'garden.closed').message }));
+/** A photo as the server keeps it, byte for byte: only a GIF from before this, or from another app, is not so already. */
+const outside = async (bytes: Bytes): Promise<Blob> => {
+  const type = imageType(bytes) ?? 'image/jpeg',
+    b = new Blob([bytes], { type });
+  return type === 'image/gif' ? readyAnyhow(b) : b;
+};
 /**
  * An entry leaves the garden: a private dream is made with all of it, read again, and only then does the entry go, to the
  * garden's bin. Stopped before, what was made in clear is erased.
@@ -478,8 +486,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       notes = c.notes.flatMap(({ text, created: when }) => (text.trim() ? [{ text: text.trim(), created: when }] : [])),
       photos: { blob: Blob; shot: Shot }[] = [];
     // All of them open, or nothing is made.
-    for (const shot of shotsOf(e.content))
-      photos.push({ shot, blob: new Blob([await g.photo(shot.is as string)], { type: 'image/jpeg' }) });
+    for (const shot of shotsOf(e.content)) photos.push({ shot, blob: await outside(await g.photo(shot.is as string)) });
     // An address longer than the server keeps: it stays whole, in the garden.
     if ((b.url === undefined && c.url !== e.content.url) || photos.some(p => (p.shot.credit?.source?.length ?? 0) > LIMITS.url))
       throw new Error(tx('garden.outFailed'));

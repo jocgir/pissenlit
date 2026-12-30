@@ -96,8 +96,8 @@ function take(el: HTMLElement, z: Zone, d: DataTransfer): boolean {
 async function pictureOf(item: ClipboardItem): Promise<Blob | MessageKey> {
   const read = async (type: string): Promise<string> => (item.types.includes(type) ? (await item.getType(type)).text() : ''),
     images = item.types.filter(t => t.startsWith('image/')),
-    // A photo rather than a drawing, when there are both.
-    type = ['image/jpeg', 'image/png'].find(t => images.includes(t)) ?? images[0];
+    // One that may move, else a photo rather than a drawing, when there are several.
+    type = ['image/gif', 'image/jpeg', 'image/png'].find(t => images.includes(t)) ?? images[0];
   try {
     if (type) return await item.getType(type);
     // A page's words, with the picture itself in them or only where it is.

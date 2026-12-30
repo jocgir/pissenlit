@@ -5,6 +5,7 @@ import type { Dream, Photo } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { $, $$, busy, esc, val } from './dom.ts';
 import { keepTyped, typedOn } from './garden/extras.ts';
+import { load as loadPhoto } from './gif.ts';
 import { onClose } from './garden/open.ts';
 import { inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
@@ -103,7 +104,7 @@ type Options = {
   stay?: boolean;
 };
 /** Where each frame is: the photo seen, and whether they follow one another. */
-const places = new WeakMap<HTMLElement, { id: string; on: boolean }>();
+const places = new WeakMap<HTMLElement, { id: string; on: boolean; paused: boolean }>();
 /** Takes the photos of the page away at once. */
 let empty: (() => void) | null = null;
 // Their addresses are no longer good; neither what is shown nor what was loaded for later waits for that.
@@ -122,6 +123,8 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
     failed = new Set<number>(),
     asked = new Set<number>();
   let on = was?.on ?? true,
+    /** Stopped with its button, and not only because the reader picked a photo: what moves in a photo stops too. */
+    paused = was?.paused ?? false,
     left = hold(),
     timer: ReturnType<typeof setTimeout> | undefined,
     turning: { from: number; to: number; imgs: HTMLImageElement[] } | null = null;
@@ -133,8 +136,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
     const img = images[i];
     if (!img || asked.has(i)) return;
     asked.add(i);
-    img.src = photos[i].url;
-    img.decode().then(
+    loadPhoto(img, photos[i].url).then(
       () => {
         good.add(i);
         const mark = box.isConnected && $(`[data-show="${i}"]`, host);
@@ -163,7 +165,8 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
     go(to, false);
   };
   const say = (): void => {
-    places.set(host, { id: photos[at()]?.id, on });
+    places.set(host, { id: photos[at()]?.id, on, paused });
+    host.toggleAttribute('data-still', paused);
     const b = $('[data-play]', host);
     if (!b) return;
     // Nothing to stop where nothing moves by itself.
@@ -195,7 +198,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
     $$('.credits p', host).forEach((p, x) => {
       p.classList.toggle('on', x === i);
     });
-    places.set(host, { id: photos[i].id, on });
+    places.set(host, { id: photos[i].id, on, paused });
   };
   const s = strip(
     host,
@@ -218,7 +221,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
   );
   ({ at, go, box } = s);
   // On the whole strip: a photo that turns is put back in its place under the finger.
-  box.onclick = () => large(photos, at());
+  box.onclick = () => large(photos, at(), paused);
   const leave = (): void => {
     clearTimeout(timer);
     turning = null;
@@ -228,11 +231,12 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
   };
   // The garden may also close behind the page of an ordinary dream, which keeps its photos.
   empty = host.closest('[data-garden]') ? leave : null;
+  host.toggleAttribute('data-still', paused);
   if (n < 2) return;
 
   host.insertAdjacentHTML(
     'beforeend',
-    `${photos.some(credited) ? `<div class="credits">${photos.map(p => `<p>${credit(p)}</p>`).join('')}</div>` : ''}<div class="marks">${photos
+    `${photos.some(credited) ? `<div class="credits">${photos.map(p => `<p>${credit(p)}</p>`).join('')}</div>` : ''}<div class="marks" data-still>${photos
       .map((_, i) => `<button type="button" data-show="${i}" aria-label="${h('photos.show', { n: i + 1, total: n })}">${i + 1}</button>`)
       .join('')}</div>`,
   );
@@ -245,6 +249,7 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
     const play = !on;
     hand();
     on = play;
+    paused = !play;
     // Asked for: it is seen to start.
     left = 2 * TICK;
     say();
@@ -298,9 +303,10 @@ export function gallery(host: HTMLElement, photos: Photo[], { busy: other, close
 }
 
 /** The photos over the whole page, each with its credit. */
-function large(photos: Photo[], start: number): void {
+function large(photos: Photo[], start: number, paused: boolean): void {
   const g = document.createElement('dialog');
   g.className = 'viewer';
+  g.toggleAttribute('data-still', paused);
   g.setAttribute('aria-label', tx('photos.large'));
   g.innerHTML = `<button type="button" class="x close" aria-label="${h('photos.close')}">×</button><div></div><p class="credit"></p>`;
   document.body.append(g);
@@ -319,7 +325,7 @@ function large(photos: Photo[], start: number): void {
 /** What puts my photos in order: every button is for a finger as well as the keyboard. Nothing without a photo. */
 export function arrange(host: HTMLElement, d: Dream, photos: Photo[], changed: (d: Dream) => void): void {
   host.innerHTML = photos.length
-    ? `<summary>${h('photos.arrange')}</summary><p class="hint">${h('photos.hint', { max: LIMITS.photos })}</p><ol>${photos
+    ? `<summary>${h('photos.arrange')}</summary><p class="hint">${h('photos.hint', { max: LIMITS.photos })}</p><ol data-still>${photos
         .map(
           (p, i) =>
             `<li><div class="ph"><img src="${esc(p.url)}" alt="" decoding="async" loading="lazy"></div><div>${

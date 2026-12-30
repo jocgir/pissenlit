@@ -3,6 +3,8 @@
 // Its keys, its words, its photos and what is being written in it live in this module's memory only, from the moment it opens
 // to the moment it closes: by the open padlock, after a while (lock.ts), or when the page is left. Closing takes all of it off
 // the screen at once, whatever the page. Any page that shows something of it carries `data-garden`.
+import { imageType } from '../../../shared/image.ts';
+import { addressOf, forget } from '../gif.ts';
 import type { Dream } from '../../../shared/api.ts';
 import { $, $$, app, busy, toast } from '../dom.ts';
 import type { Draft } from '../drafts.ts';
@@ -89,15 +91,15 @@ let queue: (() => Promise<void>)[] = [],
   running = 0;
 /** Until it is there: the garden's drawing. */
 export const pictureOf = (g: Garden, id: string): string => pictures.get(shot([g, id])) ?? drawing('sprout');
-export function keepPicture(g: Garden, id: string, bytes: Blob | Bytes): void {
+export function keepPicture(g: Garden, id: string, bytes: Bytes): void {
   const key = shot([g, id]);
-  if (!pictures.has(key)) pictures.set(key, URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })));
+  if (!pictures.has(key)) pictures.set(key, addressOf(bytes, imageType(bytes) ?? 'image/jpeg'));
 }
 /** Those of a garden that is no longer open to me. */
 function dropPictures(garden: string): void {
   for (const all of [pictures, asked])
     for (const key of [...all.keys()].filter(k => k.startsWith(garden + '/'))) {
-      if (all === pictures) URL.revokeObjectURL(pictures.get(key)!);
+      if (all === pictures) forget(pictures.get(key)!);
       all.delete(key);
     }
 }
@@ -340,7 +342,7 @@ export function closeGarden(say = false): void {
   else g.close();
   now = null;
   unwatch();
-  for (const url of pictures.values()) URL.revokeObjectURL(url);
+  for (const url of pictures.values()) forget(url);
   pictures.clear();
   asked.clear();
   queue = [];

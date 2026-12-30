@@ -19,6 +19,9 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   shows all those of its dreams and of their memories, and its drawing only when there is none.
   On a dream's page they follow one another until the reader stops them or picks one. The settings make both faster, slower or
   still, on this device.
+- **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all; a heavier one may be kept as
+  its first frame, if one says yes. They are sent as they are, without their comments or XMP, and stay still wherever nothing
+  is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP is added as its first frame.
 - **A journal** per dream, for its owner alone.
 - **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
   Photos app. The garden never asks the server for an image by its address. « Paste a photo » does it
