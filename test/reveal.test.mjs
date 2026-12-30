@@ -41,7 +41,8 @@ before(async () => {
     ['jules', 'fanny'],
     `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
     INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
-      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);`,
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);
+    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny');`,
   );
   site = app.base.replace('127.0.0.1', 'localhost');
   await startChrome(site, 't-jules');
@@ -126,7 +127,7 @@ test('the first passphrase', { skip }, async () => {
 
 test('the door, on its page and over a form; a passphrase forgotten', { skip }, async () => {
   garden = await createGarden(wireOf('jules'), none, PASS, newCode());
-  invite = await garden.invite('m-fanny', true);
+  invite = await garden.invite({ member: 'm-fanny' });
   await visit(site + '/#c=garden', '#gOpen');
   await box('gOpen', 'gPass');
   await click('#gForgot');
@@ -159,12 +160,14 @@ test('the garden’s own page, open to someone: each form apart, hidden once clo
 
 test('the person it is open to: the invitation, the door, and their own passphrase', { skip }, async () => {
   await as('fanny');
-  await visit(`${site}/#g=${garden.id}`, '#gAccept');
+  await visit(`${site}/#i=${garden.id}.${invite.replaceAll('-', '')}`, '#gAccept');
   await box('gAccept', 'gNew', 'gAgain');
   const w = wireOf('fanny');
   (await acceptInvite(w, none, (await readGardens(w)).others[0], invite, FANNY)).close();
   await visit(`${site}/#garden=${garden.id}`, '#gOpen');
   await box('gOpen', 'gPass');
   await fill('gOpen', { gPass: FANNY });
+  // The card above it comes a moment later, and moves it down.
+  await page(`await until(() => q('#gDevice'))`);
   await box('gPassForm', 'gNow', 'gNew', 'gAgain');
 });

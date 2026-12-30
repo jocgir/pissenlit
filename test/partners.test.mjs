@@ -1,5 +1,5 @@
-// My partner, as the groups say (Potluck's `partners`), and the invitation to a locked category: theirs without a word, anyone
-// else's only when the request says that it is on purpose. A couple that changes gives nothing and takes nothing back.
+// My partner, as the groups say (Potluck's `partners`), and the invitation to a locked category: by name, theirs only
+// (anyone else is invited by an address: mail-invite.test.mjs). A couple that changes gives nothing and takes nothing back.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import './keys.mjs';
@@ -82,30 +82,30 @@ test('groups that disagree: both, neither chosen; one who left or died is not of
   couples(['a-jules', 'a-fanny'], ['a-max', 'a-zoe']);
 });
 
-test('the invitation: my partner; anyone else only on purpose; a couple that changes neither gives nor ends an access', async () => {
+test('the invitation: my partner only, by any of their places; a couple that changes neither gives nor ends an access', async () => {
   const g = await createGarden(J, none, PASS, newCode());
-  await refused('garden.notPartner', g.invite('a-max'));
-  await refused('garden.notPartner', g.invite('b-sam'));
+  await refused('garden.notPartner', g.invite({ member: 'a-max' }));
+  await refused('garden.notPartner', g.invite({ member: 'b-sam' }));
   assert.equal(await guest(), null);
-  // By any of their places in my groups.
-  const code = await g.invite('b-fanny');
+  const code = await g.invite({ member: 'b-fanny' });
   await acceptInvite(F, none, (await readGardens(F)).others[0], code, 'la rivière est douce en juin');
   couples(['a-jules', 'a-max']);
-  assert.deepEqual([(await guest()).state, (await guest()).name], ['open', 'Fanny R.']);
+  assert.deepEqual([(await guest()).state, (await guest()).name, (await guest()).byMail], ['open', 'Fanny R.', false]);
   assert.equal((await readGardens(F)).others.length, 1);
   assert.deepEqual((await readGardens(wire('max'))).others, []);
-  // Invited again, she would have a new access: on purpose, then, now.
-  await refused('garden.notPartner', g.invite('b-fanny'));
+  // By name, she would be invited as my partner; as the guest there already is, she may be given a new link.
+  await refused('garden.notPartner', g.invite({ member: 'b-fanny' }));
   assert.equal((await guest()).state, 'open', 'refused, what she has stays');
-  await g.invite('b-fanny', true);
+  await g.invite({ again: true });
   assert.equal((await guest()).state, 'invited');
 });
 
-test('« on purpose » is said, not guessed: anything but true is refused', async () => {
-  let other;
-  const changed = { ...J, call: (m, p, b, t) => J.call(m, p, p.endsWith('/guest') ? { ...b, other } : b, t) };
+test('a page from before, which invited anyone of the groups, is told to load again; and one thing at a time is asked', async () => {
+  let more;
+  const changed = { ...J, call: (m, p, b, t) => J.call(m, p, p.endsWith('/guest') ? { ...b, ...more } : b, t) };
   const g = await openMine(changed, none, (await readGardens(J)).mine, { passphrase: PASS });
-  for (other of [false, 1, 'true', null]) await refused('garden.bad', g.invite('b-fanny'));
-  other = undefined;
-  await refused('garden.notPartner', g.invite('b-fanny'));
+  for (more of [{ other: true }, { other: false }, { proof: undefined }]) await refused('garden.oldPage', g.invite({ member: 'b-fanny' }));
+  for (more of [{ again: true }, { email: 'sam@exemple.test' }, { member: 3 }, { more: 1 }])
+    await refused('garden.bad', g.invite({ member: 'b-fanny' }));
+  for (more of [{ again: false }, { again: 1 }]) await refused('garden.bad', g.invite({ again: true }));
 });

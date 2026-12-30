@@ -7,7 +7,7 @@ import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
 import { dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
 import { gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
-import { garden, mine, ofCat, onClose } from './garden/open.ts';
+import { mine, ofCat, onClose, theirs } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden } from './garden/source.ts';
 import { bindInbox, inbox } from './inbox.ts';
 import { h, tx } from './lang.ts';
@@ -57,7 +57,7 @@ export async function open(
   } catch (e) {
     if (here !== location.hash) return;
     // Closed while it was read: its door.
-    if (p.kind === 'garden' && !garden()) void redraw();
+    if (p.kind === 'garden' && !theirs(p.id)) void redraw();
     else fatal((e as Error).message, nav);
   }
 }
@@ -224,7 +224,7 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
     return;
   }
   const secret = isLocked(c),
-    g = ofCat(c);
+    g = p.kind === 'garden' ? theirs(p.id) : ofCat(c);
   // Closed while it was read: its door.
   if (secret && !g) return void redraw();
   const name = nameIn(o.list, c),
@@ -239,7 +239,7 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
   const show = (ds: Dream[]): void => flow(host, cards(ds, p), ds);
   const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
   show(ds);
-  if (secret) void asTheyOpen(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id) ?? []))));
+  if (secret) void asTheyOpen(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id) ?? []))), g ?? undefined);
 }
 
 export async function viewShared(): Promise<void> {

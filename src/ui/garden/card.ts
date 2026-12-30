@@ -17,7 +17,7 @@ export async function gardenCard(host: HTMLElement): Promise<void> {
   }${v.others
     .map(
       o =>
-        `<div class="row between mt"><span>${h('garden.of', { name: o.name })}</span>${door('#g=' + esc(o.id), h(o.pass ? 'garden.open' : 'garden.invitation'))}</div>`,
+        `<div class="row between mt"><span>${h('garden.of', { name: o.name })}</span>${door('#g=' + esc(o.id), h(o.invite ? 'garden.invitation' : 'garden.open'))}</div>`,
     )
     .join('')}`;
   host.hidden = false;

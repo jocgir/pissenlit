@@ -1,6 +1,7 @@
 // An open garden: its keys, held in memory only, and what is done with them. Nothing here touches the page, so that the
 // tests run this very code against the real server. The rules of the encryption are in crypto.ts.
 import type {
+  AcceptInput,
   ChangesInput,
   DeviceInput,
   DeviceSlot,
@@ -15,6 +16,7 @@ import type {
   RingView,
   RotationStart,
   SealedEntry,
+  Whom,
 } from '../../../shared/garden.ts';
 import { GARDEN } from '../../../shared/garden.ts';
 import type { Note } from '../../../shared/api.ts';
@@ -22,6 +24,7 @@ import { isDrawing, type Drawing } from '../../../shared/dream.ts';
 import { asShot, clean, same, withPhotos, type Content, type PhotoItem, type Shot, type Words } from './content.ts';
 import {
   b64,
+  codeProof,
   guestToken,
   lockWithCode,
   lockWithDevice,
@@ -115,6 +118,14 @@ export class Older extends Error {}
 const codeOf = (e: unknown): string => (e as { code?: string })?.code ?? '';
 /** No answer that says anything: the change may have been made or not. */
 export const unsure = (e: unknown): boolean => !codeOf(e) || codeOf(e) === 'request.serverError';
+/** The key is in its new place, for good: only reading what it opens failed. Nothing is to be done again. */
+export class Unread extends Error {
+  why: unknown;
+  constructor(why: unknown) {
+    super((why as Error)?.message ?? 'unread');
+    this.why = why;
+  }
+}
 const TRIES = 4;
 /** More words than an entry can hold. */
 const tooLong = (): Error => Object.assign(new Error(), { code: 'garden.tooLong' });
@@ -171,7 +182,9 @@ export async function openEntries(
 }
 
 const path = (id: string, more = ''): string => `/garden/${encodeURIComponent(id)}${more}`;
-export const readGardens = (wire: Wire): Promise<GardensView> => wire.call<GardensView>('GET', '/garden');
+/** `invite`: the garden of an invitation held here; one sent to an address of mine is told of only then. */
+export const readGardens = (wire: Wire, invite?: string): Promise<GardensView> =>
+  wire.call<GardensView>('GET', '/garden' + (invite ? '?invite=' + encodeURIComponent(invite) : ''));
 
 /** Makes a garden, once its recovery code is known to be kept. */
 export async function createGarden(wire: Wire, seen: Seen, passphrase: string, code: string, about: About = {}): Promise<Garden> {
@@ -218,10 +231,13 @@ function slotOf(devices: DeviceSlot[], s: DeviceSecret): string {
   if (!d) throw new Unopened();
   return d.wrap;
 }
+/** What opens for me a garden I was invited to: my passphrase, a passkey, or my own garden, open. */
+export type GuestSecret = { passphrase: string } | DeviceSecret | { mine: Garden };
 /** The data key, as the guest gets it. */
-async function dataOf(v: GuestView, s: { passphrase: string } | DeviceSecret): Promise<Bytes> {
-  if (!v.pass) throw new Unopened();
+async function dataOf(v: GuestView, s: GuestSecret): Promise<Bytes> {
+  if ('mine' in s) return s.mine.openGuest(v);
   if ('device' in s) return openWithDevice(s.prf, ['guest-device', v.id, v.gen, s.device], slotOf(v.devices, s));
+  if (!v.pass) throw new Unopened();
   return openWithPassphrase(s.passphrase, ['guest', v.id, v.gen], v.pass);
 }
 
@@ -239,22 +255,76 @@ async function openAsGuest(wire: Wire, seen: Seen, v: GuestView, raw: Bytes): Pr
   await g.load();
   return g;
 }
-export async function openTheirs(wire: Wire, seen: Seen, v: GuestView, s: string | DeviceSecret): Promise<Garden> {
+export async function openTheirs(
+  wire: Wire,
+  seen: Seen,
+  v: GuestView,
+  s: string | Exclude<GuestSecret, { passphrase: string }>,
+): Promise<Garden> {
   return openAsGuest(wire, seen, v, await dataOf(v, typeof s === 'string' ? { passphrase: s } : s));
 }
-/** Accepts an invitation with the code its owner gave, and puts the data key under my own passphrase. */
-export async function acceptInvite(wire: Wire, seen: Seen, v: GuestView, code: string, passphrase: string): Promise<Garden> {
+/** What the code of an invitation opens, from the link or typed: the data key, to put under what will open it for me. */
+export async function openInvite(v: GuestView, code: string): Promise<Bytes> {
   if (!v.invite) throw new Unopened();
-  return guestKey(wire, seen, v, await openWithCode(code, ['invite', v.id, v.gen], v.invite), passphrase);
+  return openWithCode(code, ['invite', v.id, v.gen], v.invite);
 }
-export async function changeGuestPassphrase(wire: Wire, seen: Seen, v: GuestView, now: string, next: string): Promise<Garden> {
-  return guestKey(wire, seen, v, await dataOf(v, { passphrase: now }), next);
+/** How I choose to open it: my own passphrase, a passkey just made (and what to call the device), or my own garden, open. */
+export type Way = { passphrase: string } | (DeviceSecret & { name: string }) | { mine: Garden };
+/**
+ * Accepts an invitation (with its `code`), or changes what opens a garden opened to me. The key given stays as it is, to try
+ * again; without an answer, the server is asked whether it is done. Once it is, only an `Unread` can come out.
+ */
+export async function guestKey(wire: Wire, seen: Seen, v: GuestView, key: Bytes, way: Way, code?: string): Promise<Garden> {
+  // A copy: the page may forget its own meanwhile, and zeros must not be encrypted in its place.
+  const raw = key.slice();
+  try {
+    let send: AcceptInput, wrap: string;
+    if ('mine' in way) {
+      wrap = await way.mine.sealGuest(v, raw);
+      send = { gen: v.gen, mine: { garden: way.mine.id, wrap } };
+    } else if ('device' in way) {
+      const at: Place = ['guest-device', v.id, v.gen, way.device];
+      wrap = await lockWithDevice(way.prf, at, raw);
+      const back = await openWithDevice(way.prf, at, wrap);
+      if (b64(back) !== b64(raw)) throw new Damaged();
+      back.fill(0);
+      const name = b64(await sealJson(await useDataKey(raw), ['device-name', v.id, way.device], way.name.slice(0, 60)));
+      send = { gen: v.gen, device: { id: way.device, wrap, name } };
+    } else {
+      const pass = await lockWithPassphrase(way.passphrase, ['guest', v.id, v.gen], raw);
+      wrap = pass.wrap;
+      send = { gen: v.gen, pass };
+    }
+    try {
+      if (code) send.proof = await codeProof(code, v.id);
+      await wire.call('PUT', path(v.id, '/guest'), send, await guestToken(raw));
+    } catch (e) {
+      if (!unsure(e)) throw e;
+      // No answer: is it there?
+      const is = (await readGardens(wire, v.id).catch(() => null))?.others.find(o => o.id === v.id);
+      if (!is || ![is.pass?.wrap, is.mine?.wrap, ...is.devices.map(d => d.wrap)].includes(wrap)) throw e;
+    }
+    return await openAsGuest(wire, seen, v, raw).catch(e => {
+      throw new Unread(e);
+    });
+  } finally {
+    raw.fill(0);
+  }
 }
-async function guestKey(wire: Wire, seen: Seen, v: GuestView, raw: Bytes, passphrase: string): Promise<Garden> {
-  const pass = await lockWithPassphrase(passphrase, ['guest', v.id, v.gen], raw);
-  await wire.call('PUT', path(v.id, '/guest'), { gen: v.gen, pass }, await guestToken(raw));
-  return openAsGuest(wire, seen, v, raw);
+/** Accepts an invitation with the code its owner gave, and puts the data key under my own passphrase. */
+export const acceptInvite = async (wire: Wire, seen: Seen, v: GuestView, code: string, passphrase: string): Promise<Garden> =>
+  guestKey(wire, seen, v, await openInvite(v, code), { passphrase }, code);
+/** Another way to open a garden opened to me, shown with one I have (`now`). Mine takes the place of all the others. */
+export async function changeGuestWay(wire: Wire, seen: Seen, v: GuestView, now: GuestSecret, way: Way): Promise<Garden> {
+  const raw = await dataOf(v, now);
+  try {
+    return await guestKey(wire, seen, v, raw, way);
+  } finally {
+    raw.fill(0);
+  }
 }
+export const changeGuestPassphrase = (wire: Wire, seen: Seen, v: GuestView, now: string, next: string): Promise<Garden> =>
+  changeGuestWay(wire, seen, v, { passphrase: now }, { passphrase: next });
 
 /**
  * Another passphrase, another recovery code, or both. Only what surrounds the master key changes, in one write: when it
@@ -362,6 +432,23 @@ export class Garden {
         },
       };
     });
+  }
+
+  // Someone else's garden, opened by mine: its data key under my master key, so that my passphrase, my recovery code and my
+  // passkeys all open it, whatever becomes of them.
+
+  async sealGuest(v: GuestView, raw: Bytes): Promise<string> {
+    const { key } = this.#mine,
+      at: Place = ['guest-own', v.id, v.gen],
+      wrap = await seal(key, at, raw),
+      back = await unseal(key, at, wrap);
+    if (b64(back) !== b64(raw)) throw new Damaged();
+    back.fill(0);
+    return b64(wrap);
+  }
+  async openGuest(v: GuestView): Promise<Bytes> {
+    if (v.mine?.garden !== this.id) throw new Unopened();
+    return unseal(this.#mine.key, ['guest-own', v.id, v.gen], unb64(v.mine.wrap));
   }
 
   // The other locked categories: only the first one, which the passphrase opens, does this (ring.ts).
@@ -696,7 +783,7 @@ export class Garden {
   }
 
   /** Invites someone: gives the code to hand to them, which the server never sees. */
-  invite(member: string, other = false): Promise<string> {
+  invite(who: Whom): Promise<string> {
     return this.#turn(async () => {
       await this.#load();
       const code = newCode(),
@@ -707,7 +794,7 @@ export class Garden {
       await this.#wire.call(
         'POST',
         path(this.id, '/guest'),
-        { member, gen: this.gen, invite, token, ...(other ? { other } : {}) } satisfies InviteInput,
+        { ...who, gen: this.gen, invite, proof: await codeProof(code, this.id), token } satisfies InviteInput,
         this.#mine.token,
       );
       return code;

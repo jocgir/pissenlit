@@ -1,4 +1,5 @@
-// The garden open on this page, mine (with all my locked categories, ring.ts) or one opened to me: a door, behind which it is a category like the others (source.ts).
+// The garden open on this page, mine (with all my locked categories, ring.ts, and beside them those of others that it opens, to
+// read only) or one opened to me: a door, behind which it is a category like the others (source.ts).
 // Its keys, its words, its photos and what is being written in it live in this module's memory only, from the moment it opens
 // to the moment it closes: by the open padlock, after a while (lock.ts), or when the page is left. Closing takes all of it off
 // the screen at once, whatever the page. Any page that shows something of it carries `data-garden`.
@@ -11,7 +12,8 @@ import { drawing } from '../scenes.ts';
 import { newId, Unopened, type Bytes } from './crypto.ts';
 import { during, unwatch, watch } from './lock.ts';
 import { Ring } from './ring.ts';
-import { Conflict, Damaged, Older, type Garden } from './vault.ts';
+import { Conflict, Damaged, Older, openTheirs, readGardens, type Garden } from './vault.ts';
+import { seen, wire } from './wire.ts';
 import { GARDEN_ID } from '../../../shared/dream.ts';
 
 interface Opened {
@@ -21,6 +23,8 @@ interface Opened {
   who: string;
   /** For its owner: all of them. */
   ring: Ring | null;
+  /** With mine: those opened to me that are open too, and whose they are. In no list, share nor backup of mine. */
+  guests: Map<string, { g: Garden; who: string }>;
   /** When it was last read. */
   at: number;
 }
@@ -29,27 +33,28 @@ export const garden = (): Opened | null => now;
 /** My garden, while it is open. */
 export const mine = (): Garden | null => (now?.g.owner ? now.g : null);
 /** The one opened to me that has this id, while it is open. */
-export const theirs = (id: string): Garden | null => (now && !now.g.owner && now.g.id === id ? now.g : null);
+export const theirs = (id: string): Garden | null => now?.guests.get(id)?.g ?? (now && !now.g.owner && now.g.id === id ? now.g : null);
 /** My locked categories, while they are open. */
 export const ring = (): Ring | null => now?.ring ?? null;
 /** Those open, whether or not they are a category. */
-const every = (): Garden[] => now?.ring?.every ?? (now ? [now.g] : []);
+const every = (): Garden[] => (now ? [...(now.ring?.every ?? [now.g]), ...[...now.guests.values()].map(x => x.g)] : []);
 /** The open gardens that are categories, in order: all of mine, or the one opened to me. */
-export const shown = (): Garden[] => now?.ring?.all ?? every();
+export const shown = (): Garden[] => now?.ring?.all ?? (now ? [now.g] : []);
 export const isOpen = (g: Garden | null | undefined): boolean => !!g && every().includes(g);
 /** The one that holds an entry, deleted or not. */
 export const holder = (entry: string): Garden | undefined => every().find(g => g.entries.has(entry) || g.bin.has(entry));
 /** Whom one of mine is open to; for a guest, whose it is. */
-export const whoOf = (g: Garden): string => (now?.ring ? (now.ring.who.get(g.id) ?? '') : (now?.who ?? ''));
+export const whoOf = (g: Garden): string => now?.guests.get(g.id)?.who ?? (now?.ring ? (now.ring.who.get(g.id) ?? '') : (now?.who ?? ''));
 export const setGuest = (g: Garden, name: string): void => void now?.ring?.who.set(g.id, name);
 /** Names of this page's own: the history says neither which category was seen nor, from one visit to another, how many. */
 const aliases = new Map<string, string>();
 export function catOf(g: Garden): string {
-  if (!now?.ring || g === now.ring.root) return GARDEN_ID;
+  if (!now?.ring || g === now.ring.root || !g.owner) return GARDEN_ID;
   if (!aliases.has(g.id)) aliases.set(g.id, `${GARDEN_ID}:${newId().slice(0, 8)}`);
   return aliases.get(g.id)!;
 }
-export const ofCat = (id: string): Garden | undefined => every().find(g => catOf(g) === id);
+/** The category of this page's list that has this name: never one opened to me while mine is open. */
+export const ofCat = (id: string): Garden | undefined => (now?.ring?.every ?? shown()).find(g => catOf(g) === id);
 export const nameOf = (g: Garden): string => g.name ?? tx('garden.title');
 
 // ---- What went wrong, in words ----
@@ -74,15 +79,27 @@ export const attempt = (b: HTMLButtonElement | null, fn: () => Promise<void>, un
 
 // ---- The photos: each asked for, decrypted, and kept while the garden is open ----
 
-/** By id: addresses that mean something to this page only. */
+/** A photo, and the garden that says it holds it: never by its id alone, which another garden could say too. */
+export type Pic = readonly [g: Garden, photo: string];
+const shot = ([g, id]: Pic): string => `${g.id}/${id}`;
+/** By garden and id: addresses that mean something to this page only. */
 const pictures = new Map<string, string>();
 const asked = new Map<string, Promise<void>>();
 let queue: (() => Promise<void>)[] = [],
   running = 0;
 /** Until it is there: the garden's drawing. */
-export const pictureOf = (id: string): string => pictures.get(id) ?? drawing('sprout');
-export function keepPicture(id: string, bytes: Blob | Bytes): void {
-  if (!pictures.has(id)) pictures.set(id, URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })));
+export const pictureOf = (g: Garden, id: string): string => pictures.get(shot([g, id])) ?? drawing('sprout');
+export function keepPicture(g: Garden, id: string, bytes: Blob | Bytes): void {
+  const key = shot([g, id]);
+  if (!pictures.has(key)) pictures.set(key, URL.createObjectURL(new Blob([bytes], { type: 'image/jpeg' })));
+}
+/** Those of a garden that is no longer open to me. */
+function dropPictures(garden: string): void {
+  for (const all of [pictures, asked])
+    for (const key of [...all.keys()].filter(k => k.startsWith(garden + '/'))) {
+      if (all === pictures) URL.revokeObjectURL(pictures.get(key)!);
+      all.delete(key);
+    }
 }
 const next = (): void => {
   while (running < 5 && queue.length) {
@@ -94,23 +111,23 @@ const next = (): void => {
   }
 };
 /** Decrypts these, before those that wait. One that does not open keeps the drawing: true when all of them opened. */
-export async function decrypt(ids: string[], first = false): Promise<boolean> {
+export async function decrypt(shots: Pic[], first = false): Promise<boolean> {
   const at = now;
   if (!at) return false;
-  const from = new Map(every().flatMap(g => [...g.entries.values()].flatMap(e => e.content.photos.map(p => [p, g] as const))));
-  const jobs = ids
-    .filter(id => !pictures.has(id) && (first || !asked.has(id)))
-    .map(id => {
+  const jobs = shots
+    .filter(x => !pictures.has(shot(x)) && (first || !asked.has(shot(x))))
+    .map(x => {
+      const [g, id] = x;
       let resolve = (): void => {};
-      asked.set(id, new Promise<void>(r => (resolve = r)));
+      asked.set(shot(x), new Promise<void>(r => (resolve = r)));
       return async () => {
         try {
-          if (now === at && !pictures.has(id)) {
-            const bytes = await (from.get(id) ?? at.g).photo(id);
-            if (now === at) keepPicture(id, bytes);
+          if (now === at && !pictures.has(shot(x))) {
+            const bytes = await g.photo(id);
+            if (now === at && isOpen(g)) keepPicture(g, id, bytes);
           }
         } catch {
-          asked.delete(id);
+          asked.delete(shot(x));
         } finally {
           resolve();
         }
@@ -118,10 +135,20 @@ export async function decrypt(ids: string[], first = false): Promise<boolean> {
     });
   queue = first ? [...jobs, ...queue] : [...queue, ...jobs];
   next();
-  await Promise.all(ids.map(id => asked.get(id)));
-  return now === at && ids.every(id => pictures.has(id));
+  await Promise.all(shots.map(x => asked.get(shot(x))));
+  return now === at && decrypted(shots);
 }
-export const decrypted = (ids: string[]): boolean => ids.every(id => pictures.has(id));
+export const decrypted = (shots: Pic[]): boolean => shots.every(x => pictures.has(shot(x)));
+/** The same for some photos of one entry. */
+export function decryptOf(entry: string, photos: { id: string }[], first = false): Promise<boolean> {
+  const g = holder(entry);
+  return g
+    ? decrypt(
+        photos.map(p => [g, p.id] as const),
+        first,
+      )
+    : Promise.resolve(false);
+}
 
 // ---- What is being written: in clear while the garden is open, encrypted in memory once it closes, never kept elsewhere ----
 
@@ -234,8 +261,41 @@ function offer(): void {
     if (on !== undefined) menu.value = all.some(([id]) => id === on) ? on : (all[0]?.[0] ?? menu.options[0].value);
   }
 }
+/** What « no longer open to me » looks like. */
+const over = (e: unknown): boolean => e instanceof Unopened || (e as { code?: string }).code === 'garden.notFound';
+let besides: Promise<void> | null = null;
+/** Opens, beside mine, the gardens of others that it opens. One that no longer does is left out. */
+export function beside(): Promise<void> {
+  const at = now;
+  if (!at?.ring) return Promise.resolve();
+  const mine = (besides ??= (async () => {
+    const { others } = await readGardens(wire);
+    await Promise.all(
+      others.map(async o => {
+        if (o.mine?.garden !== at.g.id || at.guests.has(o.id)) return;
+        try {
+          const g = await openTheirs(wire, seen, o, { mine: at.g });
+          if (now !== at || at.guests.has(o.id)) g.close();
+          else at.guests.set(o.id, { g, who: o.name });
+        } catch (e) {
+          if (!over(e)) throw e;
+        }
+      }),
+    );
+  })().finally(() => {
+    if (besides === mine) besides = null;
+  }));
+  return mine;
+}
 /** A garden just opened takes its place here, with what was being written in it. */
 export async function opened(g: Garden, who = ''): Promise<void> {
+  // One opened to me, while mine is open: beside it.
+  if (!g.owner && now?.ring) {
+    now.guests.get(g.id)?.g.close();
+    now.guests.set(g.id, { g, who });
+    left = null;
+    return;
+  }
   let all: Ring | null = null;
   try {
     all = g.owner ? await Ring.open(g) : null;
@@ -251,20 +311,31 @@ export async function opened(g: Garden, who = ''): Promise<void> {
     else g.close();
     return;
   }
+  const guests: Opened['guests'] = new Map();
+  if (all && now && !now.ring) {
+    // Mine, while one opened to me is open: that one stays, beside it.
+    guests.set(now.g.id, { g: now.g, who: now.who });
+    now = null;
+  }
   closeGarden();
-  now = { g, who, ring: all, at: Date.now() };
+  besides = null;
+  now = { g, who, ring: all, guests, at: Date.now() };
   left = null;
   watch(() => closeGarden(true));
   // A refusal shown a moment ago (the wrong passphrase) has been answered.
   $('#toast').classList.remove('on');
   drawPadlock();
-  if (g.owner) offer();
+  if (!g.owner) return;
+  offer();
+  // Without waiting: the page of one of them does (door.ts).
+  void beside().catch(() => {});
 }
 /** Forgets the keys and everything shown. What was being written stays, encrypted. */
 export function closeGarden(say = false): void {
   if (!now) return;
-  const { g, ring: all } = now;
+  const { g, ring: all, guests } = now;
   putAside(g);
+  for (const x of guests.values()) x.g.close();
   if (all) all.close();
   else g.close();
   now = null;
@@ -306,12 +377,23 @@ export async function fresh(): Promise<void> {
     await during(async () => {
       // One turned off on another device is no longer among them.
       await at.ring?.read();
-      await Promise.all((at.ring?.every ?? [at.g]).map(g => g.load()));
+      await Promise.all([
+        ...(at.ring?.every ?? [at.g]).map(g => g.load()),
+        ...[...at.guests].map(([id, { g }]) =>
+          g.load().catch(e => {
+            // No answer: what was read is still good. An access that ended takes nothing of mine with it.
+            if (!over(e)) return;
+            g.close();
+            at.guests.delete(id);
+            dropPictures(id);
+          }),
+        ),
+      ]);
     });
   } catch (e) {
     // No answer: what was read is still good. Otherwise it is no longer open to me.
     const out = (e as { status?: number }).status === 401;
-    if (!out && !(e instanceof Unopened) && (e as { code?: string }).code !== 'garden.notFound') return;
+    if (!out && !over(e)) return;
     if (now !== at) return;
     // Signed out, in another tab or by the server.
     closeGarden(out);
@@ -323,7 +405,7 @@ addEventListener('hashchange', () => {
   left = null;
   if (named?.plain !== location.hash) named = null;
   // A device being turned on is given up when the page changes.
-  now?.g.dropKey();
+  for (const g of every()) g.dropKey();
 });
 addEventListener('pagehide', () => closeGarden());
 addEventListener('pageshow', e => {

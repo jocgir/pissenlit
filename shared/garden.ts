@@ -24,6 +24,8 @@ export const GARDEN = {
   allBytes: 60_000_000,
   binDays: 30,
   inviteDays: 7,
+  /** Invitations of an account in a day, to anyone. */
+  invites: 20,
   /** Locked categories of a person, beside the first one. */
   ring: 10,
   /** Passkeys that open a garden, for its owner and as many for its guest. */
@@ -56,9 +58,11 @@ export interface DeviceSlot {
   created: string;
 }
 export interface GardenGuest {
-  /** The member of one of the owner's groups. */
+  /** The member of one of the owner's groups; empty for someone invited by an address. */
   member: string;
-  /** Empty when they are no longer in the owner's groups: they then see nothing. */
+  /** Invited by an address, which is not said: theirs until the owner ends it, with no group in common. */
+  byMail: boolean;
+  /** Empty when they are no longer in the owner's groups: they then see nothing; and always for someone invited by an address. */
   name: string;
   state: 'invited' | 'expired' | 'open' | 'ended';
 }
@@ -75,14 +79,25 @@ export interface GardenView {
   /** My passkeys; the guest's are theirs to see. */
   devices: DeviceSlot[];
 }
-/** Someone's garden opened to me. `invite`: still to accept with the code they give me; else `wrap`, by my passphrase. */
+/** The same key, encrypted by the master key of the guest's own garden, whose id it says: opening that one opens this. */
+export interface MineSlot {
+  garden: string;
+  wrap: string;
+}
+/**
+ * Someone's garden opened to me. `invite`: still to accept with the link or the code they give me; else what opens it: my
+ * passphrase, my passkeys, or my own garden. None of them any more: only another invitation does.
+ */
 export interface GuestView {
   id: string;
   name: string;
   gen: number;
   invite: string | null;
+  /** Invited by my address, not as a person of a group. */
+  byMail: boolean;
   pass: PassSlot | null;
   devices: DeviceSlot[];
+  mine: MineSlot | null;
 }
 /** GET /api/garden */
 export interface GardensView {
@@ -176,20 +191,25 @@ export interface RotationStart {
   gen: number;
 }
 /** POST /api/garden/:id/guest */
-export interface InviteInput {
-  member: string;
-  /** Chosen on purpose although the groups do not say that they are my partner; refused without it. */
-  other?: true;
+export type InviteInput = Whom & {
   gen: number;
   invite: string;
+  /** Derived from the code, for the guest to show with it; the server keeps its SHA-256. */
+  proof: string;
   /** What the guest will show to set their passphrase: derived from the data key, which the invitation opens. */
   token: string;
-}
-/** PUT /api/garden/:id/guest: the guest's own passphrase, a first time (with the invitation) or changed. */
-export interface AcceptInput {
-  gen: number;
-  pass: PassSlot;
-}
+};
+/** My partner, as a person of one of my groups; anyone, by an address; or whoever already is the guest, once more. */
+export type Whom = { member: string } | { email: string } | { again: true };
+/**
+ * PUT /api/garden/:id/guest: how the guest opens it, one way at a time. A passphrase, a first time (with the invitation) or
+ * changed; a passkey, with the invitation; their own garden, which takes the place of all the other ways. `proof`: with an invitation, what its code gives.
+ */
+export type AcceptInput = { gen: number; proof?: string } & (
+  | { pass: PassSlot }
+  | { device: Omit<DeviceInput, 'gen'> }
+  | { mine: MineSlot }
+);
 /** PUT /api/garden/:id/rotation: entries under the next data key; then POST …/rotation/finish. */
 export interface RotationInput {
   format: number;
@@ -203,3 +223,5 @@ export interface RotationEnd {
   dataKey: string;
   index: string;
 }
+/** The name of what follows the # in the link of an invitation. */
+export const GARDEN_LINK = 'i';
