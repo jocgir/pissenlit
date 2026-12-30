@@ -16,7 +16,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   one's own first moves its dreams, those to sort and in the bin included. Someone else learns a category's name only if it holds a dream they see.
 - **Come true**, once or more, thirty times at most: each time has its date (a day, a month, a year, or about so long ago), thanks to
   whom, a few words and its photos. The latest comes first, and the tile says how many there are.
-  « I would like to do it again », off at first, keeps the dream among those to come, with its memories.
+  « I would like to do it again », off at first, keeps the dream among those to come, with its memories: its seed has flown, and a golden one, smaller, grew back.
 - **Photos**: up to twelve of a dream, and twelve more for each time it came true, each with an optional credit
   (author, license, link). They are
   put in order by drag and drop, the main one first; a finger presses for a moment first, else it scrolls the page.

@@ -5,7 +5,7 @@ import { CATEGORIES, dueRank, isCategory, isLocked, ODDS, placeIn, toCome, type 
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
-import { dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
+import { countSeeds, dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
 import { gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
 import { mine, ofCat, onClose, theirs } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden, together } from './garden/source.ts';
@@ -291,12 +291,14 @@ export async function viewList(p: Place): Promise<void> {
   if (!o) return;
   const { list, bar, nav } = o,
     ds = together(list),
-    gone = ds.filter(d => !toCome(d)).length,
+    { waiting, gone, back } = countSeeds(ds),
     toDream = (id: string): string => href(p, 'd', id),
     title = p.kind === 'mine' ? tx('home.title') : tx('home.titleOf', { name: list.name });
   pageTitle(title);
   const state =
-    ds.length || p.kind !== 'mine' ? `${h('home.seeds', { n: ds.length - gone })} ${h('home.flown', { n: gone })}` : h('home.empty');
+    ds.length || p.kind !== 'mine'
+      ? `${h('home.seeds', { n: waiting })} ${back ? h('home.flownBack', { n: gone, back }) : h('home.flown', { n: gone })}`
+      : h('home.empty');
   app.innerHTML = `${top(
     nav,
     `<div class="hero${ds.length ? ' compact' : ''}"><div><h1>${esc(title)}</h1><p>${state}</p>${

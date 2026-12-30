@@ -225,9 +225,14 @@ body::before {
 }
 a.seed:hover,
 a.seed:focus-visible,
-.seed.gone {
+.seed.gone,
+.seed.back {
   color: var(--sun);
   outline: none;
+}
+a.seed.back:hover,
+a.seed.back:focus-visible {
+  color: #fff;
 }
 a.seed:focus-visible {
   stroke-width: 4;
