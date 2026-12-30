@@ -17,23 +17,13 @@ import {
   type Since,
   type Status,
 } from '../shared/dream.ts';
+import { imageType } from '../shared/image.ts';
 import type { Lang } from 'descaps-common';
 import { clip, fail, inJson, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { BY_LINK, chosenShares, partnersOf, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
-import {
-  addPhoto,
-  creditPhoto,
-  imageType,
-  isKind,
-  orderPhotos,
-  photoResponse,
-  photosOf,
-  removePhoto,
-  webPhoto,
-  type Photos,
-} from './photos.ts';
+import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
 import type { Body, DreamRow, Env, ListRow } from './types.ts';
 

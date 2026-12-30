@@ -107,6 +107,10 @@ export const LIMITS = {
   photoTarget: 300_000,
   /** …and the most the server takes, for one from the web, kept as it is. */
   photoBytes: 1_000_000,
+  /** A GIF that moves: its longest side, its frames, and all their pixels together, since a small file may be huge once drawn. */
+  gifSide: 1600,
+  gifFrames: 500,
+  gifPixels: 40_000_000,
   /** All of an account's photos together, about two hundred… */
   accountBytes: 60_000_000,
   /** …and everyone's: the database is Pigeon's too, and stops at 500 MB. */
