@@ -10,6 +10,7 @@
   "dream.bad": "この変更は無効です。ページを再読み込みしてもう一度お試しください。",
   "dream.badSince": "いつからかを、正しい年か日付で入力してください。",
   "dream.tooMany": "夢の上限（{max, number} 件）に達しました。",
+  "dream.tooManyTimes": "1つの夢がかなった記録は{max, number}回までです。",
   "dream.tooManyNotes": "夢の日記に書けるメモは {max, number} 件までです。",
   "category.nameRequired": "カテゴリーに名前を付けてください。",
   "category.tooMany": "自分のカテゴリーは{max, number}個までです。",

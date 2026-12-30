@@ -10,6 +10,7 @@
   "dream.bad": "此更改无效。请重新加载页面后再试。",
   "dream.badSince": "请说明从什么时候开始：有效的年份或日期。",
   "dream.tooMany": "你已达到 {max, number} 个梦想的上限。",
+  "dream.tooManyTimes": "一个梦想最多可以记录实现 {max, number} 次。",
   "dream.tooManyNotes": "每个梦想的日记最多 {max, number} 条笔记。",
   "category.nameRequired": "请为此类别命名。",
   "category.tooMany": "您已达到 {max, number} 个自建类别的上限。",

@@ -1,6 +1,17 @@
 // A dream in words and pictures: since when, its dates, whom it is shared with, the picture that stands for it.
-import type { Dream, ListView, Photo } from '../../shared/api.ts';
-import { aboutLong, isCategory, placeIn, yearsSince, type Audience, type Category, type Since } from '../../shared/dream.ts';
+import type { Dream, ListView, Photo, Time } from '../../shared/api.ts';
+import {
+  aboutLong,
+  isCategory,
+  isDay,
+  memories,
+  placeIn,
+  whenAt,
+  yearsSince,
+  type Audience,
+  type Category,
+  type Since,
+} from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { esc } from './dom.ts';
 import { lang, tx } from './lang.ts';
@@ -15,10 +26,21 @@ export function longDate(s: string): string {
   const day = /^\d{4}-\d\d-\d\d$/.test(s);
   return new Intl.DateTimeFormat(locale(lang()), { dateStyle: 'long', ...(day ? { timeZone: 'UTC' } : {}) }).format(new Date(s));
 }
+/** When it came true: « 17 août 2024 », « août 2024 », « 2024 », « vers 2014 »; empty when it never said. */
+export function whenText(on: string): string {
+  if (!on || isDay(on)) return on && longDate(on);
+  const at = whenAt(on),
+    when = new Intl.DateTimeFormat(locale(lang()), {
+      year: 'numeric',
+      ...(at.length > 4 ? { month: 'long' } : {}),
+      timeZone: 'UTC',
+    }).format(new Date(at));
+  return on === at ? when : tx('when.near', { when });
+}
 /** « J'en rêve depuis environ 10 ans » ; once done, for how long it was dreamed of; empty when not specified. */
 export function sinceText(since: Since, doneOn: string | null = null): string {
   if (since.kind === 'unknown') return '';
-  const to = doneOn ?? today(),
+  const to = doneOn ? whenAt(doneOn) : today(),
     about = aboutLong(since, to);
   if (about?.unit === 'months') return tx(doneOn ? 'since.doneAboutMonths' : 'since.aboutMonths', { n: about.n });
   if (about?.unit === 'half') return tx(doneOn ? 'since.doneAboutHalf' : 'since.aboutHalf', { n: about.n });
@@ -27,13 +49,24 @@ export function sinceText(since: Since, doneOn: string | null = null): string {
   if (since.kind === 'day') return tx(doneOn ? 'since.doneExact' : 'since.exact', { n });
   return tx(doneOn ? 'since.doneAbout' : 'since.about', { n });
 }
-export const sinceOf = (d: Dream): string => sinceText(d.since, d.status === 'done' ? d.doneOn : null);
-/** The line under it: the exact start, or the day it came true and thanks to whom. */
+/** The earliest date it came true: until then, it was dreamed of. */
+const doneFirst = (d: Dream): string | null => d.times.filter(t => t.on).at(-1)?.on ?? null;
+export const sinceOf = (d: Dream): string => sinceText(d.since, d.status === 'done' ? doneFirst(d) : null);
+/** When it came true that time, and thanks to whom. */
+export const timeText = (t: Time): string =>
+  [t.on && tx(isDay(t.on) ? 'dream.doneOn' : 'time.on', { when: whenText(t.on) }), t.thanks && tx('dream.thanks', { name: t.thanks })]
+    .filter(Boolean)
+    .join(' · ');
+/** « Réalisé 3 fois · la dernière : août 2024 », for one that came true more than once; else empty. */
+export const timesText = (d: Dream): string =>
+  d.status === 'done' && d.times.length > 1
+    ? [tx('time.count', { n: d.times.length }), d.times[0].on && tx('time.last', { when: whenText(d.times[0].on) })]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
+/** The line under it: the exact start, or the day it came true and thanks to whom; the last one when there are several. */
 export function sinceDetail(d: Dream): string {
-  if (d.status === 'done')
-    return [d.doneOn && tx('dream.doneOn', { when: longDate(d.doneOn) }), d.thanks && tx('dream.thanks', { name: d.thanks })]
-      .filter(Boolean)
-      .join(' · ');
+  if (d.status === 'done') return timesText(d) || (d.times[0] ? timeText(d.times[0]) : '');
   if (d.since.kind === 'day') return tx('since.fromDay', { when: longDate(d.since.at!) });
   return d.since.kind === 'year' ? tx('since.from', { when: d.since.at! }) : '';
 }
@@ -50,8 +83,8 @@ export function drawingsOf(list: ListView, id: string): string[] {
   return own ? [drawing(own)] : scenesOf(isCategory(id) ? id : 'travel');
 }
 
-/** The photos of a dream: the memory's once done, if it has any, else the dream's. */
-export const photosOf = (d: Dream): Photo[] => (d.status === 'done' && d.memoryPhotos.length ? d.memoryPhotos : d.photos);
+/** The photos of a dream: its memories' once done, if they have any, else the dream's. */
+export const photosOf = (d: Dream): Photo[] => (d.status === 'done' && memories(d).length ? memories(d) : d.photos);
 /** The pictures that stand for a dream, the main one first: its photos, else its category's drawing. */
 export const pictures = (d: Dream): string[] => {
   const l = photosOf(d).map(p => p.url);

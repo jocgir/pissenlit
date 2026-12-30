@@ -10,6 +10,7 @@
   "dream.bad": "Ce changement n'est pas valide. Rechargez la page et réessayez.",
   "dream.badSince": "Indiquez depuis quand : une année ou une date valide.",
   "dream.tooMany": "Vous avez atteint la limite de {max, number} rêves.",
+  "dream.tooManyTimes": "Un rêve peut être noté accompli {max, number} fois au plus.",
   "dream.tooManyNotes": "Le journal d'un rêve a au plus {max, number} notes.",
   "category.nameRequired": "Donnez un nom à cette catégorie.",
   "category.tooMany": "Vous avez atteint la limite de {max, number} catégories à vous.",

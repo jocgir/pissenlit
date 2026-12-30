@@ -94,12 +94,14 @@ export const LIMITS = {
   steps: 60,
   note: 4000,
   notes: 500,
+  /** How many times a dream can have come true, the first one included. */
+  times: 30,
   dreams: 1000,
   shares: 100,
   /** Categories of one's own, and the length of a name. */
   categories: 20,
   category: 60,
-  /** Photos of a dream, and as many of the day it came true. */
+  /** Photos of a dream, and as many of each time it came true. */
   photos: 12,
   /** An image read from another site for the page, which then shrinks it. */
   webPhotoBytes: 12_000_000,
@@ -139,6 +141,25 @@ export function isDay(x: unknown): x is string {
   const d = new Date(x + 'T00:00:00Z');
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === x;
 }
+
+/**
+ * When a dream came true: a day (2024-08-17), a month (2024-08) or a year (2024); « ~ » before a month or a year: about then.
+ * « About so long ago » is kept as the month it was, so that it stays true later.
+ */
+export const isWhen = (x: unknown): x is string =>
+  isDay(x) ? x >= '1900' : typeof x === 'string' && /^~?(19|20)\d\d(-(0[1-9]|1[0-2]))?$/.test(x);
+/** The same without « about »: what sorts, and what years are counted to. */
+export const whenAt = (on: string): string => on.replace('~', '');
+/** The day it starts on: for a page from before, which only knows days. */
+export const whenDay = (on: string): string => (whenAt(on) + '-01-01').slice(0, 10);
+/** The id of the time a dream always had, before there could be several. */
+export const FIRST = 'first';
+/** The times a dream came true, given as they were added: the latest first, and of two at the same date, the last added. */
+export const latestFirst = <T extends { on: string }>(times: T[]): T[] =>
+  [...times].reverse().sort((a, b) => (whenAt(b.on) < whenAt(a.on) ? -1 : whenAt(b.on) > whenAt(a.on) ? 1 : 0));
+
+/** The photos of every time it came true, the latest first. */
+export const memories = <P>(d: { times: { photos: P[] }[] }): P[] => d.times.flatMap(t => t.photos);
 
 /** What a request says of « since when », or null when it makes no sense. */
 export function readSince(x: unknown): Since | null {
@@ -184,7 +205,8 @@ export function aboutSince(months: number, day: string): Since {
 }
 /** The months from then to a day; null when the month it started is not known. */
 function monthsSince(s: Since, to: string): number | null {
-  if (!s.month) return null;
+  // Nor when « to » is a year alone.
+  if (!s.month || to.length < 7) return null;
   return Math.max(0, (Number(to.slice(0, 4)) - Number(s.at)) * 12 + Number(to.slice(5, 7)) - s.month);
 }
 /** An « about » as it is typed, on that day: months under a year, or when years would not say it. */
@@ -207,11 +229,14 @@ export function aboutLong(s: Since, day: string): { n: number; unit: AgoUnit | '
   return { n: Math.floor(halves / 2), unit: halves % 2 ? 'half' : 'years' };
 }
 
-/** The full years from then to a day (YYYY-MM-DD); null for childhood or not specified. A year alone counts from year to year. */
+/**
+ * The full years from then to a day (YYYY-MM-DD), a month or a year; null for childhood or not specified. A year alone counts
+ * from year to year.
+ */
 export function yearsSince(s: Since, to: string): number | null {
   if (!s.at) return null;
   const n = Number(to.slice(0, 4)) - Number(s.at.slice(0, 4));
-  return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5) ? n - 1 : n);
+  return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5, to.length) ? n - 1 : n);
 }
 
 /** What sorts the oldest dreams first: childhood before any year, not specified after them all. */

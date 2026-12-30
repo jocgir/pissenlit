@@ -10,6 +10,7 @@
   "dream.bad": "Diese Änderung ist ungültig. Lade die Seite neu und versuch es noch einmal.",
   "dream.badSince": "Gib an, seit wann: ein gültiges Jahr oder Datum.",
   "dream.tooMany": "Du hast die Grenze von {max, number} Träumen erreicht.",
+  "dream.tooManyTimes": "Ein Traum kann höchstens {max, number}-mal als wahr geworden notiert werden.",
   "dream.tooManyNotes": "Das Tagebuch eines Traums hat höchstens {max, number} Notizen.",
   "category.nameRequired": "Gib dieser Kategorie einen Namen.",
   "category.tooMany": "Du hast die Grenze von {max, number} eigenen Kategorien erreicht.",

@@ -1224,6 +1224,17 @@ dialog[data-over] {
   color: var(--soft);
   font-size: 14px;
 }
+.time h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.time[data-shown] {
+  border-left: 4px solid var(--line);
+  padding-left: 10px;
+}
+.when > :is(select, div) {
+  margin-top: 6px;
+}
 /* The sharing picker */
 #some {
   padding-left: 34px;

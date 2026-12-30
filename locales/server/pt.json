@@ -10,6 +10,7 @@
   "dream.bad": "Esta alteração não é válida. Recarregue a página e tente de novo.",
   "dream.badSince": "Informe desde quando: um ano ou uma data válida.",
   "dream.tooMany": "Você atingiu o limite de {max, number} sonhos.",
+  "dream.tooManyTimes": "Um sonho pode ser marcado como realizado no máximo {max, number} vezes.",
   "dream.tooManyNotes": "O diário de um sonho tem no máximo {max, number} notas.",
   "category.nameRequired": "Dê um nome a esta categoria.",
   "category.tooMany": "Você atingiu o limite de {max, number} categorias próprias.",

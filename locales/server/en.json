@@ -10,6 +10,7 @@
   "dream.bad": "This change is not valid. Reload the page and try again.",
   "dream.badSince": "Say since when: a valid year or date.",
   "dream.tooMany": "You have reached the limit of {max, number} dreams.",
+  "dream.tooManyTimes": "A dream can be marked as come true {max, number} times at most.",
   "dream.tooManyNotes": "A dream's journal holds at most {max, number} notes.",
   "category.nameRequired": "Give this category a name.",
   "category.tooMany": "You have reached the limit of {max, number} categories of your own.",

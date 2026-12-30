@@ -1,6 +1,6 @@
 // The same thing of a dream of the garden changed on two devices: both are there to read, and nothing goes away unasked.
 import type { Dream, DreamInput } from '../../../shared/api.ts';
-import { isLocked } from '../../../shared/dream.ts';
+import { isLocked, memories } from '../../../shared/dream.ts';
 import { $, $$, busy, esc, toast, warn } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { update } from '../store.ts';
@@ -20,10 +20,10 @@ export function askConflict(
     copy = newId(),
     leaves = !!category && !isLocked(category),
     small = theirs ? [tx(`status.${theirs.status}`), theirs.due, sinceOf(theirs)].filter(Boolean).join(' · ') : '',
-    text = theirs ? [theirs.why, theirs.url, theirs.memory].filter(Boolean).join('\n\n') : '';
+    text = theirs ? [theirs.why, theirs.url, ...theirs.times.map(t => t.memory)].filter(Boolean).join('\n\n') : '';
   d.innerHTML = `<form><h2>${h('garden.conflict')}</h2><p class="mt">${h(theirs ? 'garden.conflictHint' : 'garden.conflictGone')}</p>${
     theirs
-      ? `<div class="card mt"><b>${esc(theirs.title)}</b><p class="soft">${esc(small)}</p>${text ? `<p class="text mt">${esc(text)}</p>` : ''}<p class="soft">${h('garden.photoCount', { n: theirs.photos.length + theirs.memoryPhotos.length })}</p></div>`
+      ? `<div class="card mt"><b>${esc(theirs.title)}</b><p class="soft">${esc(small)}</p>${text ? `<p class="text mt">${esc(text)}</p>` : ''}<p class="soft">${h('garden.photoCount', { n: theirs.photos.length + memories(theirs).length })}</p></div>`
       : ''
   }<div class="row mt"><button type="button" class="btn" data-both>${h(theirs ? 'garden.keepBoth' : 'garden.keepMine')}</button>${theirs ? `<button type="button" class="btn ghost" data-over>${h('garden.overwrite')}</button>` : ''}<button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div></form>`;
   document.body.append(d);

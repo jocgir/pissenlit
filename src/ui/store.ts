@@ -1,7 +1,7 @@
 // The lists: mine, mine as someone sees it, one shared with me, one behind a secret link, a garden opened to me. All are
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
-import type { Dream, DreamInput, ListView, NoteReaders, ShareGroup, Step } from '../../shared/api.ts';
+import type { Dream, DreamInput, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
 import { isCategory, isLocked, sinceRank, type PhotoKind } from '../../shared/dream.ts';
 import { api, upload } from './api.ts';
 import { closedError, fresh, old, theirs } from './garden/open.ts';
@@ -114,8 +114,20 @@ export const keepNote = async (id: string, note: string, who: NoteReaders): Prom
   put(await api<Dream>('PUT', `${at(id)}/notes/${encodeURIComponent(note)}`, who));
 export const removeNote = async (id: string, note: string): Promise<Dream> =>
   garden.isEntry(id) ? garden.removeNote(id, note) : put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));
-export const setPhoto = async (id: string, kind: PhotoKind, b: Blob): Promise<Dream> =>
-  garden.isEntry(id) ? garden.setPhoto(id, kind, b) : put(await upload<Dream>(`${at(id)}/photo/${kind}`, b));
+const timeAt = (id: string, time: string): string => `${at(id)}/times/${encodeURIComponent(time)}`;
+/** It came true again. */
+export const addTime = async (id: string, t: TimeInput): Promise<Dream> =>
+  garden.isEntry(id) ? garden.addTime(id, t) : put(await api<Dream>('POST', at(id) + '/times', t));
+/** Changes what `t` says of one time. `was`: as it was read here, for one of the garden (garden/source.ts, Changed). */
+export const saveTime = async (id: string, time: string, t: TimeInput, was: Time): Promise<Dream> =>
+  garden.isEntry(id) ? garden.saveTime(id, time, t, was) : put(await api<Dream>('PUT', timeAt(id, time), t));
+export const dropTime = async (id: string, time: string): Promise<Dream> =>
+  garden.isEntry(id) ? garden.dropTime(id, time) : put(await api<Dream>('DELETE', timeAt(id, time)));
+/** `time`: which one a memory's photo is of. */
+export const setPhoto = async (id: string, kind: PhotoKind, b: Blob, time?: string): Promise<Dream> =>
+  garden.isEntry(id)
+    ? garden.setPhoto(id, kind, b, time)
+    : put(await upload<Dream>(`${at(id)}/photo/${kind}${time ? '?time=' + encodeURIComponent(time) : ''}`, b));
 const photoAt = (id: string, photo: string): string => `${at(id)}/photos/${encodeURIComponent(photo)}`;
 export const dropPhoto = async (id: string, photo: string): Promise<Dream> =>
   garden.isEntry(id) ? garden.dropPhoto(id, photo) : put(await api<Dream>('DELETE', photoAt(id, photo)));

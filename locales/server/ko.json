@@ -10,6 +10,7 @@
   "dream.bad": "올바르지 않은 변경이에요. 페이지를 새로 고친 뒤 다시 시도해 주세요.",
   "dream.badSince": "언제부터인지 올바른 연도나 날짜로 알려 주세요.",
   "dream.tooMany": "꿈 한도({max, number}개)에 도달했어요.",
+  "dream.tooManyTimes": "한 꿈은 최대 {max, number}번까지 이루어진 것으로 기록할 수 있습니다.",
   "dream.tooManyNotes": "꿈 하나의 일기에는 메모를 {max, number}개까지 쓸 수 있어요.",
   "category.nameRequired": "이 카테고리의 이름을 지어 주세요.",
   "category.tooMany": "직접 만든 카테고리는 최대 {max, number}개입니다.",

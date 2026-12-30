@@ -92,6 +92,16 @@ export interface Photo {
   license: string | null;
   source: string | null;
 }
+/** One of the times a dream came true. */
+export interface Time {
+  id: string;
+  /** A day, a month or a year, exact or about (isWhen); empty for one from before that never said. */
+  on: string;
+  thanks: string | null;
+  memory: string | null;
+  /** In order, the main one first. */
+  photos: Photo[];
+}
 export interface Dream {
   id: string;
   title: string;
@@ -103,9 +113,16 @@ export interface Dream {
   url: string | null;
   status: Status;
   due: string | null;
+  /**
+   * Its first time, as the pages from before know it: `doneOn` is then a day, always, and `memoryPhotos` are of that time
+   * alone. Today's page reads `times`.
+   */
   doneOn: string | null;
   thanks: string | null;
   memory: string | null;
+  /** Every time it came true, the latest first; `first`: the id of the one above. */
+  times: Time[];
+  first: string;
   steps: Step[];
   /** In order, the main one first. */
   photos: Photo[];
@@ -147,6 +164,8 @@ export interface EraseInput {
   updated: string;
   notes: string[];
   photos: string[];
+  /** Its times but the first; absent from a page that does not know them: then it is not erased if it has any. */
+  times?: string[];
 }
 /** A list shared with me. */
 export interface SharedList {
@@ -168,6 +187,12 @@ export interface PageRead {
   category: Category;
   blocked: boolean;
 }
+/** POST /api/dreams/:id/times (`on` needed) and PUT /api/dreams/:id/times/:time (only what changes). */
+export interface TimeInput {
+  on?: string;
+  thanks?: string | null;
+  memory?: string | null;
+}
 /** POST /api/dreams (title, category and since needed) and PUT /api/dreams/:id (only what changes). */
 export interface DreamInput {
   title?: string;
@@ -183,6 +208,10 @@ export interface DreamInput {
   doneOn?: string | null;
   thanks?: string | null;
   memory?: string | null;
+  /** Which time those three are of: the first one, by its id. Without it, they are refused once another took its place. */
+  first?: string;
+  /** For a new dream that comes out of the garden: the other times it came true. */
+  times?: TimeInput[];
   steps?: Step[];
   /** Private when a new dream does not say. */
   audience?: Audience;

@@ -18,7 +18,7 @@ import { firstPhotos, rotateTiles } from './rotate.ts';
 import { drawing, LOCK, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, see, shareGroups, type Place } from './store.ts';
-import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures, sinceOf } from './words.ts';
+import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures, sinceOf, timesText } from './words.ts';
 
 export const pageTitle = (t: string): void => {
   document.title = `${t} · ${tx('layout.appName')}`;
@@ -63,7 +63,8 @@ export async function open(
   }
 }
 
-const sinceAndStatus = (d: Dream): string => [sinceOf(d), d.status !== 'someday' && tx(`status.${d.status}`)].filter(Boolean).join(' · ');
+const sinceAndStatus = (d: Dream): string =>
+  [sinceOf(d), timesText(d) || (d.status !== 'someday' && tx(`status.${d.status}`))].filter(Boolean).join(' · ');
 const card = (d: Dream, p: Place, small = sinceAndStatus(d)): string =>
   `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div><div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
 export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): string =>
@@ -98,7 +99,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   const words = flat(query).split(/\s+/).filter(Boolean),
     all = list.dreams.filter(d => !d.own?.inbox),
     ds = all.filter(d => {
-      const text = flat([d.title, categoryOf(list, d), d.why, d.memory].join(' '));
+      const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
       return (!filter || d.status === filter) && words.every(w => text.includes(w));
     });
   follow(p, ds);
