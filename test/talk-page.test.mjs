@@ -245,6 +245,47 @@ test('a whole category: how many messages go is said, and those that come later 
   assert.equal(app.sql('DB', `SELECT id FROM dreams WHERE id='${D.Lot}'`).length, 0);
 });
 
+/** `slow(method)`: the server's next answer to it reaches the page only at `give()`; `before`: it is not even asked until then. */
+const LATE = `const real = window.fetch; let give; const given = new Promise(r => { give = r; }), late = { GET: 0, POST: 0 };
+  const slow = (method, before) => { window.fetch = async (u, o) => {
+    if (!String(u).endsWith('/talk') || (o?.method ?? 'GET') !== method || late[method]++) return real(u, o);
+    if (before) { await given; return real(u, o); }
+    const r = await real(u, o); await given; return r; }; };`;
+
+test('a message sent stays on the page when what was read before it is answered after it', { skip }, async () => {
+  await plant('Tard');
+  await say('Tard', 'Un message');
+  await visit(`${site}/#d=${D.Tard}`, '#say');
+  // The note draws the page again, which reads the discussion; the message goes meanwhile.
+  await page(`${LATE} slow('GET'); type('#addNote textarea', 'Note'); q('#addNote button').click();
+    await until(() => q('.note') && q('#say') && late.GET); await wait(100); type('#say textarea', 'Le mien'); q('#say button').click();
+    await until(() => document.querySelectorAll('.said').length === 2); give(); await wait(300)`);
+  assert.equal(await page("return document.querySelectorAll('.said').length"), 2);
+});
+
+test('a message on its way when the page is drawn again shows on the new one', { skip }, async () => {
+  await plant('Entre');
+  await say('Entre', 'Un message');
+  await visit(`${site}/#d=${D.Entre}`, '#say');
+  await page(`${LATE} slow('POST', true); type('#say textarea', 'Le mien'); q('#say button').click(); await until(() => late.POST);
+    type('#addNote textarea', 'Note'); q('#addNote button').click(); await until(() => q('.note') && q('#say')); await wait(300); give(); await wait(500)`);
+  assert.deepEqual(kept('Entre'), ['Un message', 'Le mien']);
+  assert.deepEqual(await page("return [document.querySelectorAll('.said').length, q('#say textarea').value]"), [2, '']);
+});
+
+test('two changes at once: the page ends with both, whichever is answered last', { skip }, async () => {
+  await plant('Double');
+  await say('Double', 'Un message');
+  await visit(`${site}/#d=${D.Double}`, '#say');
+  await answer(true);
+  // The message is written first, and its answer, which still has the one erased meanwhile, comes last.
+  await page(`${LATE} slow('POST'); type('#say textarea', 'Le mien'); q('#say button').click(); await until(() => late.POST); await wait(200);
+    q('[data-unsay]').click(); await until(() => !document.body.innerText.includes('Un message')); give();
+    await wait(400)`);
+  assert.deepEqual(kept('Double'), ['Le mien']);
+  assert.deepEqual(await page("return [...document.querySelectorAll('.said .text')].map(e => e.textContent)"), ['Le mien']);
+});
+
 test('the discussion and the shared journal each say who reads them, and keep what is typed', { skip }, async () => {
   await plant('Ensemble', {
     audience: 'some',

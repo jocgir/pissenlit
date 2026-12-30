@@ -13,8 +13,12 @@ import { namesOf } from './words.ts';
 
 /** The one on this page, so that it shows at once when the page is drawn again; forgotten when the page is left. */
 let kept: { id: string; talk: TalkView } | null = null;
+/** The one on screen: the page may be drawn again while a message is on its way, whose answer is for this one. */
+let live: { id: string; draw: (talk: TalkView) => void; read: () => Promise<void> } | null = null;
+/** By dream: how many times a change was asked or answered, how many are not answered, and whether two went at once. */
+const turns = new Map<string, { n: number; going: number; mixed: boolean }>();
 addEventListener('hashchange', () => {
-  kept = null;
+  kept = live = null;
 });
 const at = (id: string, more = ''): string => `/dreams/${encodeURIComponent(id)}/talk${more}`;
 const draftOf = (id: string): string => 'talk:' + id;
@@ -50,6 +54,8 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     only = p.kind === 'as';
   if (!host) return;
   let shown = '';
+  const turn = turns.get(d.id) ?? { n: 0, going: 0, mixed: false };
+  turns.set(d.id, turn);
   const draw = (talk: TalkView): void => {
     if (!host.isConnected) return;
     kept = { id: d.id, talk };
@@ -69,22 +75,43 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
   };
   /** Refused, the discussion may have been closed, or the dream no longer be shared: it is read again. */
   const change = async (ask: Promise<TalkView>): Promise<void> => {
+    turn.n++;
+    if (turn.going++) turn.mixed = true;
+    let talk: TalkView | null = null,
+      why: unknown;
     try {
-      draw(await ask);
+      talk = await ask;
     } catch (e) {
-      await read();
-      throw e;
+      why = e;
     }
+    turn.n++;
+    // Of two at once, the last answer may be without the other's change.
+    const again = !--turn.going && turn.mixed;
+    if (again) turn.mixed = false;
+    // The page may have been drawn again meanwhile, or left.
+    if (live?.id === d.id) {
+      if (talk) live.draw(talk);
+      if (!talk || again) await live.read();
+    }
+    if (!talk) throw why;
   };
-  const read = (): Promise<void> =>
-    api<TalkView>('GET', at(d.id)).then(draw, e => {
-      // No longer shared with me, or signed out elsewhere: nothing of it stays on the page.
-      if (![401, 404].includes((e as { status?: number }).status ?? 0)) return;
-      kept = null;
-      host.hidden = true;
-      host.innerHTML = '';
-      shown = '';
-    });
+  const read = (): Promise<void> => {
+    const { n } = turn;
+    // Asked before a change was over, it may be without it: the change's own answer is the one to show.
+    return api<TalkView>('GET', at(d.id)).then(
+      talk => {
+        if (n === turn.n) draw(talk);
+      },
+      e => {
+        // No longer shared with me, or signed out elsewhere: nothing of it stays on the page.
+        if (![401, 404].includes((e as { status?: number }).status ?? 0)) return;
+        kept = null;
+        host.hidden = true;
+        host.innerHTML = '';
+        shown = '';
+      },
+    );
+  };
   function bind(talk: TalkView): void {
     const f = $<HTMLFormElement>('#say', host),
       last = $$('.said', host).at(-1);
@@ -134,6 +161,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     });
     eye.observe(last);
   }
+  live = { id: d.id, draw, read };
   if (kept?.id === d.id) draw(kept.talk);
   void read();
 }
