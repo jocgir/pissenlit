@@ -34,8 +34,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   catégories. Une liste partagée a la même page, avec ce que la personne peut en voir.
 - **Mes priorités** : dans une catégorie, on met ses rêves en ordre par leur poignée, ou avec des boutons au clavier; sur « Tous
   mes rêves », les priorités de chaque catégorie se suivent. Un nouveau rêve, un rêve déplacé ou repris de la corbeille va à la
-  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre et ce qui
-  suit sont pour le propriétaire seul : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent
+  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre et les
+  chances d'un rêve (ci-dessous) sont pour le propriétaire seul : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent
   rien.
 - **Les chances d'un rêve de se réaliser**, si on le souhaite : un niveau de 1 à 5, sur sa page et dans le formulaire, dit avec
   les mots et les images d'un thème choisi pour chaque rêve (Simple, Pissenlit, Météo, Ce qu'il faut). Changer de thème garde le

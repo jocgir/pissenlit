@@ -924,6 +924,9 @@ dialog[data-over] {
   position: relative;
   cursor: pointer;
 }
+.odds .chip > * {
+  pointer-events: none;
+}
 .odds .chip .odd {
   width: 36px;
   height: 36px;
@@ -935,7 +938,6 @@ dialog[data-over] {
   position: absolute;
   inset: 0;
   opacity: 0;
-  cursor: pointer;
 }
 .odds .chip:has(input:checked) {
   background: var(--ink);
@@ -955,6 +957,14 @@ dialog[data-over] {
   min-height: 44px;
   padding-block: 4px;
   font-size: 15px;
+}
+/* On a line of its own, seen on a phone too: what is kept is always said. */
+.likely {
+  margin: 0 0 8px;
+}
+.likely select {
+  width: auto;
+  max-width: 100%;
 }
 /* The picture of an answer: a tile, as the photos are. */
 .odd {

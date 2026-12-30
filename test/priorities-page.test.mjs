@@ -239,6 +239,12 @@ test('how likely: five answers, in the words of a theme, on its page', { skip },
   // Another theme before anything is said: the words only.
   await pick('#oddsTheme', 'weather');
   assert.deepEqual([(await answers())[0][0], await oddsOf('Longer un fjord')], ['Grand soleil', null]);
+  // Answered on another device meanwhile: choosing the words does not take it away.
+  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: { level: 1, theme: 'needs' } });
+  await pick('#oddsTheme', 'dandelion');
+  assert.deepEqual(await oddsOf('Longer un fjord'), { level: 1, theme: 'needs' });
+  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: null });
+  await pick('#oddsTheme', 'weather');
   await page('q(\'[data-odds="2"]\').focus(); q(\'[data-odds="2"]\').click(); await settled()');
   assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [['Belles éclaircies'], { level: 2, theme: 'weather' }]);
   assert.equal(await page('return document.activeElement.dataset.odds'), '2', 'the focus stays there');
@@ -259,6 +265,19 @@ test('how likely: five answers, in the words of a theme, on its page', { skip },
     "hold('/dreams/'); q('[data-odds=\"4\"]').click(); const m = q('#oddsTheme'); m.value = 'needs'; m.dispatchEvent(new Event('change')); await asked('/dreams/'); free('/dreams/'); await settled()",
   );
   assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [["Il me faut quelqu'un"], { level: 4, theme: 'needs' }]);
+  // At once, before it is saved, and on a page drawn again meanwhile.
+  await page("hold('/dreams/'); q('[data-odds=\"1\"]').click(); await asked('/dreams/')");
+  assert.deepEqual(await pressed(), ["Je n'ai qu'à me décider"]);
+  await page("await go('', '.to-all'); history.back(); await until(() => q('.odds'))");
+  assert.deepEqual(await pressed(), ["Je n'ai qu'à me décider"]);
+  await page("free('/dreams/'); await settled(); q('[data-odds=\"4\"]').click(); await settled()");
+  assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [["Il me faut quelqu'un"], { level: 4, theme: 'needs' }]);
+  // The first refused, the second saved: the second is shown.
+  await page(
+    "{ const real = window.fetch; let n = 0; window.fetch = (...a) => (n++ ? real(...a) : Promise.reject(new TypeError('x'))); const m = q('#oddsTheme'); for (const v of ['weather', 'dandelion']) { m.value = v; m.dispatchEvent(new Event('change')); } await until(() => n > 1); await settled(); await wait(100); window.fetch = real }",
+  );
+  assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [['Une petite pousse'], { level: 4, theme: 'dandelion' }]);
+  await pick('#oddsTheme', 'needs');
   // Refused: what is shown is what is kept.
   await page(
     "const real = window.fetch; window.fetch = () => Promise.reject(new TypeError('x')); const m = q('#oddsTheme'); m.value = 'plain'; m.dispatchEvent(new Event('change')); await until(() => m.value === 'needs'); window.fetch = real",
@@ -266,6 +285,18 @@ test('how likely: five answers, in the words of a theme, on its page', { skip },
   assert.deepEqual(await pressed(), ["Il me faut quelqu'un"]);
   await page('q(\'[data-odds="4"]\').click(); await settled()');
   assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [[], null], 'pressed again, it says nothing');
+});
+
+test('a draft that says nothing of it leaves the answer given since', { skip }, async () => {
+  await at('edit=' + D['Longer un fjord'], '#oddsTheme');
+  await page("type('#why', 'pour le vent'); await wait(50)");
+  await at('d=' + D['Longer un fjord'], '.odds');
+  await page('q(\'[data-odds="3"]\').click(); await settled()');
+  await at('edit=' + D['Longer un fjord'], '#oddsTheme');
+  assert.deepEqual(await page("return [q('#why').value, q('#odds-3').checked]"), ['pour le vent', true]);
+  await page("q('#dreamForm .btn:not([type=button])').click(); await until(() => q('#done'))");
+  assert.equal((await oddsOf('Longer un fjord')).level, 3);
+  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: null });
 });
 
 test('how likely: in the form, in the lists, by level whatever the words', { skip }, async () => {
@@ -286,7 +317,7 @@ test('how likely: in the form, in the lists, by level whatever the words', { ski
   const [other] = (await saved()).filter(t => t !== 'Longer un fjord');
   await call('PUT', '/dreams/' + D[other], { odds: { level: 5, theme: 'needs' } });
   await at('', '#likely');
-  assert.deepEqual(await page("return [...q('#likely').options].map(o => o.textContent)"), ['Toutes les chances', ...PLAIN]);
+  assert.deepEqual(await page("return [...q('#likely').options].map(o => o.textContent)"), ['Peu importe ses chances', ...PLAIN]);
   await pick('#likely', '5');
   assert.deepEqual((await shown()).sort(), ['Longer un fjord', other].sort());
   assert.deepEqual((await page("return [...document.querySelectorAll('.list .odd')].map(e => e.getAttribute('aria-label'))")).sort(), [
@@ -417,7 +448,7 @@ test('on a phone, a tablet and a computer, in every language', { skip }, async (
       ]) {
         await at(hash, wait);
         const r = await page(
-          `return [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll('${parts}')].every(e => e.getBoundingClientRect().height >= 43 || e.matches('.link'))]`,
+          `return [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll('${parts}')].every(e => { const { height, width, right } = e.getBoundingClientRect(); return e.matches('.link') || (height >= 43 && (!e.matches('select') || (width > 90 && right <= innerWidth))); })]`,
         );
         assert.deepEqual(r, [true, true], `${lang} ${w} ${hash}`);
       }
