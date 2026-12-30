@@ -105,7 +105,7 @@ const J = JSON.stringify;
 const saidOf = (d: Dream, k: string): unknown =>
   k === 'category'
     ? (d.custom?.id ?? d.category)
-    : ((k === 'shares' || k === 'odds' || k === 'audience' ? d.own![k] : d[k as keyof Dream]) ?? null);
+    : ((k === 'shares' || k === 'odds' || k === 'oddsShown' || k === 'audience' ? d.own![k] : d[k as keyof Dream]) ?? null);
 /**
  * Asks for a change that the server refuses when another device changed the same thing since `base` was read. `same`: whether what
  * is there now still says what `base` did: something else was changed at the same moment, and it is asked again from there.

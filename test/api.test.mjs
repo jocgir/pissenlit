@@ -147,7 +147,7 @@ test('a dream is checked and cleaned', async () => {
   const { updated, rank, ...own } = d.own;
   assert.match(rank, /^20/);
   assert.ok(updated <= new Date().toISOString());
-  assert.deepEqual(own, { audience: 'list', inbox: false, shares: [], notes: [], odds: null });
+  assert.deepEqual(own, { audience: 'list', inbox: false, shares: [], notes: [], odds: null, oddsShown: false });
   D.boots = d.id;
   const add = async (key, title, more) => {
     D[key] = (await ok('POST', '/dreams', { title, category: 'travel', since: year, audience: 'list', ...more }, JULES)).id;

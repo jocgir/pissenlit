@@ -34,7 +34,7 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
-import { dropOldOdds, oddsField, oddsValue, oddsWere, startTheme, syncOdds } from './odds.ts';
+import { alsoSeen, dropOldOdds, oddsField, oddsTold, oddsValue, oddsWere, startTheme, syncOdds } from './odds.ts';
 import { choose, leftTyped, peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
@@ -98,8 +98,8 @@ export const bindSince = (): void => readyToType($('#s-about'), $<HTMLInputEleme
 export const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
   `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(checked === v)}><span>${title}<small>${hint}</small></span></label>`;
 /** Who can see a dream: like my list, with whom that is; `some`, the choice of certain people; or me alone. */
-export const audienceField = (list: ListView, audience: Audience, some = ''): string =>
-  `<fieldset class="plain" id="audience"><legend>${h('form.audience')}</legend>${radio('list', audience, h('form.asList'), esc([listSeers(list) || tx('form.nobodyYet'), listReaders(list)].filter(Boolean).join('. ')))}${some}${radio('private', audience, h('form.private'), h('form.privateHint'))}</fieldset>`;
+export const audienceField = (list: ListView, audience: Audience, some = '', more = ''): string =>
+  `<fieldset class="plain" id="audience"><legend>${h('form.audience')}</legend>${radio('list', audience, h('form.asList'), esc([listSeers(list) || tx('form.nobodyYet'), listReaders(list)].filter(Boolean).join('. ')))}${some}${radio('private', audience, h('form.private'), h('form.privateHint'))}${more && `<p class="notice">${esc(more)}</p>`}</fieldset>`;
 export const audienceValue = (): Audience => checked('audience') as Audience;
 
 const read = (): Draft =>
@@ -193,12 +193,12 @@ export async function viewForm(id: string | null, category: string | null): Prom
           .join('')}</select>
   ${dueFields(e.dueOn ?? null, e.due)}`
   }
-  ${done && !e.again ? '' : oddsField(e.own?.odds, startTheme(o.list))}
+  ${done && !e.again ? '' : oddsField(e.own?.odds, startTheme(o.list), `<p class="hint">${h(oddsTold(e as Dream) ? 'odds.alsoSeen' : 'odds.hint')}</p>`)}
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}" aria-describedby="whyHint">${esc(e.why)}</textarea><p class="hint" id="whyHint">${h(d ? 'form.whyHint' : 'form.whyHintNew')}</p>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}
   <p class="notice mt" id="apart" hidden></p>
-  ${audienceField(o.list, audience, `${radio('some', audience, h('form.some'), h('form.someHint'))}<div id="some">${peopleField('whom', groups, e.own?.shares ?? [])}${journalPicker(e.own?.shares ?? [])}</div>`)}
+  ${audienceField(o.list, audience, `${radio('some', audience, h('form.some'), h('form.someHint'))}<div id="some">${peopleField('whom', groups, e.own?.shares ?? [])}${journalPicker(e.own?.shares ?? [])}</div>`, alsoSeen([e as Dream], true))}
   <div class="row mt"><button class="btn">${h(d ? 'common.save' : 'form.plant')}</button><a class="btn ghost" id="cancel" href="${back}">${h('common.cancel')}</a>${d ? `<button type="button" class="chip" id="delete">${h('form.delete')}</button>` : ''}</div></form></main>${footer()}`;
 
   const f = $<HTMLFormElement>('#dreamForm'),

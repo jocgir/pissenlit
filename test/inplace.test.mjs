@@ -29,6 +29,12 @@ test('a field is changed only if it says what was read, or already what is asked
   assert.equal((await put({ why: 'Parce que', was: { why: null } }))[0], 200, 'another field was changed since');
   assert.equal((await put({ category: 'joy', was: { category: 'garden' } }))[0], 409);
   assert.equal((await put({ category: 'joy', was: { category: 'travel' } }))[0], 200);
+  // How likely it is and whether it is shown go together: neither is saved over what another device made of the other.
+  const plain = level => ({ level, theme: 'plain' });
+  assert.equal((await put({ odds: plain(2), oddsShown: false, was: { odds: null, oddsShown: false } }))[0], 200);
+  assert.equal((await put({ oddsShown: true }))[0], 200);
+  assert.equal((await put({ odds: plain(4), oddsShown: false, was: { odds: plain(2), oddsShown: false } }))[0], 409);
+  assert.equal((await put({ odds: plain(4), oddsShown: false, was: { odds: plain(2), oddsShown: true } }))[0], 200);
   assert.equal((await put({ title: 'x', was: 'y' }))[0], 400);
   const d = (await ok('GET', '/list')).dreams.find(x => x.id === id);
   assert.deepEqual([d.title, d.why, d.category], ['Deux', 'Parce que', 'joy']);

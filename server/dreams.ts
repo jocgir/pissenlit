@@ -26,6 +26,7 @@ import {
   type Since,
   type Status,
   stepsInOrder,
+  toCome,
 } from '../shared/dream.ts';
 import { imageType } from '../shared/image.ts';
 import type { Lang } from 'descaps-common';
@@ -69,7 +70,7 @@ import type { Body, DreamRow, Env, ListRow } from './types.ts';
 const YEAR = 31_536_000;
 
 const sinceOf = (d: DreamRow): Since => (d.since_known ? sinceFrom(d.since_kind, d.since_at) : UNKNOWN);
-/** A dream as anyone who sees it gets it: never its audience, that others see it, its place or how likely it is. Its journal is added apart (seen). */
+/** A dream as anyone who sees it gets it: never its audience, that others see it, or its place. Its journal and how likely it is are added apart (seen). */
 function view(d: DreamRow, categories: Own[], photos?: Photos, times?: TimeRow[]): Dream {
   const c = categories.find(x => x.id === d.custom);
   return {
@@ -95,6 +96,11 @@ function view(d: DreamRow, categories: Own[], photos?: Photos, times?: TimeRow[]
     created: d.created,
   };
 }
+/** How likely it is, for someone else: only when its owner shows it, and nothing says that there is more. */
+function told(d: DreamRow): Pick<Dream, 'odds'> {
+  const odds = d.odds_shown && toCome({ status: d.status, again: !!d.again }) ? readOdds({ level: d.odds, theme: d.odds_theme }) : null;
+  return odds ? { odds } : {};
+}
 const ownView = (
   d: DreamRow,
   categories: Own[],
@@ -111,6 +117,7 @@ const ownView = (
     notes,
     updated: d.updated,
     odds: readOdds({ level: d.odds, theme: d.odds_theme }),
+    oddsShown: !!d.odds_shown && d.odds !== null,
     rank: rankOf(d),
   },
 });
@@ -252,11 +259,11 @@ async function seen(env: Env, list: ListRow, eyes: Eyes): Promise<ListView> {
     photos = await photosOf(env, only, [owner, ...binds], base),
     times = await timesOf(env, only, [owner, ...binds]),
     own = await ownCategories(env, owner),
-    // The secret link never gives the journal.
+    // The secret link never gives the journal, nor how likely a dream is.
     notes = targets ? await sharedNotes(env, owner, targets) : new Map<string, JournalNote[]>(),
     dreams = oldest(rows.results).map(d => {
       const journal = notes.get(d.id);
-      return { ...view(d, own, photos.get(d.id), times.get(d.id)), ...(journal ? { journal } : {}) };
+      return { ...view(d, own, photos.get(d.id), times.get(d.id)), ...(targets ? told(d) : {}), ...(journal ? { journal } : {}) };
     });
   return { name: list.name, dreams, categories: seenCategories(allCategories(list, own), dreams) };
 }
@@ -343,6 +350,8 @@ async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow
     const o = b.odds === null ? null : readOdds(b.odds) || fail(400, 'dream.bad');
     c.odds = o?.level ?? null;
     c.odds_theme = o?.theme ?? null;
+    // Said again later, it is shown only if that is said again too.
+    if (!o) c.odds_shown = 0;
   }
   if (b.steps !== undefined) c.steps = steps(b.steps);
   if (b.audience !== undefined) c.audience = oneOf<Audience>(AUDIENCES, b.audience);
@@ -409,8 +418,8 @@ function unchanged(d: Dream, b: Body): void {
   if (b.was === undefined) return;
   if (typeof b.was !== 'object' || !b.was) fail(400, 'dream.bad');
   const said = (x: unknown): string => JSON.stringify(x ?? null),
-    { audience, odds, updated } = d.own!,
-    is: Record<string, unknown> = { ...d, category: d.custom?.id ?? d.category, audience, odds, updated };
+    { audience, odds, oddsShown, updated } = d.own!,
+    is: Record<string, unknown> = { ...d, category: d.custom?.id ?? d.category, audience, odds, oddsShown, updated };
   for (const [k, was] of Object.entries(b.was as object))
     if (said(is[k]) !== said(was) && said(is[k]) !== said(b[k])) fail(409, 'dream.changed');
 }
@@ -432,11 +441,13 @@ export async function updateDream(env: Env, req: Request, id: string, b: Body, l
   // In another category, or sorted at last: after those already there.
   if ((c.category && ((c.custom ?? null) !== is.custom || (!c.custom && c.category !== is.category))) || (is.inbox && c.inbox === 0))
     c.rank = lastRank(id, now());
+  if (typeof b.oddsShown === 'boolean' && c.odds !== null) c.odds_shown = b.oddsShown ? 1 : 0;
   const stmts = [
     still,
     env.DB.prepare(
       `UPDATE dreams SET ${Object.keys(c)
-        .map(k => k + '=?')
+        // Taken back on another device meanwhile: there is nothing to show.
+        .map(k => (k === 'odds_shown' && c.odds === undefined ? 'odds_shown=(? AND odds IS NOT NULL)' : k + '=?'))
         .join(', ')} WHERE id=? AND owner=?`,
     ).bind(...Object.values(c), id, me.id),
   ];

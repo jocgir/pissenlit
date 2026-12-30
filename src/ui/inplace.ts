@@ -109,14 +109,14 @@ onClose(() => {
 
 const PEN =
   '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>';
-/** What is read, and the way to change it; nothing said yet, a discreet « + … ». `says`: HTML with a [data-says] in it. */
-export const editable = (f: Field, says: string, add = f.label): string =>
+/** What is read, and the way to change it; nothing said yet, a discreet « + … ». `says`: HTML with a [data-says] in it; `under`: what follows. */
+export const editable = (f: Field, says: string, under = ''): string =>
   `<div class="field" data-field="${esc(f.key)}">${says}${
     says
       ? // Never alone on a line: the last word goes with it.
         `<span class="join">&#8288;<button type="button" class="pen" data-edit aria-label="${h('inplace.edit', { name: f.label })}">${PEN}</button></span>`
-      : `<button type="button" class="more" data-edit>+ ${esc(add)}</button>`
-  }</div>`;
+      : `<button type="button" class="more" data-edit>+ ${esc(f.label)}</button>`
+  }${under}</div>`;
 const placeOf = (key: string): HTMLElement | undefined => $$('main [data-field]').find(e => e.dataset.field === key);
 /** A field of the page as it is drawn now: a step is known by its words, wherever it was put since. */
 const fieldOf = (key: string): Field | undefined =>

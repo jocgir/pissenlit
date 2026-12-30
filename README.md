@@ -37,12 +37,15 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   shared with someone has the same page, with what they may see of it.
 - **My priorities**: in a category, one puts one's dreams in order by their handle, or with buttons from the keyboard; on « All my
   dreams », the priorities of each category follow one another. A new dream, one moved or brought back from the bin goes at the
-  end; one that came true leaves them, and finds its place again if it is « to do again ». Both this
-  order and how likely a dream is (below) are for the owner alone: neither « See as… », nor a share, nor the secret link, nor the text copy says
-  anything of them.
+  end; one that came true leaves them, and finds its place again if it is « to do again ». This order is for
+  the owner alone, always: neither « See as… », nor a share, nor the secret link, nor the text copy says anything of it.
 - **How likely a dream is**, if one wishes: a level from 1 to 5, on its page and in the form, said in the words and the pictures
   of a theme chosen for each dream (Plain, Dandelion, Weather, What it takes). Changing the theme keeps the level. It filters the
   home page and « All my dreams », and sorts the latter. The settings say which theme a dream not answered yet starts with.
+  It is for the owner alone, unless they tick **« Show it to those who see this dream »**, off at first for each dream: its page
+  says who that is and what they read, in the words of the theme. The secret link and the text copy never say it. Sharing such a
+  dream with more people says that this will be seen too. Taking the answer back, or a dream into, out of or between locked
+  categories, or bringing it back from a backup, unticks it; one come true shows nothing until it is « to do again ».
 - **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
   in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
   that list, where it was left. The keys are left to a field, a menu, a dialog, the photos and the order of the steps when they
@@ -218,8 +221,9 @@ is sent.
   - Their own garden opens what is shared with them, if they have one: the data key goes under their master key. Else Face
     ID is enough, or a passphrase. A lost key needs another invitation, and costs the owner nothing.
   - The owner is told that they accepted, never how, nor whether they have a garden. The server, and who administers it, can tell.
-  - The journal, the priorities and how likely a dream is are encrypted apart, with the master key: they do not get them. They
-    could tell that an entry was written again, not why. Ending the access cuts them off at once,
+  - The journal, the priorities and how likely a dream is are encrypted apart, with the master key: they do not get them. When
+    the owner shows how likely one is, that alone goes with the dream, in a field that is always there and always as long: neither the
+    server nor its size tells. They could tell that an entry was written again, not why. Ending the access cuts them off at once,
     then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.

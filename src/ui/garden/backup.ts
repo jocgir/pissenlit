@@ -270,7 +270,12 @@ export async function restoreBackup(
         const { rank } = e.content,
           // Beside the one it was, never at the very same place.
           taken = !!rank && [...g.entries.values()].some(x => x.content.rank === rank);
-        await g.save(null, 0, { ...e.content, origin, ...(taken ? { rank: rank + newId().slice(0, 4) } : {}) }, photos);
+        await g.save(
+          null,
+          0,
+          { ...e.content, oddsShown: undefined, origin, ...(taken ? { rank: rank + newId().slice(0, 4) } : {}) },
+          photos,
+        );
         added++;
       }
     }

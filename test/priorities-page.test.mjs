@@ -250,10 +250,8 @@ test('how likely: on its page, the answer alone; touched, the five of them and t
   // Another theme before anything is said: the words only.
   await pick('#oddsTheme', 'weather');
   assert.deepEqual([(await answers())[0][0], await oddsOf('Longer un fjord')], ['Grand soleil', null]);
-  // A finger on an answer: saved, and folded again.
-  await page(
-    "q('#odds-2').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); dispatchEvent(new PointerEvent('pointerup')); q('#odds-2').click(); await until(() => !q('.inplace')); await settled()",
-  );
+  // An answer, saved: folded again.
+  await page("q('#odds-2').click(); q('.inplace [data-save]').click(); await until(() => !q('.inplace')); await settled()");
   assert.deepEqual([await said(), await oddsOf('Longer un fjord')], ['Belles éclaircies', { level: 2, theme: 'weather' }]);
   assert.equal(await page("return !!q('[data-field=odds] [data-says] svg')"), true, 'its picture');
   // The level stays, whatever the words.
@@ -392,6 +390,222 @@ test('« See as… »: neither, whatever this browser remembers', { skip }, asyn
   }
 });
 
+/** In the panel: whether the box is out of sight, ticked, who is said to see it, and what they read. */
+const box = () =>
+  page(`${unfold} return [q('#oddsShow').hidden, q('#oddsShown').checked, q('#oddsShow small').textContent, q('#oddsReads').textContent]`);
+const keepIt = "q('.inplace [data-save]').click(); await until(() => !q('.inplace')); await settled();";
+const toggle = () => page(`${unfold} q('#oddsShown').click(); ${keepIt}`);
+/** Folded: who reads it. */
+const under = () => page("return [q('#oddsSeen')?.textContent, getComputedStyle(q('#oddsSeen')).display !== 'none']");
+const leave = () => page("q('.inplace [data-no]').click(); await until(() => !q('.inplace'))");
+const ALONE = "Personne d'autre ne le voit.";
+const TO_FANNY = 'Montré à : Fanny.';
+const ownOf = async id => (await call('GET', '/list')).dreams.find(d => d.id === id).own;
+
+test('shown to those who see the dream: off at first, says who and what, and taken back at once', { skip }, async () => {
+  const id = D['Longer un fjord'],
+    fanny = 'Qui le verra : Fanny.';
+  await call('PUT', '/dreams/' + id, { odds: null });
+  await at('d=' + id, '[data-field=odds]');
+  assert.equal((await box())[0], true, 'nothing said, nothing to show');
+  await pick('#oddsTheme', 'needs');
+  // An answer does not close it: the box comes with it.
+  await page("q('#odds-4').click()");
+  assert.deepEqual(await box(), [false, false, fanny, ALONE]);
+  await page(keepIt);
+  assert.deepEqual([await said(), await under()], ["Il me faut quelqu'un", [ALONE, true]]);
+  // Ticked: what they will read, and nothing sent before it is saved.
+  await page(`${unfold} q('#oddsShown').click()`);
+  assert.deepEqual(await box(), [false, true, fanny, "Ils liront : « Il me faut quelqu'un », une fois enregistré."]);
+  assert.equal((await ownOf(id)).oddsShown, false);
+  await page("q('#oddsShow').scrollIntoView({ block: 'center' })");
+  await shot('show-odds');
+  await page(keepIt);
+  assert.deepEqual([await under(), (await ownOf(id)).oddsShown], [[TO_FANNY, true], true]);
+  await shot('show-odds-folded');
+  assert.equal((await box())[3], "Ils lisent : « Il me faut quelqu'un ».");
+  // Another theme needs no new yes: the panel says what will be read.
+  await pick('#oddsTheme', 'weather');
+  assert.match((await box())[3], /^Ils liront : « (?!Il me faut)/);
+  // Unticked, not saved: they still read it, and nothing says otherwise.
+  await page("q('#oddsShown').click()");
+  assert.equal((await box())[3], "Ils lisent « Il me faut quelqu'un » jusqu'à l'enregistrement.");
+  await leave();
+  // What the other person has: the answer, and nothing to change it.
+  const seen = async hash => {
+    await at('as=m-fanny' + hash, hash.includes('d=') ? '#big' : '.list a, .tiles a');
+    return page(
+      "return [q('.odds.given')?.textContent ?? '', document.querySelectorAll('.odd').length, !!q('[data-field], #oddsTheme, #oddsShow, #oddsSeen, #likely')]",
+    );
+  };
+  const words = await seen('&d=' + id);
+  assert.match(words[0], /^Ses chances de se réaliser./);
+  assert.deepEqual(words.slice(1), [1, false]);
+  await page("q('.odds.given').scrollIntoView({ block: 'center' })");
+  await shot('show-odds-seen');
+  assert.deepEqual(await seen('&c=travel'), ['', 1, false]);
+  // Wherever more people are about to see it: in the form, on its page, and for the whole list.
+  const says = /Ce rêve montre aussi ses chances/;
+  await at('edit=' + id, '#audience');
+  assert.match(await page("return q('#audience').textContent"), says);
+  await at('d=' + id, '[data-field=seen]');
+  const asks = "q('[data-field=seen] [data-edit]').click(); return (await until(() => q('.inplace #audience'))).textContent";
+  assert.match(await page(asks), says);
+  await at('share', '#with');
+  assert.match(await page("return q('main').textContent"), /1 rêve montre aussi ses chances/);
+  // Refused: still shown, and the page says so.
+  await at('d=' + id, '[data-field=odds]');
+  await page(
+    `${unfold} const real = window.fetch; window.fetch = (u, o) => (o?.method === 'PUT' ? Promise.reject(new TypeError('x')) : real(u, o)); q('#oddsShown').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err')); window.fetch = real`,
+  );
+  assert.equal((await ownOf(id)).oddsShown, true);
+  assert.equal((await box())[3], "Ils lisent « Il me faut quelqu'un » jusqu'à l'enregistrement.");
+  await page(keepIt);
+  assert.deepEqual([await under(), (await ownOf(id)).oddsShown], [[ALONE, true], false]);
+  assert.deepEqual(await seen('&d=' + id), ['', 0, false]);
+  await at('edit=' + id, '#audience');
+  assert.doesNotMatch(await page("return q('#audience').textContent"), says);
+  // The answer taken back unticks it, for the next one too.
+  await at('d=' + id, '[data-field=odds]');
+  await toggle();
+  await answer(0);
+  assert.equal(await said(), null);
+  await answer(4);
+  assert.deepEqual([(await box()).slice(0, 2), (await ownOf(id)).oddsShown], [[false, false], false]);
+  await leave();
+});
+
+test('shown: « Undo » puts the box back with the answer; another device’s is never written over', { skip }, async () => {
+  const id = D['Longer un fjord'],
+    is = async () => {
+      const { odds, oddsShown } = await ownOf(id);
+      return [odds?.level ?? null, oddsShown];
+    },
+    undo = () => page("q('#toast button').click(); await until(() => q('#toast').textContent.includes('comme avant')); await settled()");
+  await call('PUT', '/dreams/' + id, { odds: { level: 2, theme: 'plain' }, oddsShown: false });
+  await at('d=' + id, '[data-field=odds]');
+  await toggle();
+  assert.deepEqual(await is(), [2, true]);
+  await undo();
+  assert.deepEqual(
+    [await is(), await under()],
+    [
+      [2, false],
+      [ALONE, true],
+    ],
+  );
+  await toggle();
+  // Taken back, the box goes with it; both come back.
+  await answer(0);
+  assert.deepEqual(await is(), [null, false]);
+  await undo();
+  assert.deepEqual(
+    [await is(), await under()],
+    [
+      [2, true],
+      [TO_FANNY, true],
+    ],
+  );
+  await answer(5);
+  await undo();
+  assert.deepEqual(await is(), [2, true]);
+  // Unticked elsewhere since: another answer is not shown by a page that does not know.
+  await page(unfold);
+  await call('PUT', '/dreams/' + id, { oddsShown: false });
+  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  assert.deepEqual(await is(), [2, false]);
+  assert.match(await page("return q('.inplace [data-why]').textContent"), /À portée de main · Personne d'autre ne le voit/);
+  await leave();
+  // Ticked elsewhere since: nor is one chosen as « nobody sees it ».
+  await page(unfold);
+  await call('PUT', '/dreams/' + id, { oddsShown: true });
+  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  assert.deepEqual(await is(), [2, true]);
+  assert.match(await page("return q('.inplace [data-why]').textContent"), /À portée de main · Montré à : Fanny/);
+  await leave();
+  assert.deepEqual(await under(), [TO_FANNY, true]);
+});
+
+test('shown: a lost answer, a slow one and a list only the link opens never pass for « nobody »', { skip }, async () => {
+  const id = D['Longer un fjord'],
+    // Saved, and the page never told.
+    lost = `${unfold} { const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (o?.method === 'PUT') throw new TypeError('x'); return r; }; q('#oddsShown').click(); ${keepIt} window.fetch = real }`;
+  await call('PUT', '/dreams/' + id, { odds: { level: 4, theme: 'needs' }, oddsShown: false });
+  await at('d=' + id, '[data-field=odds]');
+  // It asks again.
+  await page(lost);
+  assert.deepEqual(await under(), [TO_FANNY, true]);
+  await page(lost);
+  assert.deepEqual(await under(), [ALONE, true]);
+  // Nor can it be read again: the page says that it does not know, open or folded, until it does.
+  await page(
+    `${unfold} { const real = window.fetch; window.fetch = async (u, o) => { if (o?.method === 'PUT') await real(u, o); throw new TypeError('x'); }; q('#oddsShown').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err')); await settled(); window.fetch = real }`,
+  );
+  assert.match((await box())[3], /^Le serveur n'a pas répondu/);
+  await leave();
+  assert.match((await under())[0], /^Le serveur n'a pas répondu/);
+  await at('d=' + id, '[data-field=odds]');
+  assert.deepEqual(await under(), [TO_FANNY, true]);
+  // Taken back: said once it is so, even left and come back to, and leaving before that is asked about.
+  await page(`${unfold} hold('/dreams/'); q('#oddsShown').click(); q('.inplace [data-save]').click(); await asked('/dreams/')`);
+  const leaves = () => page('return leaves()');
+  assert.deepEqual(
+    [await page("return [q('#oddsReads').textContent, q('#oddsSeen').textContent]"), await leaves()],
+    [['Enregistrement…', 'Enregistrement…'], false],
+  );
+  await page(`location.hash = 'c=travel'; await until(() => q('.list')); location.hash = 'd=${id}'; await until(() => q('#oddsSeen'))`);
+  assert.equal((await under())[0], 'Enregistrement…');
+  await page("free('/dreams/'); await settled(); await until(() => !q('.inplace'))");
+  assert.deepEqual([await under(), await leaves()], [[ALONE, true], true]);
+  // Nobody but whoever has the link: the dream is seen, not this.
+  const { shares } = (await call('GET', '/list')).own;
+  await call('PUT', '/list', { shares: [] });
+  await call('PUT', '/list/link', { on: true });
+  await call('PUT', '/dreams/' + id, { oddsShown: true });
+  await at('d=' + id, '[data-field=odds]');
+  const link = 'Votre lien secret ouvre ce rêve, mais ne montre jamais ses chances.';
+  assert.deepEqual(await under(), [link, true]);
+  assert.deepEqual((await box()).slice(1), [true, link, ALONE]);
+  await leave();
+  await call('PUT', '/dreams/' + id, { oddsShown: false });
+  await call('PUT', '/list/link', { on: false });
+  await call('PUT', '/list', { shares: shares.map(({ kind, id }) => ({ kind, id })) });
+});
+
+test('shown: a find about to be planted, and one come true about to be done again, say so', { skip }, async () => {
+  await plant('Une trouvaille', 'travel', 2010, { inbox: true, odds: { level: 2, theme: 'plain' } });
+  const id = D['Une trouvaille'],
+    small = () => page("return q('.found [data-seers] small').textContent");
+  await call('PUT', '/dreams/' + id, { oddsShown: true });
+  await at('', '.found');
+  await pick('.found [data-seers] select', 'list');
+  assert.equal(await small(), 'Fanny. Ce rêve montre aussi ses chances de se réaliser à ceux qui le voient.');
+  await pick('.found [data-seers] select', 'private');
+  assert.doesNotMatch(await small(), /chances/);
+  await call('PUT', '/dreams/' + id, { inbox: false, status: 'done', doneOn: '2025-01-01' });
+  await at('d=' + id, '#wish');
+  assert.match(await page("return q('#wish').closest('label').textContent"), /montre aussi ses chances/);
+  await call('DELETE', '/dreams/' + id);
+});
+
+test('« Who sees what » says that it will be seen too, before the change', { skip }, async () => {
+  const id = D['Longer un fjord'],
+    asked = async to => {
+      await at('who', '#ticks input');
+      return page(
+        `q('#ticks input[value="${id}"]').click(); q('#to [data-to="${to}"]').click(); await until(() => q('dialog[open]')); return q('dialog[open]').textContent`,
+      );
+    };
+  await call('PUT', '/dreams/' + id, { audience: 'private', odds: { level: 4, theme: 'needs' } });
+  const says = /1 rêve montre aussi ses chances/;
+  assert.doesNotMatch(await asked('list'), says);
+  await call('PUT', '/dreams/' + id, { oddsShown: true });
+  assert.match(await asked('list'), says);
+  await call('PUT', '/dreams/' + id, { audience: 'list' });
+  assert.doesNotMatch(await asked('private'), says);
+  await call('PUT', '/dreams/' + id, { oddsShown: false, odds: { level: 5, theme: 'plain' } });
+});
+
 test('the copy of all that is written says neither, whoever it is given to', { skip }, async () => {
   await at('settings', '#cats');
   const text = await page(`const real = URL.createObjectURL; let b; URL.createObjectURL = x => { b = x; return real.call(URL, x); };
@@ -423,8 +637,59 @@ test('a locked category: the same, encrypted; closed, nothing of it', { skip }, 
   assert.doesNotMatch(await page('return document.documentElement.outerHTML + JSON.stringify({ ...localStorage })'), /Secret/);
 });
 
+test('in a locked category: shown to its guest only; moved in or out, it is off again; as long, ticked or not', { skip }, async () => {
+  const id = D['Longer un fjord'],
+    move = to =>
+      page(
+        `window.confirm = () => true; q('[data-field=category] [data-edit]').click(); (await until(() => q('.inplace [value^="${to}"]'))).click(); await until(() => q('#oddsSeen') && !q('main').inert && !q('.inplace')); await settled()`,
+      ),
+    nobody = "Personne d'autre ne voit ce rêve pour l'instant.";
+  await call('PUT', '/dreams/' + id, { oddsShown: true });
+  await at('c=garden', '#gPass');
+  await page(
+    `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret A')); await go('d=${id}', '#oddsSeen')`,
+  );
+  assert.equal((await under())[0], TO_FANNY);
+  await move('garden');
+  assert.deepEqual(
+    [await under(), (await box()).slice(0, 3)],
+    [
+      [ALONE, true],
+      [false, false, nobody],
+    ],
+  );
+  await leave();
+  await page(
+    "window.sent = []; const real = window.fetch; window.fetch = (u, o) => { if (o?.method && o.method !== 'GET') sent.push(String(o.body ?? '')); return real(u, o); }",
+  );
+  await toggle();
+  assert.equal((await under())[0], nobody);
+  await toggle();
+  assert.equal((await under())[0], ALONE);
+  await page("q('#toast button').click(); await until(() => q('#toast').textContent.includes('comme avant')); await settled()");
+  assert.equal((await under())[0], nobody, 'undone there too');
+  const sent = (await page('return sent')).filter(b => b.length > 200);
+  assert.equal(sent.length, 3);
+  assert.equal(new Set(sent.map(b => b.length)).size, 1, 'as long, ticked or not');
+  assert.doesNotMatch(sent.join(), /odds|shown|told/i);
+  await move('travel');
+  assert.deepEqual(
+    [await under(), (await box()).slice(0, 3)],
+    [
+      [ALONE, true],
+      [false, false, nobody],
+    ],
+  );
+  await leave();
+  const d = (await call('GET', '/list')).dreams.find(d => d.title === 'Longer un fjord');
+  D['Longer un fjord'] = d.id;
+  assert.deepEqual([d.own.oddsShown, !!d.own.odds, d.own.audience], [false, true, 'private']);
+  await call('PUT', '/dreams/' + d.id, { audience: 'list' });
+});
+
 test('on a phone, a tablet and a computer, in every language', { skip }, async () => {
   const langs = readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''));
+  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: { level: 4, theme: 'needs' }, oddsShown: true, audience: 'list' });
   await travel();
   for (const [w, high] of [
     [375, 667],
@@ -436,7 +701,7 @@ test('on a phone, a tablet and a computer, in every language', { skip }, async (
       await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
       for (const [hash, wait, parts] of [
         ['c=travel', '[data-grip]', '#order .link, [data-grip]'],
-        ['d=' + D['Longer un fjord'], '[data-field=odds]', '.odds .chip, #oddsTheme'],
+        ['d=' + D['Longer un fjord'], '[data-field=odds]', '.odds .chip, #oddsTheme, #oddsShow'],
         ['', '#likely', '#likely'],
         ['edit=' + D['Longer un fjord'], '#oddsTheme', '.odds .chip, #oddsTheme'],
         ['settings', '#oddsCard', '#oddsCard .chk'],

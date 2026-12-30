@@ -9,7 +9,6 @@ import {
   toCome,
   type Audience,
   type Due,
-  type Odds,
   type PlaceInput,
   type Since,
   type Status,
@@ -24,7 +23,7 @@ import { editable, type Field } from './inplace.ts';
 import { bindJournals, checkJournals, journalPicker, syncJournals, withJournals } from './journal.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { oddsPicture } from './odds-pictures.ts';
-import { oddsField, oddsText, oddsValue, startTheme, syncOdds } from './odds.ts';
+import { alsoSeen, likelyOf, oddsPanel, oddsSeen, oddsText, panelValue, saveOdds, syncPanel, type Likely } from './odds.ts';
 import { leftTyped, peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
 import { prioritized } from './priorities.ts';
 import { changeSteps, editNote, place, saveTime, shareGroups, update } from './store.ts';
@@ -178,21 +177,15 @@ const due = (): Field =>
     },
   });
 
-/** How likely it is: its answer; the others, and the theme, once it is touched. */
-const odds = (list: ListView): Field =>
-  field<Odds | null>({
+/** How likely it is: its answer, and who reads it; the others, the theme and whether it is shown, once it is touched. */
+const odds = (list: ListView, d: Dream): Field =>
+  field<Likely>({
     key: 'odds',
     label: tx('odds.title'),
-    now: d => (toCome(d) ? (d.own?.odds ?? null) : undefined),
-    send: (v, was, d) => update(d.id, { odds: v }, { ...d, own: { ...d.own!, odds: was } }),
-    says: v => or(v ? tx(`odds.${v.theme}.${v.level}`) : ''),
-    panel: {
-      html: v => oddsField(v, startTheme(list)),
-      sync: syncOdds,
-      read: () => oddsValue() ?? null,
-      // Another theme only changes the words: the answer may come after it.
-      whole: (_, on) => on.matches('[type=radio]'),
-    },
+    now: x => (toCome(x) && x.own ? likelyOf(x) : undefined),
+    send: (v, was, x) => saveOdds(x, v, was),
+    says: (v, x) => (v.odds ? `${tx(`odds.${v.odds.theme}.${v.odds.level}`)} · ${oddsSeen(x, list)}` : or('')),
+    panel: { html: v => oddsPanel(v, d, list), sync: () => syncPanel(d, list), read: panelValue },
   });
 
 /** One of the times it came true: its day, thanks to whom, and the memory. */
@@ -294,6 +287,7 @@ const seen = (list: ListView, d: Dream): Field => {
           list,
           d.own!.audience,
           `${radio('some', d.own!.audience, h('form.some'), h('form.someHint'))}<div id="some">${peopleField('whom', groups, d.own!.shares)}${journalPicker(d.own!.shares)}</div>`,
+          alsoSeen([d], true),
         ),
       bind: (box, changed) => {
         const some = $('#some', box),
@@ -345,7 +339,7 @@ export const fieldsOf = (d: Dream, list: ListView): Fields => ({
   status: status(),
   since: since(),
   due: due(),
-  odds: odds(list),
+  odds: odds(list, d),
   times: d.times.map(ofTime),
   steps: d.steps.map((s, i) => step(s.text, i)),
   notes: (d.own?.notes ?? []).map(note),
@@ -356,9 +350,9 @@ export const allOf = (f: Fields): Field[] =>
     !x ? [] : Array.isArray(x) ? x.flatMap(y => ('key' in y ? [y] : Object.values(y))) : [x],
   );
 
-/** A line of the page: what it is called, and what it says; nothing yet, only the way to say it. `picture`: HTML. */
-export const line = (f: Field, says: string, picture = ''): string =>
-  editable(f, says ? `<p><span class="soft">${esc(f.label)}</span> <b data-says>${picture}${esc(says)}</b></p>` : '');
+/** A line of the page: what it is called, and what it says; nothing yet, only the way to say it. `picture`, `under`: HTML. */
+export const line = (f: Field, says: string, picture = '', under = ''): string =>
+  editable(f, says ? `<p><span class="soft">${esc(f.label)}</span> <b data-says>${picture}${esc(says)}</b></p>` : '', under);
 /** Under the title: the category, and what is chosen of a dream. */
 export function facts(d: Dream, f: Fields, list: ListView): string {
   const done = d.status === 'done',
@@ -368,5 +362,5 @@ export function facts(d: Dream, f: Fields, list: ListView): string {
     done
       ? line(f.since, sinceText(d.since))
       : `${line(f.status, tx(`status.${d.status}`))}${line(f.due, when.dueOn || when.due ? dueSays(when) : '')}`
-  }${toCome(d) ? line(f.odds, oddsText(d), likely ? oddsPicture(likely) : '') : ''}</div>`;
+  }${toCome(d) ? line(f.odds, oddsText(d), ...(likely ? [oddsPicture(likely), `<small class="soft" id="oddsSeen">${esc(oddsSeen(d, list))}</small>`] : [])) : ''}</div>`;
 }

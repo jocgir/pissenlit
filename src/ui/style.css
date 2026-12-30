@@ -924,6 +924,14 @@ dialog[data-over] {
   position: relative;
   cursor: pointer;
 }
+.odds .chk {
+  margin-top: 10px;
+}
+.odds.given p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .odds .chip > * {
   pointer-events: none;
 }
@@ -2120,6 +2128,13 @@ body:not(.old-page):has(:is(#dreamForm, #foundForm, .garden, .padlock button, di
 .steps .tick:has(:checked) + .field [data-says] {
   text-decoration: line-through;
   color: var(--soft);
+}
+/* Who reads it: said in the panel once that is open. */
+#oddsSeen {
+  display: block;
+}
+[data-open] > #oddsSeen {
+  display: none;
 }
 .facts b > .odd {
   display: inline-block;
