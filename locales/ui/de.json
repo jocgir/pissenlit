@@ -784,6 +784,7 @@
   "garden.linkCopy": "Link kopieren",
   "garden.invitePrivate": "Dieser Link öffnet den Garten: Gib ihn nur {name}, in einer privaten Nachricht.",
   "garden.inviteTypedFor": "Lieber einen Code zum Eintippen geben",
+  "garden.inviteTypedWhere": "Nach der Anmeldung beim eigenen Konto in Pissenlit öffnet diese Person „{shared}“, tippt auf „{see}“ und dann auf „{typed}“. Der Code lässt sich auch einfügen.",
   "garden.menuGuest": "Nur eine Person, die lesen, aber nichts ändern kann.",
   "garden.menuDevice": "Ohne deine Passphrase einzutippen, auf den Geräten deiner Wahl.",
   "garden.menuPass": "Ändern.",

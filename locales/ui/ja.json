@@ -784,6 +784,7 @@
   "garden.linkCopy": "リンクをコピー",
   "garden.invitePrivate": "このリンクで庭が開きます。{name}さんだけに、個人メッセージで渡してください。",
   "garden.inviteTypedFor": "代わりに入力用のコードを渡す",
+  "garden.inviteTypedWhere": "相手の方は、Pissenlit で自分のアカウントにログインし、「{shared}」を開いて「{see}」、続いて「{typed}」をタップします。コードは貼り付けることもできます。",
   "garden.menuGuest": "1人だけ。読むことはできますが、変更はできません。",
   "garden.menuDevice": "選んだデバイスで、パスフレーズを入力せずに開きます。",
   "garden.menuPass": "変更します。",
