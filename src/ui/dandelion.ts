@@ -1,11 +1,11 @@
-// The dandelion of a list: one seed per dream, those come true flying away; and the seeds that cross the page when one does.
+// The dandelion of a list: one seed per dream, those come true flying away, and one grown back for each to do again; and the seeds that cross the page when one does.
 import type { Dream } from '../../shared/api.ts';
-import { toCome } from '../../shared/dream.ts';
+import { toCome, whenAt } from '../../shared/dream.ts';
 import { $, esc } from './dom.ts';
 import { h, tx } from './lang.ts';
 import { reducedMotion } from './rotate.ts';
 
-/** More seeds than this would only be a blur: the oldest dreams have theirs, the list has them all. */
+/** More seeds than this would only be a blur: those grown back and the oldest dreams have theirs, the list has them all. */
 const MOST = 60;
 const parachute = (): string =>
   Array.from({ length: 9 }, (_, i) => {
@@ -16,12 +16,18 @@ const parachute = (): string =>
   }).join('');
 const LEAVES =
   '<path d="M186 392C130 384 92 350 70 318C116 316 134 336 142 330C160 340 180 360 186 392ZM186 392C226 380 262 346 300 340C296 360 270 362 268 372C240 392 210 396 186 392Z" fill="#5fa04a"/>';
-type Seed = { title: string; href: string } | null;
-function seed(s: Seed, gone: boolean, x: number, y: number, turn: number, len: number): string {
-  const drawing = `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${turn.toFixed(1)})" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" fill="none"><circle cy="-14" r="27" fill="transparent" stroke="none"/>${parachute()}<path d="M0 0V${len}"/><path d="M0 ${len - 2}v9" stroke="#c98a3a" stroke-width="5"/></g>`,
-    cls = 'seed' + (gone ? ' gone' : '');
-  return s
-    ? `<a class="${cls}" href="${esc(s.href)}" data-title="${esc(s.title)}" aria-label="${esc(s.title)}">${drawing}</a>`
+/** `back`: grown back, for a dream that came true and is wished for again. Without `link`: one that opens nothing. */
+interface Seed {
+  back: boolean;
+  link?: { name: string; href: string };
+}
+/** How large the head of one that grew back is: its size says it too, not its colour alone. */
+const YOUNG = 0.72;
+function seed({ back, link }: Seed, gone: boolean, x: number, y: number, turn: number, len: number): string {
+  const drawing = `<g transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${turn.toFixed(1)})${back ? ` scale(${YOUNG})` : ''}" stroke="currentColor" stroke-width="${back ? 2.5 : 1.8}" stroke-linecap="round" fill="none"><circle cy="-14" r="${back ? 27 / YOUNG : 27}" fill="transparent" stroke="none"/>${parachute()}<path d="M0 0V${len.toFixed(1)}"/><path d="M0 ${(len - 2).toFixed(1)}v9" stroke="#c98a3a" stroke-width="5"/></g>`,
+    cls = 'seed' + (gone ? ' gone' : back ? ' back' : '');
+  return link
+    ? `<a class="${cls}" href="${esc(link.href)}" data-title="${esc(link.name)}" aria-label="${esc(link.name)}">${drawing}</a>`
     : `<g class="${cls}">${drawing}</g>`;
 }
 /** `tall`: for a phone, the seeds gone under the flower instead of beside it, so that all are large enough for a finger. */
@@ -41,26 +47,53 @@ function draw(todo: Seed[], gone: Seed[], tall = false): string {
       const a = n > 1 ? -160 + (i * 320) / (n - 1) : 0,
         r = i % 2 ? 72 : 112,
         t = (a * Math.PI) / 180;
-      return seed(s, false, cx + Math.sin(t) * r, cy - Math.cos(t) * r, a, r - 20);
+      return seed(s, false, cx + Math.sin(t) * r, cy - Math.cos(t) * r, a, (r - 20) / (s.back ? YOUNG : 1));
     })
     .join('')}
   <circle cx="${cx}" cy="${cy}" r="17" fill="#d9a441"/><circle cx="${cx - 5}" cy="${cy - 5}" r="8" fill="#f2c76a"/>
   ${gone.map((s, i) => seed(s, true, ...place(i), tall ? 12 : 24 + ((i * 9) % 30), 44)).join('')}</svg>`;
 }
 type Href = (id: string) => string;
-/** The dreams' seeds: those that wait, and the latest gone. */
+/** It came true, whether or not it is wished for again. */
+const flown = (d: Dream): boolean => d.status === 'done';
+/** And it is: its seed grew back. */
+const regrown = (d: Dream): boolean => flown(d) && toCome(d);
+/** How many seeds wait, have flown away, and grew back: a dream to do again is among the three. */
+export const countSeeds = (dreams: Dream[]): { waiting: number; gone: number; back: number } => ({
+  waiting: dreams.filter(toCome).length,
+  gone: dreams.filter(flown).length,
+  back: dreams.filter(regrown).length,
+});
+/** The dreams' seeds: those that wait, and the latest gone. One to do again has both, named apart. */
 const seeds = (dreams: Dream[], href: Href): [Seed[], Seed[]] => {
-  const of = (done: boolean, most: number): Seed[] =>
-    dreams
-      .filter(d => !toCome(d) === done)
-      .slice(0, most)
-      .map(d => ({ title: d.title, href: href(d.id) }));
-  return [of(false, MOST), of(true, 9)];
+  const last = (d: Dream): string => whenAt(d.times[0]?.on ?? ''),
+    of = (ds: Dream[], most: number, gone: boolean): Seed[] =>
+      ds.slice(0, most).map(d => {
+        const both = regrown(d);
+        return {
+          back: both && !gone,
+          link: { name: both ? tx(gone ? 'seed.flown' : 'seed.back', { title: d.title }) : d.title, href: href(d.id) },
+        };
+      });
+  const waiting = dreams.filter(toCome),
+    kept = new Set([...waiting.filter(regrown), ...waiting.filter(d => !regrown(d))].slice(0, MOST));
+  return [
+    of(
+      waiting.filter(d => kept.has(d)),
+      MOST,
+      false,
+    ),
+    of(
+      dreams.filter(flown).sort((a, b) => (last(a) < last(b) ? 1 : last(a) > last(b) ? -1 : 0)),
+      9,
+      true,
+    ),
+  ];
 };
 export const dandelion = (dreams: Dream[], href: Href): string => draw(...seeds(dreams, href));
 /** The same one, small, for a phone: a button, as its seeds are too small to touch, which opens it large. */
 export function smallDandelion(dreams: Dream[]): string {
-  const [todo, gone] = seeds(dreams, () => '').map(l => l.map(() => null));
+  const [todo, gone] = seeds(dreams, () => '').map(l => l.map(({ back }) => ({ back })));
   return `<button type="button" class="small-flower" aria-haspopup="dialog" aria-label="${h('layout.dandelion')}">${draw(todo, gone).replace(/ role="group" aria-label="[^"]*"/, ' aria-hidden="true"')}</button>`;
 }
 /** Says in `out` the dream of the seed pointed at, or with the keyboard focus. */
@@ -92,7 +125,7 @@ export function openDandelion(dreams: Dream[], href: Href): void {
   g.showModal();
 }
 /** The welcome page's: the same flower, with nothing to open. */
-export const welcomeDandelion = (): string => draw(Array(15).fill(null), Array(4).fill(null));
+export const welcomeDandelion = (): string => draw(Array(15).fill({ back: false }), Array(4).fill({ back: false }));
 
 /** A dream comes true: seeds cross the page. Nothing with « reduce motion ». */
 export function fly(): void {
