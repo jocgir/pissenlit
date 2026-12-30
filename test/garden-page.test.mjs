@@ -159,7 +159,7 @@ test('the whole page of a dream works: steps, journal, photos in order and credi
     if (q('#addNote textarea').value !== 'une note en cours') throw new Error('the note was lost');
     q('#addNote button').click(); await until(() => q('.note')); q('[data-step]').click(); await wait(300);
     ${choose('#photo')} await until(() => document.querySelectorAll('#arrange li').length === 2); q('#arrange').open = true;
-    const first = q('#arrange img').src; q('[data-do=main]').click(); await until(() => q('#arrange img').src !== first);
+    const first = q('#arrange img').src; q('[data-do=main]:enabled').click(); await until(() => q('#arrange img').src !== first);
     q('[data-do=credit]').click(); await until(() => q('#cAuthor')); q('#cAuthor').value = 'Ana'; q('dialog .btn').click(); await until(() => !q('dialog'));
     q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'Quel jour'); q('dialog .btn:not([type=button])').click(); await until(() => q('#undone'))`);
   const [{ content: c }] = await byTitle('Tout essayer');

@@ -126,7 +126,7 @@ export async function viewDream(p: Place, id: string): Promise<void> {
     else askAgain?.();
   }
   const credit = photosOf(d).findIndex(x => x.id === typedOn(d).cPhoto);
-  if (credit >= 0) $(`#arrange [data-do="credit"][data-i="${credit}"]`)?.click();
+  if (credit >= 0) $$('#arrange [data-do="credit"]')[credit]?.click();
   if (!(await decryptOf(id, [...d.photos, ...d.memoryPhotos])) && garden() && here === location.hash)
     toast(tx('garden.photoBad'), 5000, true);
 }
