@@ -10,6 +10,7 @@
   "dream.bad": "This change is not valid. Reload the page and try again.",
   "dream.badSince": "Say since when: a valid year or date.",
   "dream.tooMany": "You have reached the limit of {max, number} dreams.",
+  "dream.tooManyTimes": "A dream can be marked as come true {max, number} times at most.",
   "dream.tooManyNotes": "A dream's journal holds at most {max, number} notes.",
   "talk.tooLong": "Your message is too long: {max, number} characters at most.",
   "talk.otherName": "The account or the name has changed since this page was opened. Nothing was sent: check your name, then try again.",

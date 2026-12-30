@@ -77,7 +77,7 @@ export const readyOne = (f: Blob): Promise<Blob | null> =>
 export const readyAnyhow = (f: Blob): Promise<Blob> => ready(f).catch(e => (e instanceof Heavy ? shrink(f) : Promise.reject(e)));
 
 /**
- * Sends photos to a dream, one after the other, and says how far it is; one that fails does not stop the others. Gives the
+ * Sends photos to a dream (`time`: to one of the times it came true), one after the other, and says how far it is; one that fails does not stop the others. Gives the
  * dream with those that made it (undefined when none did), and what to say of those that did not.
  */
 export async function sendPhotos(
@@ -85,11 +85,18 @@ export async function sendPhotos(
   kind: PhotoKind,
   files: Blob[],
   sent?: (f: Blob) => void,
+  time?: string,
 ): Promise<{ dream?: Dream; failed: string }> {
   // The garden does not close by itself between two of them.
-  return during(() => sendAll(id, kind, files, sent));
+  return during(() => sendAll(id, kind, files, sent, time));
 }
-async function sendAll(id: string, kind: PhotoKind, files: Blob[], sent?: (f: Blob) => void): Promise<{ dream?: Dream; failed: string }> {
+async function sendAll(
+  id: string,
+  kind: PhotoKind,
+  files: Blob[],
+  sent?: (f: Blob) => void,
+  time?: string,
+): Promise<{ dream?: Dream; failed: string }> {
   let dream: Dream | undefined,
     lost = 0,
     why = '';
@@ -98,7 +105,7 @@ async function sendAll(id: string, kind: PhotoKind, files: Blob[], sent?: (f: Bl
   const send = async (f: Blob, make: (f: Blob) => Promise<Blob>): Promise<void> => {
     if (files.length > 1) toast(tx('photos.sending', { n: ++n, total: files.length }), 60_000);
     try {
-      dream = await setPhoto(id, kind, await make(f));
+      dream = await setPhoto(id, kind, await make(f), time);
       sent?.(f);
     } catch (e) {
       if (e instanceof Heavy) {

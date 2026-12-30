@@ -147,7 +147,7 @@ test('certain people, chosen once for all; then private', { skip }, async () => 
   await at();
   const r =
     await run(`tick('Marcher Compostelle', 'Voir les aurores'); ask('some'); const out = [text('#effect'), q('dialog .btn').disabled];
-    q('dialog [data-id=m-max]').click(); out.push(text('#effect'), text('dialog .btn')); return out`);
+    pick('dialog', 'max'); out.push(text('#effect'), text('dialog .btn')); return out`);
   assert.deepEqual(r.slice(0, 2), ['Choisissez au moins une personne ou un groupe.', true]);
   assert.match(r[2], /Vont maintenant les voir Max 2 rêves Ne les verront plus Fanny 1 rêve Une personne qui fait aussi partie/);
   assert.equal(r[3], 'Changer 2 rêves');
@@ -155,9 +155,9 @@ test('certain people, chosen once for all; then private', { skip }, async () => 
   assert.equal(await run("await confirm(); return text('#done p')"), '2 rêves sont maintenant réservés à : Max.');
   assert.deepEqual([(await now())['Voir les aurores'], (await now())['Marcher Compostelle']], ['some Max', 'some Max']);
   // The whole group: Max is in it, and loses nothing.
-  const whole = await run(`tick('Marcher Compostelle'); ask('some'); const out = [q('dialog [data-id=m-max]').checked, text('#effect')];
-    q('dialog [data-id=PG]').click(); out.push(text('#effect')); q('[data-no]').click(); await until(() => !q('dialog')); return out`);
-  assert.equal(whole[0], true);
+  const whole = await run(`tick('Marcher Compostelle'); ask('some'); const out = [chosen('dialog').join(), text('#effect')];
+    pick('dialog', 'tremblay'); out.push(text('#effect')); q('[data-no]').click(); await until(() => !q('dialog')); return out`);
+  assert.equal(whole[0], 'm-max');
   assert.match(whole[1], /déjà ainsi/);
   assert.doesNotMatch(whole[2], /plus Max/);
   const all = await run("q('#untick').click(); q('#allShown').click(); ask('private'); return text('#effect')");
@@ -197,6 +197,22 @@ test('a page left open: what changed elsewhere is left alone and said, on the wa
   assert.match(await run("ask('list'); return text('#effect')"), /Vont maintenant les voir Fanny 1 rêve/);
 });
 
+test('certain people in the dialog: Escape closes the suggestions, then the dialog; nobody is cut off', { skip }, async () => {
+  await at();
+  await run("tick('Marcher Compostelle'); ask('some'); q('dialog [data-typed]').focus(); type('dialog [data-typed]', 'a')");
+  const [low, wide, names] = await run(`const l = q('.offers'), r = l.getBoundingClientRect(); return [r.bottom <= innerHeight, q('dialog').scrollWidth <= q('dialog').clientWidth,
+    [...l.querySelectorAll('b')].map(b => b.textContent)]`);
+  assert.deepEqual([low, wide], [true, true]);
+  assert.ok(names.includes('Max') && names.includes('Les Gagnon'), names.join());
+  await shot('choisir');
+  await key('Escape', 'Escape', 27);
+  assert.deepEqual(await run("await wait(50); return [q('.offers').hidden, !!q('dialog[open]')]"), [true, true]);
+  await key('Escape', 'Escape', 27);
+  await key('Escape', 'Escape', 27);
+  await run("await until(() => !q('dialog'))");
+  assert.equal(await run("return text('#count')"), '1 rêve coché');
+});
+
 test('undone: the journal too; someone who has left meanwhile is not put back, and it is said', { skip }, async () => {
   const id = await idOf('Une surprise pour Fanny');
   await call('PUT', '/dreams/' + id, { shares: [{ ...FANNY, journal: { notes: [] } }, MAX] });
@@ -217,10 +233,10 @@ test('undone: the journal too; someone who has left meanwhile is not put back, a
 
 test('no answer: nothing is lost of what was chosen, and it can be sent again', { skip }, async () => {
   await at();
-  const r = await run(`tick('Marcher Compostelle'); ask('some'); q('dialog [data-id=m-max]').click(); const real = window.fetch;
+  const r = await run(`tick('Marcher Compostelle'); ask('some'); pick('dialog', 'max'); const real = window.fetch;
     window.fetch = async () => { throw new TypeError('Pas de réseau'); }; q('dialog .btn').click(); await until(() => q('dialog [role=alert]')); window.fetch = real;
-    const out = [text('dialog [role=alert]'), q('dialog [data-id=m-max]').checked]; await until(() => !q('dialog .btn').disabled); await confirm(); return [...out, text('#done p')]`);
-  assert.deepEqual(r, ['Pas de réseau', true, '1 rêve est maintenant réservé à : Max.']);
+    const out = [text('dialog [role=alert]'), chosen('dialog').join()]; await until(() => !q('dialog .btn').disabled); await confirm(); return [...out, text('#done p')]`);
+  assert.deepEqual(r, ['Pas de réseau', 'm-max', '1 rêve est maintenant réservé à : Max.']);
 });
 
 test('reached from the sharing page and from the list; the locked categories are told of only when they show', { skip }, async () => {
@@ -293,7 +309,7 @@ test('in every language, all of it fits a phone', { skip }, async () => {
     const [title, ...wide] =
       await run(`const cut = s => [...document.querySelectorAll(s + ' *')].filter(e => e.clientWidth && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1 && !e.matches('select, input, option')).map(e => e.outerHTML.slice(0, 90));
       const w = () => document.documentElement.scrollWidth; q('#allShown').click(); const out = [text('h1'), w(), cut('main')];
-      for (const a of ['list', 'some', 'private']) { ask(a); if (a === 'some') q('dialog [data-id=m-max]').click(); out.push(cut('dialog'), q('dialog').scrollWidth <= q('dialog').clientWidth); if (a !== 'private') { q('[data-no]').click(); await until(() => !q('dialog')); } }
+      for (const a of ['list', 'some', 'private']) { ask(a); if (a === 'some') pick('dialog', 'max'); out.push(cut('dialog'), q('dialog').scrollWidth <= q('dialog').clientWidth); if (a !== 'private') { q('[data-no]').click(); await until(() => !q('dialog')); } }
       await confirm(); out.push(w(), cut('#acts')); return out`);
     titles.add(title);
     assert.deepEqual(wide, [375, [], [], true, [], true, [], true, 375, []], lang);

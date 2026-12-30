@@ -15,8 +15,10 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   réglages. Supprimer une des siennes déplace d'abord
   ses rêves, corbeille et « À trier » compris. Quelqu'un d'autre n'apprend le nom d'une catégorie que si elle contient un
   rêve qu'il voit.
-- **Accompli** : le jour, grâce à qui, quelques mots et des photos du souvenir.
-- **Les photos** : jusqu'à douze par rêve, et douze pour son souvenir, chacune avec un crédit
+- **Accompli**, une fois ou plus, trente au plus : chaque fois a sa date (un jour, un mois, une année, ou il y a environ tant de
+  temps), grâce à qui, quelques mots et ses photos. La plus récente vient en premier, et la tuile dit combien il y en a.
+  « J'aimerais le refaire », désactivé au départ, garde le rêve parmi ceux à réaliser, avec ses souvenirs.
+- **Les photos** : jusqu'à douze par rêve, et douze de plus pour chaque fois qu'il s'est réalisé, chacune avec un crédit
   facultatif (auteur, licence, lien). Elles se mettent en ordre par glisser-déposer, la principale en premier; un doigt
   appuie d'abord un instant, sinon il fait défiler la page.
   Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
@@ -45,7 +47,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule, sauf la discussion : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
-  descaps.ca, ou par un lien secret qu'on peut désactiver. Une
+  descaps.ca, ou par un lien secret qu'on peut désactiver. On tape un nom pour les choisir, parmi ses groupes seulement. Une
   case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
   « Voir comme… » montre ce qu'une personne voit vraiment.
 - **« Qui voit quoi »** : tous ses rêves avec qui voit chacun, à trouver par visibilité, par catégorie et par mots. On en coche plusieurs,

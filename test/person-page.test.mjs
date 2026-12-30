@@ -114,16 +114,15 @@ test('« See as… »: chosen and opened with the keyboard alone, never without 
   assert.match(await page(`await until(() => location.hash !== '#share'); return location.hash`), /^#as=m-fanny/);
 });
 
-test('sharing: nothing is ticked beforehand, and what was saved still shows', { skip }, async () => {
-  const ticked = `[...document.querySelectorAll('[data-share]')].filter(c => c.checked).map(c => c.dataset.id)`;
-  await visit(site + '/#share', '#with [data-share]');
-  assert.deepEqual(await page(`return ${ticked}`), []);
-  await visit(site + '/#new', '#some [data-share]');
-  assert.deepEqual(await page(`return [${ticked}, q('[name=audience]:checked').value]`), [[], 'private']);
+test('sharing: nobody is chosen beforehand, and what was saved still shows', { skip }, async () => {
+  await visit(site + '/#share', '#with .whom');
+  assert.deepEqual(await page("return chosen('#with')"), []);
+  await visit(site + '/#new', '#some .whom');
+  assert.deepEqual(await page("return [chosen('#some'), q('[name=audience]:checked').value]"), [[], 'private']);
   await wire.call('PUT', '/list', { shares: [{ kind: 'member', id: 'm-fanny' }] });
   await wire.call('PUT', '/list/link', { on: true });
-  await visit(site + '/#share', '#with [data-share]');
-  assert.deepEqual(await page(`return ${ticked}`), ['m-fanny']);
+  await visit(site + '/#share', '#with .whom');
+  assert.deepEqual(await page("return chosen('#with')"), ['m-fanny']);
   // The secret link is one of the choices, not the one made.
   nobody(await page(`return ${state('#seeAs')}`), 'Choisir une personne…', ['Lien secret', 'Fanny']);
 });

@@ -10,6 +10,7 @@
   "dream.bad": "Chanjman sa a pa valab. Rechaje paj la epi eseye ankò.",
   "dream.badSince": "Di depi kilè: yon ane oswa yon dat ki valab.",
   "dream.tooMany": "Ou rive nan limit {max, number} rèv.",
+  "dream.tooManyTimes": "Yon rèv ka make reyalize {max, number} fwa pou pi plis.",
   "dream.tooManyNotes": "Jounal yon rèv ka genyen {max, number} nòt pou pi plis.",
   "talk.tooLong": "Mesaj ou a twò long: {max, number} karaktè pou pi plis.",
   "talk.otherName": "Kont lan oswa non an chanje depi paj sa a te louvri. Anyen pa voye: verifye non ou, epi eseye ankò.",

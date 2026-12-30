@@ -116,6 +116,24 @@ test('« for me alone » and what is typed outlast what draws the page again', {
   assert.deepEqual(r, [true, 'à finir', '', false]);
 });
 
+test('« for me alone » outlasts one of the times it came true, removed', { skip }, async () => {
+  const { id } = await call('jules', 'POST', '/dreams', {
+    title: 'Deux fois',
+    category: 'joy',
+    since: { kind: 'unknown' },
+    status: 'done',
+    doneOn: '2020',
+    audience: 'list',
+  });
+  await call('jules', 'POST', `/dreams/${id}/times`, { on: '2022' });
+  await share(true);
+  await visit(`${site}/?h#d=${id}`, '#noteTo');
+  const r = await page(`q('#noteAlone').click(); q('#addNote textarea').value = 'à finir'; q('[data-time-drop=first]').click();
+    await until(() => !q('#times')); return [q('#noteAlone').checked, q('#addNote textarea').value]`);
+  assert.deepEqual(r, [true, 'à finir']);
+  await call('jules', 'DELETE', '/dreams/' + id);
+});
+
 test('a page left open opens a note to those it named only, not to someone added since', { skip }, async () => {
   await share(true);
   await visit(`${site}/?f#d=${dream.id}`, '#noteTo');
@@ -158,7 +176,7 @@ test('a draft from before does not say that a journal closed since is read', { s
 test('one dream for certain people: its own box, kept with the draft and saved with the form', { skip }, async () => {
   await share();
   await visit(`${site}/?b#edit=${dream.id}`, '#dreamForm');
-  await page(`q('#a-some').click(); const m = q('#some [data-id=m-fanny]'); if (!m.closest('details').open) q('summary', m.closest('details')).click(); m.click();
+  await page(`q('#a-some').click(); pick('#some', 'fan');
     (await until(() => ${BOX})).click(); const g = await until(() => q('dialog[open]')); q('dialog [value=all]').click(); q('dialog [value=yes]').click(); await until(() => !q('dialog'))`);
   await visit(`${site}/?c#edit=${dream.id}`, '#dreamForm');
   assert.deepEqual(await page(`return [q('#a-some').checked, ${BOX}.checked]`), [true, true], 'the draft');

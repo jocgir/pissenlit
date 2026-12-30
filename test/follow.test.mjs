@@ -84,7 +84,7 @@ test('off at first, and a new dream is private; turned on, it says who will see,
   ]);
   assert.match(
     await page(`q('#with [data-id=m-fanny]').click(); await until(() => !/Fanny/.test(q('#follow [data-to]').textContent)); const t = q('#follow [data-to]').textContent;
-    q('#with [data-id=m-fanny]').click(); await until(() => /Fanny/.test(q('#follow [data-to]').textContent)); return t`),
+    pick('#with', 'Fanny'); await until(() => /Fanny/.test(q('#follow [data-to]').textContent)); return t`),
     /: toute personne qui a votre lien secret$/,
   );
   await page("q('#follow input').click(); await wait(100); await settled()");

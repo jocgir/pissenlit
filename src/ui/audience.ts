@@ -9,8 +9,8 @@ import { listReaders, nameOf } from './journal.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
+import { peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
 import { known, navLinks } from './session.ts';
-import { pickerValue, sharePicker, wirePickers } from './share.ts';
 import { forgetList, load, MINE, shareGroups } from './store.ts';
 import { categoryOf, flat, listSeers, nameIn, namesOf, whoSees } from './words.ts';
 
@@ -193,7 +193,7 @@ export async function viewAudience(): Promise<void> {
   const matches = (): Dream[] => {
     const words = flat(s.query).split(/\s+/).filter(Boolean);
     return dreams.filter(d => {
-      const text = flat([d.title, categoryOf(list, d), d.why, d.memory].join(' '));
+      const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
       return (
         (!s.audience || d.own!.audience === s.audience) &&
         (!s.category || placeIn(list.categories, d) === s.category) &&
@@ -308,14 +308,13 @@ export async function viewAudience(): Promise<void> {
       // All of them kept for the same people: these are where one starts from.
       common = audience === 'some' && those.every(d => already(d, { audience, shares: own.shares })) ? own.shares : [];
     g.setAttribute('aria-labelledby', 'askTitle');
-    g.innerHTML = `<form><h2 id="askTitle">${h('sees.ask', { n: those.length, how: tx(NAMES[audience]) })}</h2>${audience === 'some' ? `<div id="whom">${sharePicker(groups, common)}</div>` : ''}<div id="effect" aria-live="polite"></div>
+    g.innerHTML = `<form><h2 id="askTitle">${h('sees.ask', { n: those.length, how: tx(NAMES[audience]) })}</h2>${audience === 'some' ? peopleField('whom', groups, common) : ''}<div id="effect" aria-live="polite"></div>
     <div class="row mt"><button class="btn"></button><button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div></form>`;
     document.body.append(g);
     const f = $<HTMLFormElement>('form', g),
       yes = $<HTMLButtonElement>('.btn', f),
-      choice = (): Choice => ({ audience, shares: audience === 'some' ? pickerValue(f) : [] });
+      choice = (): Choice => ({ audience, shares: audience === 'some' ? peopleValue(f) : [] });
     const sync = (): void => {
-      wirePickers(f);
       const to = choice(),
         n = to.audience === 'some' && !to.shares.length ? 0 : those.filter(d => !already(d, to)).length;
       $('#effect', f).innerHTML = preview(those, to, list, groups);
@@ -323,7 +322,7 @@ export async function viewAudience(): Promise<void> {
       yes.textContent = tx('sees.change', { n });
     };
     sync();
-    if (audience === 'some') $('#whom', f).onchange = sync;
+    if (audience === 'some') wirePeople(f, groups, sharedWith(list), sync);
     const close = (): void => g.close();
     addEventListener('hashchange', close, { once: true });
     g.onclose = () => {
