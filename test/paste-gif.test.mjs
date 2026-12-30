@@ -4,7 +4,7 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
-import { cdp, page, PNG, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { cdp, page, PNG, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
 import { gif } from './gifs.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
@@ -209,4 +209,48 @@ test('said where one pastes, in every language, on a phone', { skip }, async () 
       writeFileSync(`${process.env.SHOTS}/paste-gif.png`, (await cdp('Page.captureScreenshot')).data, 'base64');
   }
   assert.equal(said.size, 12);
+});
+
+test('turned to another time before the original is there: the picture stays with the one it was pasted for', { skip }, async () => {
+  const { id } = await call('POST', '/dreams', { title: 'Deux fois', category: 'travel', since: UNKNOWN, status: 'done', doneOn: '2020' });
+  const two = (await call('POST', `/dreams/${id}/times`, { on: '2022' })).times[0].id;
+  for (const t of ['first', two]) await send('PUT', `/dreams/${id}/photo/memory?time=${t}`, PNG);
+  const photos = async () => (await find(id)).times.map(t => t.photos.map(p => p.url.endsWith('?gif')));
+  await visit(`${site}/#d=${id}`, '#times');
+  // The page is on the latest.
+  await page(
+    `${tap(at + '/lent.gif')} await until(() => q('#toast').textContent); await wait(100); q('[data-time-see=first]').click(); await wait(300)`,
+  ).catch(() => {});
+  free?.();
+  free = null;
+  await page('await settled(); await wait(200)');
+  assert.deepEqual(await photos(), [[false, false], [false]]);
+  // An address alone, the same: nothing is added elsewhere, and it is said.
+  await page(
+    `q('[data-time-see=first]').click(); ${keys(at + '/lent.gif', false, 'text/plain')} await wait(200); q('[data-time-see="${two}"]').click()`,
+  );
+  for (let i = 0; i < 100 && !free; i++) await sleep(50);
+  free?.();
+  free = null;
+  await page('await settled(); await wait(200)');
+  assert.deepEqual(await photos(), [[false, false], [false]]);
+});
+
+test('the question about one time is left for that of another: the picture does not follow', { skip }, async () => {
+  const { id } = await call('POST', '/dreams', {
+    title: 'Deux questions',
+    category: 'travel',
+    since: UNKNOWN,
+    status: 'done',
+    doneOn: '2020',
+  });
+  const two = (await call('POST', `/dreams/${id}/times`, { on: '2022' })).times[0].id;
+  await visit(`${site}/#d=${id}`, '#times');
+  await page(`q('[data-time-edit="${two}"]').click(); await until(() => q('dialog [data-paste]')); ${tap(at + '/lent.gif', 'dialog')}
+    await until(() => q('#toast').textContent.includes('original')); q('dialog [data-no]').click(); await until(() => !q('dialog'));
+    q('[data-time-edit=first]').click(); await until(() => q('dialog #dPhoto'))`);
+  for (let i = 0; i < 100 && !free; i++) await sleep(50);
+  free?.();
+  free = null;
+  assert.equal(await page("await settled(); await wait(200); return q('dialog #dPhoto').files.length"), 0);
 });

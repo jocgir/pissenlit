@@ -10,6 +10,7 @@
   "dream.bad": "この変更は無効です。ページを再読み込みしてもう一度お試しください。",
   "dream.badSince": "いつからかを、正しい年か日付で入力してください。",
   "dream.tooMany": "夢の上限（{max, number} 件）に達しました。",
+  "dream.tooManyTimes": "1つの夢がかなった記録は{max, number}回までです。",
   "dream.tooManyNotes": "夢の日記に書けるメモは {max, number} 件までです。",
   "talk.tooLong": "メッセージが長すぎます。{max, number} 文字までです。",
   "talk.otherName": "このページを開いたあとに、アカウントか名前が変わりました。何も送信されていません。名前を確かめてから、もう一度お試しください。",

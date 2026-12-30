@@ -1315,6 +1315,20 @@ dialog[data-over] {
   color: var(--soft);
   font-size: 14px;
 }
+.time > .row:last-child:not(:first-child) {
+  margin-top: 0.5rem;
+}
+.time h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.time[data-shown] {
+  border-left: 4px solid var(--line);
+  padding-left: 10px;
+}
+.when > :is(select, div) {
+  margin-top: 6px;
+}
 /* The discussion: bubbles, unlike the journal's plain notes. */
 .talk {
   list-style: none;

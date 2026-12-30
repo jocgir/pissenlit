@@ -116,6 +116,24 @@ test('« for me alone » and what is typed outlast what draws the page again', {
   assert.deepEqual(r, [true, 'à finir', '', false]);
 });
 
+test('« for me alone » outlasts one of the times it came true, removed', { skip }, async () => {
+  const { id } = await call('jules', 'POST', '/dreams', {
+    title: 'Deux fois',
+    category: 'joy',
+    since: { kind: 'unknown' },
+    status: 'done',
+    doneOn: '2020',
+    audience: 'list',
+  });
+  await call('jules', 'POST', `/dreams/${id}/times`, { on: '2022' });
+  await share(true);
+  await visit(`${site}/?h#d=${id}`, '#noteTo');
+  const r = await page(`q('#noteAlone').click(); q('#addNote textarea').value = 'à finir'; q('[data-time-drop=first]').click();
+    await until(() => !q('#times')); return [q('#noteAlone').checked, q('#addNote textarea').value]`);
+  assert.deepEqual(r, [true, 'à finir']);
+  await call('jules', 'DELETE', '/dreams/' + id);
+});
+
 test('a page left open opens a note to those it named only, not to someone added since', { skip }, async () => {
   await share(true);
   await visit(`${site}/?f#d=${dream.id}`, '#noteTo');
