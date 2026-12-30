@@ -846,6 +846,22 @@ dialog[data-over] {
   align-items: center;
   padding-top: 14px;
 }
+#follow {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+#follow .chip {
+  margin-top: 8px;
+}
+.found .where {
+  display: grid;
+  gap: 8px;
+}
+.found .where small {
+  padding: 4px 4px 0;
+  overflow-wrap: anywhere;
+}
 .found a {
   color: inherit;
   overflow-wrap: anywhere;
@@ -854,7 +870,7 @@ dialog[data-over] {
   .found {
     grid-template-columns: 96px minmax(0, 1fr);
   }
-  .found > :is(select, .row) {
+  .found > :is(.where, .row) {
     grid-column: 1 / -1;
   }
 }

@@ -110,6 +110,8 @@ export interface ListView {
     shares: ShareView[];
     hidden: Category[];
     link: string | null;
+    /** Whether the form of a new dream starts on « like my list »; the server itself never makes one visible for it. */
+    follow: boolean;
     /** My garden, if I have one: where its tile stands among the categories, and whether it is hidden while closed. */
     garden: { at: number; hidden: boolean } | null;
   };

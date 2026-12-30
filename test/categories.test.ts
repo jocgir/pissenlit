@@ -13,7 +13,7 @@ const mine = (dreams: Dream[], hidden: Category[] = [], categories = app): ListV
   name: 'A',
   dreams,
   categories,
-  own: { shares: [], hidden, link: null, garden: null },
+  own: { shares: [], hidden, link: null, follow: false, garden: null },
 });
 const ids = (l: ListView, hide: boolean): string[] => shownCategories(l, hide).shown.map(c => c.id);
 

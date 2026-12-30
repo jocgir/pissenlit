@@ -2,12 +2,12 @@
 // sort. The system's share menu opens it too (main.ts).
 import type { ListView, PageRead } from '../../shared/api.ts';
 import { addressIn, importAddress, importHash } from '../../shared/address.ts';
-import { LIMITS, UNKNOWN } from '../../shared/dream.ts';
+import { isLocked, LIMITS, UNKNOWN } from '../../shared/dream.ts';
 import { $, app, busy, esc, oops, val } from './dom.ts';
 import { api } from './api.ts';
 import { device } from './device.ts';
 import { dropHint, takePhotos } from './drop.ts';
-import { plant, sinceFields, sinceValue, syncSince } from './form.ts';
+import { audienceField, audienceValue, plant, sinceFields, sinceValue, syncSince } from './form.ts';
 import { bindNew, categoryOptions } from './category.ts';
 import { h, tx } from './lang.ts';
 import { footer, top } from './layout.ts';
@@ -17,7 +17,7 @@ import { bindPaste, pasteButton } from './paste.ts';
 import { shrink } from './photo.ts';
 import { navLinks, needSession } from './session.ts';
 import { load, MINE } from './store.ts';
-import { drawingsOf, picture } from './words.ts';
+import { drawingsOf, firstAudience, picture } from './words.ts';
 
 export async function viewLink(): Promise<void> {
   const s = await needSession();
@@ -58,7 +58,7 @@ function found(page: PageRead, list: ListView): void {
   $('#found').innerHTML =
     `<div class="dream"><div><div class="ph" id="shot"></div><label class="btn ghost file mt">${h('link.otherPhoto')}<input type="file" id="other" accept="image/*"></label>${dropHint()}</div>
   <form id="foundForm">${page.blocked ? `<p class="notice">${h('link.blocked')}</p>` : ''}<label class="f" for="title">${h('form.title')}</label><input type="text" id="title" required maxlength="${LIMITS.title}" value="${esc(page.title)}">
-  <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(list, page.category)}</select>${sinceFields(UNKNOWN)}<p class="hint url">${esc(page.site)}</p>
+  <label class="f" for="category">${h('form.category')}</label><select id="category">${categoryOptions(list, page.category)}</select>${sinceFields(UNKNOWN)}${audienceField(list, firstAudience(list))}<p class="hint url">${esc(page.site)}</p>
   <div class="row mt"><button class="btn">${h('form.plant')}</button><button class="btn ghost" value="keep">${h('link.keep')}</button></div></form></div>`;
   /** The page's photo, straight from its site and without saying where it is asked from; a drawing when it does not come. */
   const show = (): void => {
@@ -78,6 +78,10 @@ function found(page: PageRead, list: ListView): void {
   f.oninput = syncSince;
   bindNew($('#category'), list);
   $('#category').onchange = () => {
+    // Nobody sees what is in a locked category; out of it again, the dream is not made visible for that.
+    const apart = isLocked(val('#category'));
+    $('#audience').hidden = apart;
+    if (apart) $<HTMLInputElement>('#a-private').checked = true;
     if (!photo && !image) show();
   };
   $<HTMLInputElement>('#other').onchange = async e => {
@@ -102,6 +106,7 @@ function found(page: PageRead, list: ListView): void {
           url: page.url,
           photoUrl: photo ? null : page.image,
           inbox: b.value === 'keep',
+          audience: audienceValue(),
         },
         photo ? [photo] : [],
         () => {},

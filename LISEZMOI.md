@@ -27,7 +27,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
   descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
-  privés, et rend visibles ceux qu'on choisit. « Voir comme… » montre ce qu'une personne voit vraiment.
+  privés, et rend visibles ceux qu'on choisit. Une
+  case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
+  « Voir comme… » montre ce qu'une personne voit vraiment.
 - **Des catégories verrouillées** (facultatif) : toute catégorie peut se verrouiller. Ses rêves et son nom sont chiffrés sur
   l'appareil, derrière une seule porte pour toutes, le jardin; une fois ouvertes, ce sont des catégories comme les autres.
   Voir plus bas.
@@ -42,7 +44,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 | pour certaines personnes | oui | non | oui | non |
 | privé, à trier ou supprimé | oui | non | non | non |
 
-Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement. Seul le propriétaire peut modifier. Le journal ne part jamais vers quelqu'un d'autre. La composition d'un groupe est lue à
+Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement, rêve par rêve ou par cette case, qui ne change aucun rêve déjà là. Le serveur garde privé ce qui ne dit pas qui peut le voir; ce qui sort d'une catégorie verrouillée est privé, quoi que dise la case. Seul le propriétaire peut modifier. Le journal ne part jamais vers quelqu'un d'autre. La composition d'un groupe est lue à
 chaque requête : qui le quitte perd l'accès. Les règles sont dans [server/access.ts](server/access.ts), testées dans
 [test/api.test.mjs](test/api.test.mjs).
 
