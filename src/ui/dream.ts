@@ -23,6 +23,8 @@ import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, t
 const NOT_ASKED: Draft = { done: false, dOn: '', dThanks: '', dMemory: '' };
 /** The photos on their way: one lot after the other. */
 let sending: Promise<void> = Promise.resolve();
+/** How many lots are not over. */
+let lots = 0;
 /** Draws the page again with what was being typed. */
 function keeping(redraw: () => void): void {
   const typed = $$<HTMLInputElement>('.add :is(input, textarea)').map(e => [e.closest('form')!.id, e.value]);
@@ -33,10 +35,16 @@ function keeping(redraw: () => void): void {
   }
 }
 
-/** Shows these photos in the big frame, or the dream's drawing without any. */
-function show(d: Dream, photos: Photo[]): void {
+/** Shows these photos in the big frame, or the dream's drawing without any; `stay`: the same ones, from where they were. */
+function show(d: Dream, photos: Photo[], stay = false): void {
   const big = $('#big');
-  if (photos.length) gallery(big, photos);
+  if (photos.length)
+    gallery(big, photos, {
+      stay,
+      busy: () => lots > 0 || !!$<HTMLDetailsElement>('#arrange')?.open,
+      // One of a locked category, until it is decrypted.
+      closed: p => inGarden(d) && !p.url.startsWith('blob:'),
+    });
   else big.innerHTML = `<div class="ph">${picture(cover(d))}</div>`;
 }
 /** Turns the big picture to the first of other photos, as the tiles do, then shows them all. */
@@ -167,7 +175,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       if (!x || !$('#big')?.isConnected || $('main').dataset.of !== mark) return;
       const by = new Map([...x.photos, ...x.memoryPhotos].map(y => [y.id, y.url]));
       for (const y of [...d.photos, ...d.memoryPhotos]) y.url = by.get(y.id) ?? y.url;
-      show(d, shown(d));
+      show(d, shown(d), true);
       if (own) arrange($('#arrange'), d, shown(d), arranged);
     });
   if ($('#flip'))
@@ -203,6 +211,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
     input.value = '';
     if (!files.length) return;
     // Those added meanwhile wait for their turn.
+    lots++;
     sending = sending.then(() =>
       busy(null, async () => {
         const { dream, failed } = await sendPhotos(d.id, kind, files);
@@ -212,6 +221,8 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
           else keeping(() => again(dream));
         }
         if (failed) toast(failed, 8000, true);
+      }).finally(() => {
+        lots--;
       }),
     );
   };
