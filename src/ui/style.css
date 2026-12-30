@@ -953,6 +953,7 @@ dialog[data-over] {
 /* The theme: there for who looks for it. */
 #oddsTheme {
   width: auto;
+  min-width: 120px;
   max-width: 100%;
   min-height: 44px;
   padding-block: 4px;
@@ -964,6 +965,7 @@ dialog[data-over] {
 }
 .likely select {
   width: auto;
+  min-width: 160px;
   max-width: 100%;
 }
 /* The picture of an answer: a tile, as the photos are. */
