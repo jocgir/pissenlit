@@ -86,7 +86,8 @@ test('one is changed, one removed, and photos go to the one chosen', { skip }, a
   const two = (await wire.call('POST', `/dreams/${id}/times`, JSON.parse('{"on":"~2022","memory":"deux"}'))).times[0].id;
   await wire.bytes(`/dreams/${id}/photo/memory`, new Uint8Array(PNG));
   await open('d=' + id, '#times');
-  await page(`q('[data-time-edit="${two}"]').click(); await until(() => q('dialog #dMemory')); type('#dMemory', 'deux, corrigé'); ${blow}`);
+  await page(`q('[data-field="memory:${two}"] [data-edit]').click(); await until(() => q('.inplace')); type('.inplace textarea', 'deux, corrigé');
+    q('.inplace [data-save]').click(); await until(() => !q('.inplace')); await settled()`);
   assert.deepEqual(
     said(await find('Dormir dehors')),
     [

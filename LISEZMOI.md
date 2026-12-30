@@ -11,6 +11,12 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années ou de mois,
   l'enfance, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, un jour, ou quelques mots à soi), de petites étapes,
   mises en ordre par glisser-déposer.
+- **Modifié là où on le lit** : sur la page d'un rêve, son propriétaire touche ce qu'il veut changer. Un texte s'ouvre à sa
+  place, un choix dans un petit panneau juste dessous; quitter le champ enregistre, ou Entrée sur une seule ligne, Échap remet ce qui était là,
+  et « Enregistré » permet d'annuler. Qui le voit, un passage vers ou depuis une catégorie verrouillée et la suppression demandent
+  d'abord. Un doigt qui défile ou qui glisse, une sélection, un lien ou une photo déposée n'ouvrent rien. Ce qui n'a pas pu être
+  enregistré reste là, et dit pourquoi; ce qu'un autre appareil a changé entre-temps est montré à côté, et jamais remplacé sans un
+  oui. Un nouveau rêve garde son formulaire.
 - **Des catégories à soi**, vingt au plus : un nom et un des dessins de l'app, puis les photos de ses rêves. Celles de l'app
   peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre par glisser-déposer, dans les
   réglages. Supprimer une des siennes déplace d'abord

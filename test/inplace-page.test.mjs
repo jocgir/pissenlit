@@ -1,0 +1,423 @@
+// A dream changed where it is read: a text, a choice, a step, a note, a time; by the mouse, a finger, the keyboard. What must
+// never open anything; what is typed, never lost; another device, never erased without a word; a locked dream, never in clear.
+import { after, before, beforeEach, test } from 'node:test';
+import assert from 'node:assert/strict';
+import './keys.mjs';
+import { cdp, drag, page, PNG, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
+import { startApp } from './server.mjs';
+import { center, glide, middle, touch } from './touch.mjs';
+import { buildUi } from './ui.mjs';
+import { TOKEN_HEADER } from '../shared/garden.ts';
+import { newCode } from '../src/ui/garden/crypto.ts';
+import { createGarden } from '../src/ui/garden/vault.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const PASS = 'quatre canards sous la pluie';
+const WHY = 'Pour la lumière.\nEt le silence.';
+let app, site, id, note, dir;
+async function send(method, path, body, token) {
+  const r = await fetch(app.base + '/api' + path, {
+    method,
+    headers: { cookie: 'pl_session=t-jules', ...(token ? { [TOKEN_HEADER]: token } : {}) },
+    body,
+  });
+  assert.ok(r.ok, `${method} ${path}: ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+const wire = {
+  call: async (m, p, b, t) => JSON.parse(Buffer.from(await send(m, p, b === undefined ? undefined : JSON.stringify(b), t)).toString()),
+  bytes: (p, b, t) => send(b ? 'PUT' : 'GET', p, b, t),
+};
+const { call } = wire;
+const now = async (of = id) => (await call('GET', '/list')).dreams.find(d => d.id === of);
+
+before(async () => {
+  await buildUi();
+  if (skip) return;
+  app = await startApp(
+    ['jules', 'fanny'],
+    `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
+    INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW);`,
+  );
+  site = app.base.replace('127.0.0.1', 'localhost');
+  await call('GET', '/list');
+  const g = await createGarden(wire, { get: () => 0, set: () => {} }, PASS, newCode());
+  for (const title of ['Secret', 'Caché'])
+    await g.save(null, 0, { title, text: 'premier texte', status: 'someday', created: '2026-01-02T03:04:05.000Z' }, []);
+  dir = mkdtempSync(join(tmpdir(), 'pissenlit-inplace-'));
+  writeFileSync(join(dir, 'a.png'), PNG);
+  await startChrome(site, 't-jules');
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+});
+after(async () => {
+  await stopChrome();
+  app?.stop();
+  if (dir) rmSync(dir, { recursive: true, force: true });
+});
+const size = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: width < 700 });
+const open = (of = id) => visit(`${site}/?${Math.random()}#d=${of}`, '.dream', '[data-field=title]');
+beforeEach(async () => {
+  if (skip) return;
+  await cdp('Storage.clearDataForOrigin', { origin: site, storageTypes: 'local_storage' });
+  await cdp('Network.setCookie', { name: 'lang', value: 'fr', url: site });
+  await size(375, 667);
+  const d = await call('POST', '/dreams', {
+    title: 'Un phare',
+    category: 'travel',
+    since: { kind: 'unknown' },
+    why: WHY,
+    url: 'https://exemple.test/phare',
+    steps: [
+      { text: 'Choisir', done: false },
+      { text: 'Partir', done: false },
+    ],
+    note: 'Première note',
+  });
+  id = d.id;
+  if (!d.own.notes.length) await call('POST', `/dreams/${id}/notes`, { text: 'Première note' });
+  note = (await now()).own.notes[0].id;
+  await open();
+});
+
+const at = key => `[...document.querySelectorAll('[data-field]')].find(e => e.dataset.field.startsWith(${JSON.stringify(key)}))`;
+const says = key => `${at(key)}.querySelector('[data-says]')`;
+/** What is open: the field's key, or null. */
+const opened = () => page("return q('.inplace')?.closest('[data-field]').dataset.field ?? null");
+/** Opens one by its pencil, as the keyboard does. */
+const pen = key =>
+  page(`(await until(() => ${at(key)}?.querySelector('[data-edit]'))).click(); await until(() => ${at(key)}.querySelector('.inplace'))`);
+const put = (key, v) =>
+  page(
+    `const t = ${at(key)}.querySelector('textarea'); t.value = ${JSON.stringify(v)}; t.dispatchEvent(new Event('input', { bubbles: true }))`,
+  );
+const shut = () => page("await until(() => !q('.inplace')); await settled()");
+const toast = words => page(`await until(() => q('#toast').matches('.on') && q('#toast').textContent.includes(${JSON.stringify(words)}))`);
+const KEYS = { Enter: 13, Escape: 27, Tab: 9 };
+async function key(k, modifiers = 0) {
+  const x = { key: k, code: k, windowsVirtualKeyCode: KEYS[k], modifiers, ...(k === 'Enter' && !modifiers ? { text: '\r' } : {}) };
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', ...x });
+  await cdp('Input.dispatchKeyEvent', { type: 'keyUp', ...x });
+}
+const mouse = (type, { x, y }, n = 1) =>
+  cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: n });
+async function click(on) {
+  await center(on);
+  const p = await middle(on);
+  await mouse('mousePressed', p);
+  await mouse('mouseReleased', p);
+}
+async function finger(on) {
+  await center(on);
+  await touch('touchStart', await middle(on));
+  await touch('touchEnd');
+  await sleep(150);
+}
+const stored = () => page('return JSON.stringify([{ ...localStorage }, { ...sessionStorage }])');
+/** The next requests with these words fail, as without a network. */
+const cut = words =>
+  page(
+    `window.real ??= window.fetch; window.fetch = (u, o) => String(u).includes(${JSON.stringify(words)}) && o?.method !== 'GET' && o?.method ? Promise.reject(new TypeError('x')) : real(u, o)`,
+  );
+
+test('a title, by the mouse: typed in its own place, saved by Enter; « Undo » puts it back', { skip }, async () => {
+  await size(1200, 850);
+  await center(says('title'));
+  const was = await page(
+    `const r = ${says('title')}.getBoundingClientRect(), s = getComputedStyle(${says('title')}); return [r.x, r.y, s.fontSize]`,
+  );
+  await click(says('title'));
+  await page("await until(() => document.activeElement.matches('.inplace textarea'))");
+  const is = await page(
+    "const t = q('.inplace textarea'), s = getComputedStyle(t), r = t.getBoundingClientRect(); return [r.x + parseFloat(s.paddingLeft), r.y + parseFloat(s.paddingTop), s.fontSize]",
+  );
+  assert.ok(Math.abs(was[0] - is[0]) < 2 && Math.abs(was[1] - is[1]) < 4, `${was} ${is}`);
+  assert.equal(is[2], was[2]);
+  await put('title', 'Un phare\n breton ');
+  await key('Enter');
+  await shut();
+  assert.equal(await page(`return ${says('title')}.textContent`), 'Un phare breton');
+  assert.equal((await now()).title, 'Un phare breton');
+  await toast('Enregistré');
+  await page("q('#toast button').click()");
+  await toast('comme avant');
+  assert.equal((await now()).title, 'Un phare');
+  assert.equal(await page(`return ${says('title')}.textContent`), 'Un phare');
+});
+
+test('Escape gives back what was there; an empty title is not one', { skip }, async () => {
+  await pen('title');
+  await put('title', 'Autre');
+  await key('Escape');
+  await shut();
+  assert.equal(await page(`return ${says('title')}.textContent`), 'Un phare');
+  assert.equal(await page(`return document.activeElement === ${at('title')}.querySelector('[data-edit]')`), true, 'the keyboard goes back');
+  await pen('title');
+  await put('title', '  ');
+  await key('Enter');
+  await page("await until(() => q('.inplace .err'))");
+  assert.equal(await opened(), 'title');
+  assert.equal((await now()).title, 'Un phare');
+});
+
+test('several lines: Enter makes one, leaving saves; emptied, it can be said again', { skip }, async () => {
+  await pen('why');
+  await key('Enter');
+  assert.equal(await opened(), 'why');
+  await put('why', 'Un\nDeux');
+  await key('Tab');
+  await key('Tab');
+  await key('Tab');
+  await shut();
+  assert.equal((await now()).why, 'Un\nDeux');
+  await pen('why');
+  await put('why', '');
+  await key('Enter', 2);
+  await shut();
+  assert.equal((await now()).why ?? '', '');
+  assert.match(await page(`return ${at('why')}.textContent`), /^\+ /);
+  await finger(`${at('why')}.querySelector('.more')`);
+  assert.equal(await opened(), 'why');
+});
+
+test('a choice is saved as it is made; from key to key, only by Enter', { skip }, async () => {
+  await pen('status');
+  await click("q('.inplace [value=planned]').closest('label')");
+  await shut();
+  assert.equal((await now()).status, 'planned');
+  await pen('status');
+  await page(
+    "const r = q('.inplace [value=ongoing]'); r.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); r.click(); await wait(150)",
+  );
+  assert.equal(await opened(), 'status');
+  await key('Enter');
+  await shut();
+  assert.equal((await now()).status, 'ongoing');
+  await pen('category');
+  await click("q('.inplace [value=joy]').closest('label')");
+  await shut();
+  const d = await now();
+  assert.deepEqual([d.category, d.title, d.why], ['joy', 'Un phare', WHY]);
+  await pen('since');
+  await click("q('.inplace [value=childhood]')?.closest('label') ?? q('.inplace select')");
+  if (await opened())
+    await page(
+      "const s = q('.inplace select'); s.value = 'childhood'; s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); if (q('.inplace')) q('.inplace [data-save]').click()",
+    );
+  await shut();
+  assert.equal((await now()).since.kind, 'childhood');
+});
+
+test('a step, a note, and the box that ticks', { skip }, async () => {
+  await finger(says('step:0'));
+  assert.equal(await opened(), 'step:0:Choisir');
+  await put('step:0', 'Choisir le mois');
+  await key('Enter');
+  await shut();
+  await page("q('[data-step]').click(); await settled()");
+  assert.deepEqual((await now()).steps, [
+    { text: 'Choisir le mois', done: true },
+    { text: 'Partir', done: false },
+  ]);
+  await pen('note:');
+  await put('note:', 'Note revue');
+  await page("q('.inplace [data-save]').click()");
+  await shut();
+  const { notes } = (await now()).own;
+  assert.deepEqual([notes.length, notes[0].id, notes[0].text], [1, note, 'Note revue']);
+});
+
+test('the memory of a dream come true: its day, thanks to whom, the words', { skip }, async () => {
+  await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', memory: 'Le vent' });
+  await open();
+  await pen('memory:');
+  await put('memory:', 'Le vent\ntoute la nuit');
+  await page("q('.inplace [data-save]').click()");
+  await shut();
+  await pen('thanks:');
+  await put('thanks:', 'Noa');
+  await key('Enter');
+  await shut();
+  const [t] = (await now()).times;
+  assert.deepEqual([t.on, t.thanks, t.memory], ['2020-05', 'Noa', 'Le vent\ntoute la nuit']);
+});
+
+test('a finger opens a text; one that slides, scrolls, or stays does not, nor one that lets go of a selection', { skip }, async () => {
+  await finger(says('why'));
+  assert.equal(await opened(), 'why');
+  await page("q('.inplace [data-no]').click()");
+  await shut();
+  for (const [dx, dy] of [
+    [-40, 0],
+    [0, -120],
+  ]) {
+    await center(says('why'));
+    const a = await middle(says('why'));
+    await touch('touchStart', a);
+    await glide(p => touch('touchMove', p), a, { x: a.x + dx, y: a.y + dy });
+    await touch('touchEnd');
+    await sleep(200);
+    assert.equal(await opened(), null, `${dx} ${dy}`);
+  }
+  await center(says('why'));
+  await touch('touchStart', await middle(says('why')));
+  await sleep(700);
+  await touch('touchEnd');
+  await sleep(200);
+  assert.equal(await opened(), null, 'held');
+});
+
+test('the mouse that selects, a link, a photo let go there: nothing opens', { skip }, async () => {
+  await size(1200, 850);
+  await center(says('why'));
+  const r = await page(`const p = ${says('why')}.getBoundingClientRect(); return { x: p.x + 3, y: p.y + 12 }`);
+  await mouse('mousePressed', r);
+  await glide(p => cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', ...p, button: 'left', buttons: 1 }), r, { x: r.x + 90, y: r.y });
+  await mouse('mouseReleased', { x: r.x + 90, y: r.y });
+  await sleep(100);
+  assert.ok(await page('return getSelection().toString().length > 2'), 'selected');
+  assert.equal(await opened(), null);
+  await click(says('title'));
+  await sleep(100);
+  assert.equal(await opened(), null, 'the click that lets go of a selection');
+  await page("getSelection().removeAllRanges(); q('.url a').addEventListener('click', e => e.preventDefault())");
+  await click("q('.url a')");
+  assert.equal(await opened(), null);
+  await drag('h1', { files: [join(dir, 'a.png')] });
+  await page("await until(() => q('#big img')); await settled()");
+  assert.equal(await opened(), null);
+  assert.equal((await now()).photos.length, 1);
+});
+
+test('refused: the words stay, and why; sent again, they are saved', { skip }, async () => {
+  await cut('/dreams/');
+  await pen('why');
+  await put('why', 'à ne pas perdre');
+  await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  assert.equal(await page("return q('.inplace textarea').value"), 'à ne pas perdre');
+  assert.equal((await now()).why, WHY);
+  // The page loaded again, without a network still.
+  await open();
+  assert.equal(await page("return (await until(() => q('.inplace textarea'))).value"), 'à ne pas perdre');
+  await page("q('.inplace [data-save]').click()");
+  await shut();
+  assert.equal((await now()).why, 'à ne pas perdre');
+  assert.doesNotMatch(await stored(), /à ne pas perdre/);
+});
+
+test('the page left while typing: saved on the way; refused, it waits on the dream’s page', { skip }, async () => {
+  await pen('title');
+  await put('title', 'Parti');
+  await page("location.hash = 'c=travel'; await until(() => q('.list')); await settled()");
+  assert.equal((await now()).title, 'Parti');
+  await open();
+  await pen('title');
+  await put('title', 'Resté');
+  await cut('/dreams/');
+  await page("location.hash = 'c=travel'; await until(() => q('.list'))");
+  await toast('');
+  await page(`window.fetch = real; location.hash = 'd=${id}'; await until(() => q('.inplace textarea')?.value === 'Resté')`);
+  await page("q('.inplace [data-save]').click()");
+  await shut();
+  assert.equal((await now()).title, 'Resté');
+});
+
+test('changed on another device meanwhile: both are shown, and a button chooses; elsewhere in the dream, both stay', { skip }, async () => {
+  await pen('title');
+  await call('PUT', '/dreams/' + id, { title: 'Ailleurs', why: 'Autre raison' });
+  await put('title', 'Ici');
+  await key('Enter');
+  await page("await until(() => q('.inplace .err'))");
+  assert.match(await page("return q('.inplace').textContent"), /Ailleurs/);
+  assert.equal((await now()).title, 'Ailleurs');
+  await page("q('.inplace [data-no]').click()");
+  await shut();
+  assert.equal(await page(`return ${says('title')}.textContent`), 'Ailleurs');
+  await pen('title');
+  await call('PUT', '/dreams/' + id, { title: 'Encore ailleurs' });
+  await put('title', 'Ici');
+  await key('Enter');
+  await page("await until(() => q('.inplace .err')); q('.inplace [data-save]').click()");
+  await shut();
+  assert.equal((await now()).title, 'Ici');
+  await call('PUT', '/dreams/' + id, { url: 'https://exemple.test/autre' });
+  await pen('why');
+  await put('why', 'Les deux');
+  await page("q('.inplace [data-save]').click()");
+  await shut();
+  const d = await now();
+  assert.deepEqual([d.title, d.why, d.url], ['Ici', 'Les deux', 'https://exemple.test/autre']);
+});
+
+test('who sees it: only by its button; deleted: only once it is confirmed', { skip }, async () => {
+  await pen('seen');
+  await page("const r = q('.inplace [value=list]'); r.click(); await wait(100)");
+  await page("q('main').click(); q('.pen').focus(); await wait(300)");
+  assert.equal(await opened(), 'seen');
+  assert.equal((await now()).own.audience, 'private');
+  await page("q('.inplace [data-save]').click()");
+  await shut();
+  assert.equal((await now()).own.audience, 'list');
+  await page("window.confirm = m => { window.said = m; return false; }; q('#remove').click(); await wait(200)");
+  assert.match(await page('return said'), /Un phare.*30/);
+  assert.ok(await now());
+  await page("window.confirm = () => true; q('#remove').click(); await until(() => !q('.dream')); await settled()");
+  assert.equal(await now(), undefined);
+});
+
+const enter = `await until(() => q('#gPass')); q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret'));`;
+test('a locked dream: nothing in clear, and what is being typed as the garden closes comes back', { skip }, async () => {
+  await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
+  await page(`${enter} entry('Secret').click(); await until(() => q('.dream'))`);
+  await pen('why');
+  await put('why', 'mots défendus');
+  assert.doesNotMatch(await stored(), /défendus|Secret/);
+  await page("q('[data-shut]').click(); await until(() => q('#gPass')); await settled()");
+  assert.doesNotMatch(await stored(), /défendus|Secret/);
+  assert.doesNotMatch(await page('return document.documentElement.outerHTML'), /défendus/);
+  // The door gives back the page it was closed on.
+  await page(
+    `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('.dream') && (q('.inplace textarea')?.value === 'mots défendus' || ${says('why')}.textContent === 'mots défendus'))`,
+  );
+  await page("q('.inplace [data-save]')?.click()");
+  await shut();
+  assert.equal(await page(`return ${says('why')}.textContent`), 'mots défendus');
+  await page(`location.hash = 'c=garden'; await until(() => entry('Secret'))`);
+  await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
+  await page(`${enter} entry('Secret').click(); await until(() => ${says('why')}?.textContent === 'mots défendus')`);
+  assert.doesNotMatch(await stored(), /défendus|Secret/);
+});
+
+test('into a locked category: asked first, and nothing of it stays in this browser', { skip }, async () => {
+  await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
+  await page(`${enter} location.hash = 'd=${id}'; await until(() => q('.dream'))`);
+  await page('window.confirm = m => { (window.asks ??= []).push(m); return false; }');
+  await pen('category');
+  await click("q('.inplace [value=garden]').closest('label')");
+  await page('await wait(400); await settled()');
+  // Asked by a question of the browser, or by one of the page.
+  if (await page("return !!q('dialog[open]')")) await page("(q('dialog [data-no]') ?? q('dialog .ghost')).click(); await wait(200)");
+  else assert.ok(await page('return window.asks?.length'), 'asked');
+  assert.equal((await now()).category, 'travel');
+});
+
+test('in the twelve languages, on a phone: nothing sticks out, read or being changed', { skip }, async () => {
+  for (const lang of ['fr', 'en', 'es', 'de', 'it', 'pt', 'ht', 'ru', 'zh', 'ja', 'ko', 'hi']) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    await open();
+    const wide = 'document.documentElement.scrollWidth';
+    assert.equal(await page(`return ${wide}`), 375, lang);
+    for (const k of ['title', 'since', 'due', 'seen']) {
+      await pen(k);
+      assert.equal(await page(`return ${wide}`), 375, `${lang} ${k}`);
+      const out = await page(
+        "return [...document.querySelectorAll('.inplace button')].filter(b => b.getBoundingClientRect().right > 375 || !b.textContent.trim()).length",
+      );
+      assert.equal(out, 0, `${lang} ${k}`);
+      await page("q('.inplace [data-no]').click(); await until(() => !q('.inplace'))");
+    }
+    assert.ok(await page("return [...document.querySelectorAll('.pen')].every(b => b.getAttribute('aria-label').length > 2)"), lang);
+  }
+});

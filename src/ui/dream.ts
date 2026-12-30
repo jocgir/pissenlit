@@ -1,6 +1,6 @@
 // A dream's page: its picture, since when, its steps, its discussion (talk.ts); for its owner, the journal, who sees it, and the
 // day it comes true. Its owner changes each thing where it is read (fields.ts).
-import type { Dream, ListView, Photo } from '../../shared/api.ts';
+import type { Dream, ListView, Photo, Step } from '../../shared/api.ts';
 import { LIMITS, memories, placeIn, toCome, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, oops, toast } from './dom.ts';
 import { dropHint, pastePhoto, settle, takePhotos } from './drop.ts';
@@ -341,8 +341,9 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
                 return l.map((s, i) => (i === n ? { ...s, done: next[at].done } : s));
               }),
             );
-          // Another device's steps came with it.
-          if (JSON.stringify(x.steps.map(s => s.text)) !== JSON.stringify(d.steps.map(s => s.text))) again(x);
+          const texts = (l: Step[]): string => JSON.stringify(l.map(s => s.text));
+          // Another device's steps came with it; not while others of these are on their way, which will say it.
+          if (texts(x.steps) !== texts(next) && texts(d.steps) === texts(next)) again(x);
         } catch (e) {
           c.checked = !c.checked;
           d.steps = d.steps.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
