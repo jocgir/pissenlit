@@ -1,6 +1,7 @@
 // Photos, made lighter in the page before they are sent, one by one: each is saved or refused on its own. Drawn again,
 // they also lose where they were taken (EXIF). A GIF that moves is not drawn again, which would stop it: it only loses what it
-// says besides its pictures; too heavy for that, it becomes a short video (lighter.ts). An animated PNG or WebP is, and stays on its first frame.
+// says besides its pictures; too heavy for that, it becomes a short video (lighter.ts). An
+// animated WebP or PNG always does.
 import type { Dream } from '../../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../../shared/dream.ts';
 import { imageType, readGif } from '../../shared/image.ts';
@@ -9,6 +10,7 @@ import { $, toast } from './dom.ts';
 import { during } from './garden/lock.ts';
 import { onClose } from './garden/open.ts';
 import { h, tx } from './lang.ts';
+import { readMoving } from './moving.ts';
 import { setPhoto } from './store.ts';
 
 /** From the finest to the lightest: the longest side, and the JPEG quality. */
@@ -27,37 +29,65 @@ export const isHeic = async (f: Blob): Promise<boolean> =>
       .text()
       .catch(() => ''),
   );
+/** An image, opened: not drawn whole first, which for a very large one takes more memory than a phone has. */
+async function opened(f: Blob): Promise<HTMLImageElement> {
+  const img = new Image(),
+    url = URL.createObjectURL(f);
+  try {
+    await new Promise((yes, no) => {
+      img.onload = yes;
+      img.onerror = no;
+      img.src = url;
+    });
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error('no size');
+    return img;
+  } catch {
+    throw new Error(tx((await isHeic(f)) ? 'photo.heic' : 'photo.unreadable'));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 /** Whether this browser opens an image. */
 export const readable = (f: Blob): Promise<boolean> =>
-  createImageBitmap(f).then(
-    i => {
-      i.close();
-      return true;
-    },
+  opened(f).then(
+    () => true,
     () => false,
   );
+/** Something was drawn: a device short of memory may leave a canvas empty, and that is no photo. */
+function drawnOn(c: HTMLCanvasElement): boolean {
+  const s = document.createElement('canvas');
+  s.width = s.height = 32;
+  const x = s.getContext('2d', { willReadFrequently: true })!;
+  x.drawImage(c, 0, 0, 32, 32);
+  return x.getImageData(0, 0, 32, 32).data.some((v, i) => i % 4 === 3 && v);
+}
 /** A photo made lighter: the finest that fits in LIMITS.photoTarget, or the lightest when none does. */
 export async function shrink(file: Blob): Promise<Blob> {
-  const img = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(async () => {
-    throw new Error(tx((await isHeic(file)) ? 'photo.heic' : 'photo.unreadable'));
-  });
-  const c = document.createElement('canvas');
+  const img = await opened(file),
+    c = document.createElement('canvas');
   let best: Blob | null = null;
   for (const [side, quality] of TRIES) {
-    const scale = Math.min(1, side / Math.max(img.width, img.height));
-    c.width = Math.max(1, Math.round(img.width * scale));
-    c.height = Math.max(1, Math.round(img.height * scale));
-    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const x = c.getContext('2d')!;
+    x.drawImage(img, 0, 0, c.width, c.height);
+    if (!best && !drawnOn(c)) throw new Error(tx('photo.unreadable'));
+    // White behind what is transparent, which a JPEG would make black.
+    x.globalCompositeOperation = 'destination-over';
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, c.width, c.height);
     const b = await new Promise<Blob | null>(res => c.toBlob(res, 'image/jpeg', quality));
     if (b && (!best || b.size < best.size)) best = b;
     if (best && best.size <= LIMITS.photoTarget) break;
   }
-  img.close();
+  // Safari keeps a canvas's memory until it is small.
+  c.width = c.height = 0;
   if (!best || best.size > LIMITS.photoBytes) throw new Error(tx('photo.tooBig'));
   return best;
 }
 
-/** Whether a GIF too heavy to be kept may be made lighter here: not in every browser. */
+/** Whether an image that moves may be made a video here: not in every browser. */
 export const mayLighten = (bytes: number): boolean => typeof VideoEncoder !== 'undefined' && bytes <= LIMITS.heavyBytes;
 /** Back on the page: what the browser does for it may have been taken away in the background. */
 const shown = (stop: AbortSignal): Promise<void> =>
@@ -76,8 +106,8 @@ class Shut extends Error {}
 let making: AbortController | undefined;
 onClose(() => making?.abort(new Shut(tx('garden.closed'))));
 /** Made lighter, saying how far it is, over everything; Heavy when it cannot be, or is given up. */
-async function lightened(gif: Uint8Array): Promise<Blob> {
-  if (!mayLighten(gif.length)) throw new Heavy();
+async function lightened(gif: Uint8Array, kind: 'gif' | 'other'): Promise<Blob> {
+  if (!mayLighten(gif.length)) throw new Heavy(kind);
   const stop = (making = new AbortController()),
     g = document.createElement('dialog');
   g.innerHTML = `<p role="status">${h('photos.lightening')}</p><progress max="1" value="0" aria-label="${h('photos.lightening')}"></progress><div class="row mt"><button type="button" class="btn ghost">${h('common.cancel')}</button></div>`;
@@ -107,8 +137,8 @@ async function lightened(gif: Uint8Array): Promise<Blob> {
     }
   } catch (e) {
     if (e instanceof Shut) throw e;
-    console.info('gif:', (e as Error).message);
-    throw new Heavy();
+    console.info('moving:', (e as Error).message);
+    throw new Heavy(kind);
   } finally {
     clearTimeout(late);
     document.removeEventListener('visibilitychange', left);
@@ -117,27 +147,32 @@ async function lightened(gif: Uint8Array): Promise<Blob> {
   }
 }
 
-/** A GIF that moves, too heavy to be kept so. */
+/** One that moves, and cannot be kept so: a GIF too heavy, or one of the others. */
 class Heavy extends Error {}
 /** What is sent of an image: a GIF that moves as it is, or as a short video; or else a lighter photo. */
 async function ready(f: Blob): Promise<Blob> {
   const type = imageType(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
   // One already made so: it goes as it is.
   if (type === 'image/jpeg' && f.size <= LIMITS.photoBytes && readMovie(new Uint8Array(await f.arrayBuffer()))) return f;
-  // Only a GIF is read whole, however heavy.
+  if ((type === 'image/webp' || type === 'image/png') && f.size <= LIMITS.heavyBytes) {
+    const b = new Uint8Array(await f.arrayBuffer());
+    if (readMoving(b)) return lightened(b, 'other');
+  }
+  // Only what may move is read whole.
   if (type !== 'image/gif') return shrink(f);
-  if (f.size > LIMITS.heavyBytes) throw new Heavy();
+  if (f.size > LIMITS.heavyBytes) throw new Heavy('gif');
   const gif = readGif(new Uint8Array(await f.arrayBuffer()));
   if (!gif || gif.frames < 2) return shrink(f);
-  if (!gif.fits) return lightened(gif.bytes);
+  if (!gif.fits) return lightened(gif.bytes, 'gif');
   return new Blob([gif.bytes], { type: 'image/gif' });
 }
-const stillInstead = (n: number): boolean => confirm(tx('photos.gifHeavy', { n }));
+const stillInstead = (all: Heavy[]): boolean =>
+  confirm(tx(all.every(e => e.message === 'gif') ? 'photos.gifHeavy' : 'photos.cannotMove', { n: all.length }));
 /** The same for one alone; null when it was too heavy to move, and its first frame is not wanted. */
 export const readyOne = (f: Blob): Promise<Blob | null> =>
   ready(f).catch(e => {
     if (!(e instanceof Heavy)) throw e;
-    return stillInstead(1) ? shrink(f) : null;
+    return stillInstead([e]) ? shrink(f) : null;
   });
 /** The same without asking: its first frame when it cannot move. */
 export const readyAnyhow = (f: Blob): Promise<Blob> => ready(f).catch(e => (e instanceof Heavy ? shrink(f) : Promise.reject(e)));
@@ -167,7 +202,7 @@ async function sendAll(
     lost = 0,
     shut: Shut | undefined,
     why = '';
-  const heavy: Blob[] = [];
+  const heavy = new Map<Blob, Heavy>();
   let n = 0;
   const send = async (f: Blob, make: (f: Blob) => Promise<Blob>): Promise<void> => {
     if (files.length > 1) toast(tx('photos.sending', { n: ++n, total: files.length }), 60_000);
@@ -178,7 +213,7 @@ async function sendAll(
     } catch (e) {
       if (e instanceof Heavy) {
         n--;
-        heavy.push(f);
+        heavy.set(f, e);
         return;
       }
       if (e instanceof Shut) shut = e;
@@ -188,10 +223,10 @@ async function sendAll(
   };
   for (const f of files) await send(f, ready);
   // Asked once the others are sent: they do not wait for the answer.
-  const stills = heavy.length && stillInstead(heavy.length) ? heavy : [];
+  const stills = heavy.size && stillInstead([...heavy.values()]) ? [...heavy.keys()] : [];
   for (const f of stills) await send(f, shrink);
   // Not wanted: it is not left to send either.
-  if (!stills.length) for (const f of heavy) sent?.(f);
+  if (!stills.length) for (const f of heavy.keys()) sent?.(f);
   if (files.length > 1) toast(tx('photos.added', { n: n - lost }));
   return { dream, failed: lost ? tx('photos.failed', { n: lost, why }) : '' };
 }

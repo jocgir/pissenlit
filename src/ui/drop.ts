@@ -7,6 +7,7 @@ import { device, isIpad } from './device.ts';
 import { addressIn } from '../../shared/address.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { imageType, readGif } from '../../shared/image.ts';
+import { readMoving } from './moving.ts';
 import { isHeic, mayLighten, readable } from './photo.ts';
 
 interface Zone {
@@ -83,8 +84,9 @@ async function fromWeb(el: HTMLElement, z: Zone, url: string): Promise<void> {
     const at = location.hash === page ? placeNow(el, z) : null;
     if (at) give(at, zones.get(at) ?? z, [new File([b], 'photo', { type: b.type })]);
     else notAdded(el, page);
-  } catch {
+  } catch (e) {
     if (!el.isConnected) notAdded(el, page);
+    else if ((e as Error).message === '413') warn(el, tx('photo.tooBig'));
     else warn(el, tx(device() === 'computer' ? 'drop.webRefused' : 'paste.photoAddress'));
   }
 }
@@ -143,8 +145,11 @@ async function original(src: string): Promise<Blob | null> {
 }
 /** The original in the place of the still picture that was pasted, if it moves; and what to say otherwise. */
 async function moving(src: string): Promise<{ gif: File } | { say: MessageKey | null }> {
-  const b = await original(src);
-  if (b && (await kindOf(b)) === 'image/gif') {
+  const b = await original(src),
+    kind = b && (await kindOf(b));
+  if (b && (kind === 'image/webp' || kind === 'image/png') && mayLighten(b.size) && readMoving(new Uint8Array(await b.arrayBuffer())))
+    return { gif: new File([b], 'photo', { type: kind }) };
+  if (b && kind === 'image/gif') {
     const g = readGif(new Uint8Array(await b.arrayBuffer()));
     if (g && g.frames > 1)
       return g.fits || mayLighten(b.size) ? { gif: new File([b], 'photo.gif', { type: 'image/gif' }) } : { say: 'paste.gifHeavy' };

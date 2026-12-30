@@ -1,9 +1,13 @@
-// Makes a GIF that is too heavy a short silent video, here in the page, for photo.ts, which loads this only then: read one picture
+// Makes a GIF that is too heavy, or an animated WebP or PNG, a short silent video, here in the page, for photo.ts, which loads this
+// only then: read one picture
 // at a time, since all of them at once would fill a phone's memory; made smaller, encoded in H.264 by the browser, and put after its
 // first picture as a JPEG (shared/movie.ts). No other server, no library.
 import { LIMITS } from '../../shared/dream.ts';
+import { imageType } from '../../shared/image.ts';
 import { movieHead, readMovie, readSettings } from '../../shared/movie.ts';
+import { readMoving, type Moving } from './moving.ts';
 
+export { readMoving };
 /** Why it cannot be done; the still picture is then offered. */
 export class Unable extends Error {}
 
@@ -286,12 +290,14 @@ const even = (n: number): number => Math.max(2, 2 * Math.round(n / 2));
 
 /** What it says while it works, from 0 to 1. */
 export type Progress = (done: number) => void;
-/** A GIF, lighter: the photo and its video, in one. Throws Unable, or the reason of `stop`. */
+/** An image that moves, lighter: the photo and its video, in one. Throws Unable, or the reason of `stop`. */
 export async function lighter(b: Uint8Array, stop?: AbortSignal, progress: Progress = () => {}): Promise<Uint8Array<ArrayBuffer>> {
-  const [W, H] = sizeOf(b);
+  const m = imageType(b) === 'image/gif' ? null : readMoving(b);
+  if (!m && imageType(b) !== 'image/gif') throw new Unable('does not move');
+  const [W, H] = m ? [m.width, m.height] : sizeOf(b);
   if (b.length > LIMITS.heavyBytes || !W || !H || W * H > LIMITS.heavyScreen) throw new Unable('too big');
   // What it holds, first: how long, and how many pictures, without drawing them.
-  const { times, whole } = timesOf(b);
+  const { times, whole } = m ? { times: timesIn(m), whole: true } : timesOf(b);
   if (!whole || times.length < 2 || times.length > LIMITS.heavyFrames || W * H * times.length > LIMITS.heavyPixels)
     throw new Unable('too long');
   const lasts = times.reduce((n, t) => n + t, 0) / 100;
@@ -306,7 +312,9 @@ export async function lighter(b: Uint8Array, stop?: AbortSignal, progress: Progr
     const w = even(W * scale),
       h = even(H * scale),
       bitrate = Math.round(Math.max(20_000, Math.min(bits, w * h * rate * 0.16)));
-    const made = await film(b, w, h, bitrate, rate, times.length, stop, p => progress((go + p) / (go + 1)));
+    const made = await film(m ? drawn(m, times) : drawnGif(b), W, H, w, h, bitrate, rate, times.length, stop, p =>
+      progress((go + p) / (go + 1)),
+    );
     if (made.length <= LIMITS.photoBytes) {
       // Exactly what the server will accept, or it is not sent.
       if (!readMovie(made)) throw new Unable('unread');
@@ -316,6 +324,39 @@ export async function lighter(b: Uint8Array, stop?: AbortSignal, progress: Progr
   }
   throw new Unable('still too heavy');
 }
+/** Draws the pictures one after the other on a canvas: how long each stays, and `draw` for those only drawn when they are wanted. */
+type Drawn = (on: CanvasRenderingContext2D) => AsyncGenerator<{ time: number; draw?: () => void }>;
+const drawnGif = (b: Uint8Array): Drawn =>
+  async function* (on) {
+    const [W, H] = sizeOf(b);
+    for (const p of pictures(b)) yield { time: p.time, draw: () => on.putImageData(new ImageData(p.rgba, W, H), 0, 0) };
+  };
+/** In hundredths of a second, without drifting from what they are in all. As browsers do, one that says next to nothing stays a tenth. */
+function timesIn(m: Moving): number[] {
+  let real = 0,
+    said = 0;
+  return m.parts.map(p => {
+    real += p.time <= 10 ? 100 : p.time;
+    const t = Math.max(1, Math.round(real / 10) - said);
+    said += t;
+    return t;
+  });
+}
+export const drawn = (m: Moving, times: number[]): Drawn =>
+  async function* (on) {
+    for (const [i, p] of m.parts.entries()) {
+      if (!p.w || !p.h || p.x + p.w > m.width || p.y + p.h > m.height) throw new Unable('broken');
+      const image = await createImageBitmap(p.image()),
+        before = p.after === 'back' ? on.getImageData(p.x, p.y, p.w, p.h) : null;
+      if (image.width !== p.w || image.height !== p.h) throw new Unable('broken');
+      if (!p.over) on.clearRect(p.x, p.y, p.w, p.h);
+      on.drawImage(image, p.x, p.y);
+      image.close();
+      yield { time: times[i] };
+      if (before) on.putImageData(before, p.x, p.y);
+      else if (p.after === 'empty') on.clearRect(p.x, p.y, p.w, p.h);
+    }
+  };
 /** How long each picture stays, read without drawing any; `whole`: nothing is cut in it. */
 function timesOf(b: Uint8Array): { times: number[]; whole: boolean } {
   const times: number[] = [],
@@ -338,7 +379,9 @@ function timesOf(b: Uint8Array): { times: number[]; whole: boolean } {
   return { times, whole: i <= b.length };
 }
 async function film(
-  b: Uint8Array,
+  source: Drawn,
+  W: number,
+  H: number,
   w: number,
   h: number,
   bitrate: number,
@@ -349,8 +392,7 @@ async function film(
 ): Promise<Uint8Array<ArrayBuffer>> {
   const config = await able(w, h, bitrate, rate);
   if (!config) throw new Unable('no encoder');
-  const [W, H] = sizeOf(b),
-    full = document.createElement('canvas'),
+  const full = document.createElement('canvas'),
     small = document.createElement('canvas');
   full.width = W;
   full.height = H;
@@ -378,13 +420,13 @@ async function film(
       due = 0,
       n = 0,
       seen = performance.now();
-    for (const p of pictures(b)) {
+    for await (const p of source(from)) {
       stop?.throwIfAborted();
       if (broken) throw new Unable(String(broken));
       n++;
       // At most thirty or so in a second: what is between two is not missed.
       if (at >= due) {
-        from.putImageData(new ImageData(p.rgba, W, H), 0, 0);
+        p.draw?.();
         to.fillStyle = '#fff';
         to.fillRect(0, 0, w, h);
         to.imageSmoothingQuality = 'high';
