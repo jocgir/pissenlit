@@ -285,6 +285,10 @@ test('so many messages in a minute and in a day, those erased included, and so m
   app.sql('DB', "UPDATE dream_sends SET at='2020-01-01T00:00:00.000Z'");
   await say(id, 'Un autre jour', MAX);
   assert.equal(app.sql('DB', 'SELECT account FROM dream_sends').length, 1);
+  // Nor when nobody writes any more: opening any list clears it.
+  app.sql('DB', "UPDATE dream_sends SET at='2020-01-01T00:00:00.000Z'");
+  await ok('GET', '/list', undefined, JULES);
+  assert.equal(app.sql('DB', 'SELECT account FROM dream_sends').length, 0);
   app.sql(
     'DB',
     `INSERT INTO dream_messages (id,dream_id,author,name,text,created) ${rows} 'k' || i, '${id}', 'x', 'X', 'x', '2020' FROM k`,

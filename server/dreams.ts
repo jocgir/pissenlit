@@ -91,8 +91,8 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
     list = await myList(env, me);
   const before = new Date(Date.now() - LIMITS.binDays * 86_400_000).toISOString(),
     old = 'SELECT id FROM dreams WHERE owner=? AND deleted<?';
-  await env.DB.batch(
-    [
+  await env.DB.batch([
+    ...[
       `DELETE FROM dream_images WHERE dream_id IN (${old})`,
       `DELETE FROM dream_photos WHERE dream_id IN (${old})`,
       `DELETE FROM dream_notes WHERE dream_id IN (${old})`,
@@ -101,7 +101,9 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
       `DELETE FROM dream_reads WHERE dream_id IN (${old})`,
       'DELETE FROM dreams WHERE owner=? AND deleted<?',
     ].map(sql => env.DB.prepare(sql).bind(me.id, before)),
-  );
+    // When people sent a message is only kept for a day, see addMessage.
+    env.DB.prepare('DELETE FROM dream_sends WHERE at<?').bind(new Date(Date.now() - 86_400_000).toISOString()),
+  ]);
   const rows = await env.DB.prepare('SELECT * FROM dreams WHERE owner=? AND deleted IS NULL').bind(me.id).all<DreamRow>();
   const notes = new Map<string, Note[]>();
   for (const { dream_id, ...n } of (
