@@ -293,9 +293,12 @@ export async function viewAudience(): Promise<void> {
     drawList();
   };
   /** Reads the list again and shows it; the page may have been left, or drawn anew, meanwhile. */
+  let asked = 0;
   const again = async (): Promise<void> => {
-    const l = await load(MINE);
-    if (!main.isConnected) return;
+    const n = ++asked,
+      l = await load(MINE);
+    // One asked before, and answered after, tells what was.
+    if (!main.isConnected || n !== asked) return;
     list = l;
     draw();
   };

@@ -164,7 +164,8 @@ export function wirePeople(
   const fit = (): void => {
     const v = visualViewport,
       start = v ? v.offsetTop : 0,
-      end = v ? v.offsetTop + v.height : innerHeight,
+      // A dialog cuts off what goes past it.
+      end = Math.min(v ? v.offsetTop + v.height : innerHeight, box.closest('dialog')?.getBoundingClientRect().bottom ?? Infinity),
       at = field.getBoundingClientRect(),
       [over, under] = [at.top - start - 12, end - at.bottom - 12],
       up = under < 180 && over > under;

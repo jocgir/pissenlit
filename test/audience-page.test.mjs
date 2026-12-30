@@ -201,7 +201,7 @@ test('certain people in the dialog: Escape closes the suggestions, then the dial
   await at();
   await run("tick('Marcher Compostelle'); ask('some'); q('dialog [data-typed]').focus(); type('dialog [data-typed]', 'a')");
   const [low, wide, names] =
-    await run(`const l = q('.offers'), r = l.getBoundingClientRect(); return [r.bottom <= innerHeight, q('dialog').scrollWidth <= q('dialog').clientWidth,
+    await run(`const l = q('.offers'), r = l.getBoundingClientRect(); return [r.bottom <= q('dialog').getBoundingClientRect().bottom && r.height > 200, q('dialog').scrollWidth <= q('dialog').clientWidth,
     [...l.querySelectorAll('b')].map(b => b.textContent)]`);
   assert.deepEqual([low, wide], [true, true]);
   assert.ok(names.includes('Max') && names.includes('Les Gagnon'), names.join());
@@ -290,7 +290,7 @@ test('the answer lost once it is done: said as done, with « Undo », which may 
   // Nothing answers any more, and one gives up: what the page shows is what is.
   await run(`const real = window.fetch; tick('Marcher Compostelle'); ask('list');
     window.fetch = async (u, o) => { if (o?.method === 'PUT') await real(u, o); throw new TypeError('Coupé'); }; q('dialog .btn').click();
-    await until(() => q('dialog [role=alert]')); window.fetch = real; q('[data-no]').click(); await until(() => /Comme ma liste/.test(rows()[1]))`);
+    await until(() => q('dialog [data-said]')); window.fetch = real; q('[data-no]').click(); await until(() => /Comme ma liste/.test(rows()[1]))`);
   // Undo refused: the keyboard stays there.
   await run("tick('Apprendre le piano'); ask('list'); await confirm()");
   assert.equal(
@@ -325,8 +325,8 @@ test('the same person in two groups: each share by its group; a page come back t
 test('no answer: nothing is lost of what was chosen, and it can be sent again', { skip }, async () => {
   await at();
   const r = await run(`tick('Marcher Compostelle'); ask('some'); pick('dialog', 'max'); const real = window.fetch;
-    window.fetch = async () => { throw new TypeError('Pas de réseau'); }; q('dialog .btn').click(); await until(() => q('dialog [role=alert]')); window.fetch = real;
-    const out = [text('dialog [role=alert]'), chosen('dialog').join()]; await until(() => !q('dialog .btn').disabled); await confirm(); return [...out, text('#done p')]`);
+    window.fetch = async () => { throw new TypeError('Pas de réseau'); }; q('dialog .btn').click(); await until(() => q('dialog [data-said]')); window.fetch = real;
+    const out = [text('dialog [data-said]'), chosen('dialog').join()]; await until(() => !q('dialog .btn').disabled); await confirm(); return [...out, text('#done p')]`);
   assert.deepEqual(r, ['Pas de réseau', 'm-max', '1 rêve est maintenant réservé à : Max.']);
 });
 

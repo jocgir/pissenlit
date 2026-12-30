@@ -1557,6 +1557,13 @@ body:has(.pwa-update:not([hidden])) .acts {
   outline: 2px solid var(--tick);
   outline-offset: -2px;
 }
+/* Room for the suggestions: a dialog cuts off what goes past it. */
+dialog:has(.whom) form {
+  min-height: min(520px, 100dvh - 100px);
+}
+dialog .whom {
+  margin-top: 12px;
+}
 .whom > .link {
   min-height: 44px;
 }
