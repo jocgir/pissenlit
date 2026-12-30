@@ -886,6 +886,115 @@ dialog[data-over] {
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
+/* My priorities: one under the other, each with its handle */
+.list[data-order] {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 680px;
+}
+.list[data-order] li {
+  display: flex;
+  align-items: center;
+}
+.list[data-order] a {
+  flex: 1;
+  min-width: 0;
+}
+.list [data-grip] {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 64px;
+  margin-left: -14px;
+}
+.odds {
+  margin-top: 18px;
+}
+.odds .row {
+  gap: 8px;
+  margin-top: 6px;
+}
+.odds .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 5px 15px 5px 7px;
+  text-align: start;
+  position: relative;
+  cursor: pointer;
+}
+.odds .chip > * {
+  pointer-events: none;
+}
+.odds .chip .odd {
+  width: 36px;
+  height: 36px;
+}
+.odds .chip:has(#odds-none) {
+  padding-inline: 15px;
+}
+.odds .chip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.odds .chip:has(input:checked) {
+  background: var(--ink);
+  color: var(--bg);
+}
+.odds .chip:has(input:focus-visible) {
+  outline: 3px solid var(--sun);
+  outline-offset: 2px;
+}
+.odds .says {
+  display: contents;
+}
+/* The theme: there for who looks for it. */
+#oddsTheme {
+  width: auto;
+  min-width: 120px;
+  max-width: 100%;
+  min-height: 44px;
+  padding-block: 4px;
+  font-size: 15px;
+}
+/* On a line of its own, seen on a phone too: what is kept is always said. */
+.likely {
+  margin: 0 0 8px;
+}
+.likely select {
+  width: auto;
+  min-width: 160px;
+  max-width: 100%;
+}
+/* The picture of an answer: a tile, as the photos are. */
+.odd {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 23%;
+  overflow: hidden;
+  vertical-align: -6px;
+}
+.list b .odd {
+  margin-inline-start: 7px;
+}
+.themes .chk {
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.themes small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 6px;
+}
+.themes small > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .list small,
 .people small,
 .bin small,

@@ -68,6 +68,7 @@ on('PUT', '/dreams/:id/talk/read', (env, req, b, { id }) => talk.markRead(env, r
 on('DELETE', '/dreams/:id/talk/:message', (env, req, b, { id, message }) => talk.deleteMessage(env, req, id, message));
 on('PUT', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.putPhoto(env, req, id, kind, lang), true);
 on('PUT', '/dreams/:id/steps', (env, req, b, { id }, lang) => dreams.sortSteps(env, req, id, b, lang));
+on('PUT', '/dreams/:id/place', (env, req, b, { id }) => dreams.placeDream(env, req, id, b));
 on('PUT', '/dreams/:id/photos', (env, req, b, { id }, lang) => dreams.sortPhotos(env, req, id, b, lang));
 on('GET', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }) => dreams.getPhoto(env, req, id, photo));
 on('PUT', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }, lang) => dreams.putCredit(env, req, id, photo, b, lang));

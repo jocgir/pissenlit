@@ -1,8 +1,8 @@
 // All the dreams of a list on one page, whatever their category: in the order chosen, which this browser keeps; with the search and
 // the status of the home page, and the categories to keep. It says nothing of a closed garden, and has the dreams of an open one
-// among the others, each with its lock.
+// among the others, each with its lock. By my priorities, those of each category one after the other, as on its own page.
 import type { Dream, ListView } from '../../shared/api.ts';
-import { placeIn } from '../../shared/dream.ts';
+import { placeIn, toCome } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { $, $$, app, esc } from './dom.ts';
 import { mine, onClose } from './garden/open.ts';
@@ -10,6 +10,8 @@ import { asTheyOpen, dreamNow, inGarden, together } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
 import { footer, top } from './layout.ts';
 import { bindSearch, bySoonest, cards, dueAndStatus, flow, found, inPlace, open, pageTitle, searchBar } from './list.ts';
+import { free } from './order.ts';
+import { bindPriorities, fulfilled, prioritized, priorityHint } from './priorities.ts';
 import { href, type Place } from './store.ts';
 import { follow } from './trail.ts';
 import { allTitle, LOCKED, nameIn } from './words.ts';
@@ -20,18 +22,22 @@ const ORDERS = {
   added: 'all.added',
   title: 'all.byTitle',
   category: 'form.category',
+  mine: 'order.mine',
+  likely: 'order.likely',
 } as const;
 type Order = keyof typeof ORDERS;
+/** What someone else does not say. */
+const OWN = new Set<string>(['mine', 'likely'] satisfies Order[]);
 const isOrder = (x: unknown): x is Order => typeof x === 'string' && Object.hasOwn(ORDERS, x);
 /** Kept in this browser: it is about how this screen looks. */
 const KEY = 'pissenlit-all-order';
 let chosen: Order | undefined;
-function order(): Order {
+function order(own: boolean): Order {
   try {
     const kept = localStorage.getItem(KEY);
     if (isOrder(kept)) chosen ??= kept;
   } catch {}
-  return chosen ?? 'oldest';
+  return chosen && (own || !OWN.has(chosen)) ? chosen : 'oldest';
 }
 function setOrder(o: Order): void {
   chosen = o;
@@ -46,13 +52,20 @@ onClose(() => {
   only = { place: '', ids: new Set() };
 });
 
-type Group = { id: string; of: Dream[] };
+/** `id`: its category, if it stands for one; `done`: those that came true, after my priorities. */
+type Group = { id: string; of: Dream[]; done?: boolean };
 /** The dreams in the order chosen, in one piece or by category. */
-function sorted(list: ListView, ds: Dream[]): Group[] {
-  const by = order(),
-    all = (of: Dream[]): Group[] => [{ id: '', of }];
-  if (by === 'category')
-    return list.categories.map(({ id }) => ({ id, of: ds.filter(d => placeIn(list.categories, d) === id) })).filter(g => g.of.length);
+function sorted(list: ListView, ds: Dream[], by: Order): Group[] {
+  const all = (of: Dream[]): Group[] => [{ id: '', of }],
+    apart = (of: Dream[]): Group[] =>
+      list.categories.map(({ id }) => ({ id, of: of.filter(d => placeIn(list.categories, d) === id) })).filter(g => g.of.length);
+  if (by === 'category') return apart(ds);
+  if (by === 'mine') return [...apart(prioritized(ds)), { id: '', of: fulfilled(ds), done: true }].filter(g => g.of.length);
+  if (by === 'likely') {
+    // Those that do not say it, then those that came true, last.
+    const at = (d: Dream): number => (toCome(d) ? (d.own!.odds?.level ?? 6) : 7);
+    return all([...ds].sort((a, b) => at(a) - at(b)));
+  }
   if (by === 'soonest') return all(bySoonest(ds));
   if (by === 'added') return all([...ds].sort((a, b) => b.created.localeCompare(a.created)));
   if (by === 'title') {
@@ -82,10 +95,11 @@ export async function viewAll(p: Place): Promise<void> {
   pageTitle(title);
   app.innerHTML = `${top(nav)}${bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${href(p)}">‹ ${h('home.categories')}</a></p><h1 class="head">${esc(title)}</h1>${
     all.length
-      ? `${searchBar()}<div class="row sort"><p class="soft" id="count" role="status"></p><label>${h('all.order')}<select id="by">${Object.entries(
+      ? `${searchBar(list)}<div class="row sort"><p class="soft" id="count" role="status"></p><label>${h('all.order')}<select id="by">${Object.entries(
           ORDERS,
         )
-          .map(([k, name]) => `<option value="${k}" ${k === order() ? 'selected' : ''}>${h(name)}</option>`)
+          .filter(([k]) => own || !OWN.has(k))
+          .map(([k, name]) => `<option value="${k}" ${k === order(own) ? 'selected' : ''}>${h(name)}</option>`)
           .join('')}</select></label></div>${
           within.length > 1
             ? `<details class="only" ${ids.size ? 'open' : ''}><summary>${h('home.categories')}<span id="kept"></span></summary><div class="picks" role="group" aria-label="${h('home.categories')}">${within
@@ -100,25 +114,40 @@ export async function viewAll(p: Place): Promise<void> {
   }<div id="results"></div></main>${footer()}`;
   const host = $('#results');
   const draw = (): void => {
-    const groups = sorted(
+    const by = order(own),
+      first = by === 'mine',
+      groups = sorted(
         list,
         found(list).filter(d => !ids.size || ids.has(placeIn(list.categories, d))),
+        by,
       ),
       ds = groups.flatMap(g => g.of),
-      small = order() === 'soonest' ? dueAndStatus : undefined;
+      small = by === 'soonest' ? dueAndStatus : undefined;
     follow(p, ds);
     flow(
       host,
       ds.length
-        ? groups
-            .map(
-              g =>
-                `${g.id ? `<h2 class="group">${inGarden(g.of[0]) ? LOCKED() : ''}${esc(nameIn(list, g.id))}</h2>` : ''}${cards(g.of, p, small, true)}`,
-            )
-            .join('')
+        ? (first && groups.some(g => !g.done && g.of.length > 1) ? priorityHint() : '') +
+            groups
+              .map(
+                g =>
+                  `${g.done ? `<h2 class="group">${h('filter.done')}</h2>` : ''}${g.id ? `<h2 class="group">${inGarden(g.of[0]) ? LOCKED() : ''}${esc(nameIn(list, g.id))}</h2>` : ''}${cards(g.of, p, small, true, first && !g.done)}`,
+              )
+              .join('')
         : cards([], p),
       ds,
     );
+    if (first)
+      bindPriorities(
+        host,
+        ds,
+        () =>
+          follow(
+            p,
+            sorted(list, ds, by).flatMap(g => g.of),
+          ),
+        () => inPlace(host, draw),
+      );
     if (!all.length) return;
     $('#count').textContent = tx('home.count', { n: ds.length });
     if ($('#kept')) {
@@ -149,11 +178,14 @@ export async function viewAll(p: Place): Promise<void> {
       boxes[0].focus();
     };
   if (secret)
-    void asTheyOpen(() =>
-      inPlace(host, () => {
-        // Their pictures have an address now.
-        for (const d of list.dreams) Object.assign(d, inGarden(d) ? dreamNow(d.id) : null);
-        draw();
-      }),
+    void asTheyOpen(
+      () =>
+        void free().then(() =>
+          inPlace(host, () => {
+            // Their pictures have an address now.
+            for (const d of list.dreams) Object.assign(d, inGarden(d) ? dreamNow(d.id) : null);
+            draw();
+          }),
+        ),
     );
 }

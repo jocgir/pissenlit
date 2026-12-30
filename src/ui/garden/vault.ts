@@ -21,7 +21,7 @@ import type {
 import { GARDEN } from '../../../shared/garden.ts';
 import type { Note } from '../../../shared/api.ts';
 import { isDrawing, type Drawing } from '../../../shared/dream.ts';
-import { asShot, clean, same, withPhotos, type Content, type PhotoItem, type Shot, type Words } from './content.ts';
+import { alike, asShot, clean, type Content, type PhotoItem, same, type Shot, withPhotos, type Words } from './content.ts';
 import {
   b64,
   codeProof,
@@ -136,12 +136,16 @@ const STOP = [Damaged, Older, Unopened];
 
 /**
  * An entry as it is encrypted: its journal within it, under the master key, which a guest does not have; and where it comes
- * from (`kept`), which would tell them of another category. That one is always there, so that it says nothing by itself.
+ * from, how likely it is and its place (`kept`), which are not theirs to know. That one is always there, so that it says nothing by itself.
  */
 type Packed = Omit<Content, 'notes'> & { journal?: string; kept?: string };
-type From = Pick<Content, 'origin' | 'moved'>;
-async function pack(master: CryptoKey, garden: string, id: string, { notes, origin, moved, ...x }: Content): Promise<Packed> {
-  const kept = b64(await sealJson(master, ['kept', garden, id], { origin, moved } satisfies From));
+type From = Pick<Content, 'origin' | 'moved' | 'odds' | 'rank'>;
+/** Its size says nothing either: a guest sees it, and one word is longer than another. */
+const KEPT = 256;
+async function pack(master: CryptoKey, garden: string, id: string, { notes, origin, moved, odds, rank, ...x }: Content): Promise<Packed> {
+  const from = { origin, moved, odds, rank } satisfies From,
+    fill = KEPT - (new TextEncoder().encode(JSON.stringify({ ...from, fill: '' })).length % KEPT),
+    kept = b64(await sealJson(master, ['kept', garden, id], { ...from, fill: ' '.repeat(fill) }));
   return { ...x, kept, ...(notes.length ? { journal: b64(await sealJson(master, ['journal', garden, id], notes)) } : {}) };
 }
 /**
@@ -675,7 +679,9 @@ export class Garden {
           p.gen = this.gen;
           this.#sent.set(p.clear, { entry: at, id: p.id, gen: p.gen });
         }
-      const content = withPhotos(what, sent, updated),
+      const next = withPhotos(what, sent, updated),
+        // A guest reads when it changed: not when it was put elsewhere among my priorities, nor given a word they do not get.
+        content = now && alike(now.content, next) ? { ...next, updated: now.content.updated } : next,
         version = base + 1,
         data = await sealJson(this.#key, ['entry', this.id, this.gen, at, version], await pack(this.#mine.key, this.id, at, content));
       if (data.length > GARDEN.entryBytes) throw tooLong();
