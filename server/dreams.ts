@@ -7,6 +7,7 @@ import {
   isCategory,
   isDay,
   LIMITS,
+  readDue,
   readSince,
   sinceAt,
   sinceFrom,
@@ -43,6 +44,7 @@ function view(d: DreamRow, categories: Own[], photos?: Photos): Dream {
     url: d.url,
     status: d.status,
     due: d.due,
+    dueOn: readDue({ kind: d.due_kind, at: d.due_at }),
     doneOn: d.done_on,
     thanks: d.thanks,
     memory: d.memory,
@@ -236,6 +238,11 @@ async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow
     c.since_at = sinceAt(s);
   }
   for (const k of ['why', 'due', 'thanks', 'memory'] as const) if (b[k] !== undefined) c[k] = clip(b[k], LIMITS[k]);
+  if (b.dueOn !== undefined) {
+    const on = b.dueOn === null ? null : readDue(b.dueOn) || fail(400, 'dream.bad');
+    c.due_kind = on?.kind ?? null;
+    c.due_at = on?.at ?? null;
+  }
   if (b.url !== undefined) c.url = clip(b.url, LIMITS.url) && (safeUrl(b.url) || fail(400, 'link.badUrl'));
   if (b.status !== undefined) c.status = oneOf<Status>(STATUSES, b.status);
   if (b.doneOn !== undefined) c.done_on = b.doneOn === null ? null : isDay(b.doneOn) ? b.doneOn : fail(400, 'dream.bad');
