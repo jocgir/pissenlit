@@ -48,7 +48,9 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all, sent as they are, without their comments or XMP. A heavier one, up to 30 MB, 3000 frames and
   two minutes, **becomes a short silent video on the device** (H.264, about 0.6 MB, 720 pixels a side at most), which the page says and lets one cancel; where the
   browser cannot, its first frame is kept if one says yes. That video is kept behind its first picture, in the same JPEG: whatever only knows photos shows that one. All stay still wherever nothing
-  is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP is added as its first frame.
+  is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP always becomes such a video.
+- **Any photo is made to fit**, on the device: 1600 pixels a side at most, then a lighter JPEG, white behind what is transparent. The photo of a pasted
+  link too, which the server only passes on. HEIC is read where the browser does (Safari); elsewhere the page says to export it, as a decoder would weigh several megabytes.
 - **A journal** per dream, for its owner alone unless they share it: per person or group, the notes to come or all of them; a note may stay for oneself alone.
 - **A discussion** per shared dream, under its steps: its owner and the signed-in people who see the dream read it and write
   in it, words only. A dot marks the tile of a dream with a message not read yet; no email, no notification. See below.

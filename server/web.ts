@@ -30,7 +30,9 @@ export function publicUrl(raw: unknown, base?: string): string | null {
   return u.href;
 }
 
-/** What is read, at most `max` bytes: null when there is more, or only its beginning when `cut`, or what it begins with is not `like` that. */
+/** There is more there than what may be read. */
+export class TooBig extends Error {}
+/** What is read, at most `max` bytes: TooBig when there is more, or only its beginning when `cut`, null when what it begins with is not `like` that. */
 async function bounded(
   r: Response,
   max: number,
@@ -40,7 +42,7 @@ async function bounded(
 ): Promise<Uint8Array | null> {
   if (!cut && Number(r.headers.get('content-length') || 0) > max) {
     await r.body?.cancel();
-    return null;
+    throw new TooBig('too big');
   }
   if (!r.body) return new Uint8Array();
   const reader = r.body.getReader(),
@@ -72,7 +74,7 @@ async function bounded(
     // The rest is not waited for.
     void reader.cancel().catch(() => {});
   }
-  if (size > max && !cut) return null;
+  if (size > max && !cut) throw new TooBig('too big');
   if (!parts.length) return room.subarray(0, size);
   const all = new Uint8Array(Math.min(size, max));
   let at = 0;
@@ -89,7 +91,7 @@ export interface Got {
   type: string | null;
   bytes: Uint8Array;
 }
-/** Reads an address; null when it may not be read, does not answer as it should, or is too slow or too big. */
+/** Reads an address; null when it may not be read, does not answer as it should, or is too slow or too big (`tell`: that one is thrown, TooBig). */
 export async function readWeb(
   raw: unknown,
   {
@@ -100,7 +102,17 @@ export async function readWeb(
     cut = false,
     wanted,
     like,
-  }: { accept: string; language?: string; max: number; ms: number; cut?: boolean; wanted?: RegExp; like?: (start: Uint8Array) => boolean },
+    tell = false,
+  }: {
+    accept: string;
+    language?: string;
+    max: number;
+    ms: number;
+    cut?: boolean;
+    wanted?: RegExp;
+    like?: (start: Uint8Array) => boolean;
+    tell?: boolean;
+  },
 ): Promise<Got | null> {
   // For the redirects and the reading together.
   const signal = AbortSignal.timeout(ms),
@@ -124,6 +136,7 @@ export async function readWeb(
       return bytes && { url, type, bytes };
     }
   } catch (e) {
+    if (tell && e instanceof TooBig) throw e;
     // Never the address: it says what the person looks at.
     console.log('web:', (e as Error).message);
   }
