@@ -1,19 +1,25 @@
 // A dream in words and pictures: since when, its dates, whom it is shared with, the picture that stands for it.
 import type { Dream, ListView, Photo, Time } from '../../shared/api.ts';
 import {
+  aboutAhead,
   aboutLong,
   isCategory,
   isDay,
+  isSeason,
+  isSouthern,
   memories,
   placeIn,
+  seasonEnd,
   whenAt,
   yearsSince,
   type Audience,
   type Category,
+  type Due,
   type Since,
 } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { esc } from './dom.ts';
+import { southern } from './hemisphere.ts';
 import { lang, tx } from './lang.ts';
 import { drawing, sceneFor, scenesOf } from './scenes.ts';
 
@@ -70,6 +76,26 @@ export function sinceDetail(d: Dream): string {
   if (d.since.kind === 'day') return tx('since.fromDay', { when: longDate(d.since.at!) });
   return d.since.kind === 'year' ? tx('since.from', { when: d.since.at! }) : '';
 }
+const months = (): Intl.DateTimeFormat => new Intl.DateTimeFormat(locale(lang()), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+/** « juin – août 2027 »: the months of a season. */
+export const seasonMonths = (d: Due): string => months().formatRange(new Date(d.at), new Date(seasonEnd(d)));
+/** « été 2027 », « dans environ 2 ans »: for when. One gone by is said as it was, never as late; an « about », « soon ». */
+export function dueText(d: Due): string {
+  if (d.kind === 'day') return longDate(d.at);
+  if (d.kind === 'month') return months().format(new Date(d.at));
+  if (d.kind === 'year') return tx('due.year', { year: d.at });
+  if (isSeason(d.kind)) {
+    const [from, to] = [d.at, seasonEnd(d)].map(m => m.slice(0, 4)),
+      said = tx('due.season', { season: d.kind, year: from === to ? from : `${from}–${to}` });
+    // Someone on the other side of the equator has that season at another time of the year.
+    return isSouthern(d) === southern() ? said : `${said} (${seasonMonths(d)})`;
+  }
+  const { n, unit } = aboutAhead(d, today());
+  if (!n) return tx('due.soon');
+  return tx(unit === 'half' ? 'due.aboutHalf' : unit === 'months' ? 'due.aboutMonths' : 'due.about', { n });
+}
+/** For when, then in its owner's own words: what there is of it. */
+export const dueOf = (d: Dream): string[] => [d.dueOn && dueText(d.dueOn), d.due].filter(x => !!x) as string[];
 /** One of the app's categories, by its own name. */
 export const appName = (c: Category): string => tx(`category.${c}`);
 /** A category's name on a list: its owner's, else the app's. */

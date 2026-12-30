@@ -2,7 +2,7 @@
 // held all of this is read as it is, with nothing in what it lacks. Any new field: raise GARDEN.format, so that a page left
 // open since before does not save an entry without it.
 import type { Note, Step, Time } from '../../../shared/api.ts';
-import { FIRST, isWhen, LIMITS, readSince, STATUSES, UNKNOWN, type Since, type Status } from '../../../shared/dream.ts';
+import { FIRST, isWhen, LIMITS, readDue, readSince, STATUSES, UNKNOWN, type Due, type Since, type Status } from '../../../shared/dream.ts';
 import { safeUrl } from '../../../shared/text.ts';
 import type { Bytes } from './crypto.ts';
 
@@ -21,6 +21,7 @@ export interface Content {
   status: Status;
   url: string | null;
   due: string | null;
+  dueOn: Due | null;
   doneOn: string | null;
   thanks: string | null;
   memory: string | null;
@@ -97,6 +98,7 @@ export function clean(x: Partial<Content>): Content {
     status: STATUSES.includes(x.status as Status) ? (x.status as Status) : 'someday',
     url: address(x.url),
     due: orNull(x.due),
+    dueOn: readDue(x.dueOn),
     doneOn: isWhen(x.doneOn) ? x.doneOn : null,
     thanks: orNull(x.thanks),
     memory: orNull(x.memory),

@@ -68,6 +68,7 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
     url: c.url,
     status: c.status,
     due: c.due,
+    dueOn: c.dueOn,
     doneOn: c.doneOn,
     thanks: c.thanks,
     memory: c.memory,
@@ -209,6 +210,7 @@ function patched(c: Content, b: DreamInput): Content {
   if (b.why !== undefined) n.text = clip(b.why, LIMITS.why) ?? '';
   if (b.url !== undefined) n.url = address(b.url);
   for (const k of ['due', 'thanks', 'memory'] as const) if (b[k] !== undefined) n[k] = clip(b[k], LIMITS[k]);
+  if (b.dueOn !== undefined) n.dueOn = b.dueOn;
   if (b.status !== undefined) n.status = b.status;
   if (b.again !== undefined) n.again = b.again;
   if (n.status !== 'done') n.again = undefined;
@@ -226,7 +228,7 @@ const replaced = (is: Dream, b: DreamInput): boolean => ofFirst(b) && b.first !=
 /** Whether another device changed the very fields that `b` changes, since `base` was read, or put another time in the first's place. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (ofFirst(b) && is.first !== base.first) ||
-  (['title', 'since', 'why', 'url', 'due', 'thanks', 'memory', 'status', 'doneOn', 'again', 'steps'] as const).some(
+  (['title', 'since', 'why', 'url', 'due', 'dueOn', 'thanks', 'memory', 'status', 'doneOn', 'again', 'steps'] as const).some(
     k => b[k] !== undefined && J(is[k]) !== J(base[k]) && J(is[k]) !== J(b[k]),
   );
 
@@ -613,6 +615,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       url: c.url,
       status: c.status,
       due: c.due,
+      dueOn: c.dueOn,
       doneOn: c.doneOn ?? (c.status === 'done' || c.times.length ? today() : null),
       thanks: c.thanks,
       memory: c.memory,

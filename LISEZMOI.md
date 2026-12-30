@@ -9,19 +9,25 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 ## Ce qu'elle fait
 
 - **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années ou de mois,
-  l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes.
+  l'enfance, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, un jour, ou quelques mots à soi), de petites étapes.
 - **Des catégories à soi**, vingt au plus : un nom et un des dessins de l'app, puis les photos de ses rêves. Celles de l'app
-  peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre. Supprimer une des siennes déplace d'abord
+  peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre par glisser-déposer, dans les
+  réglages. Supprimer une des siennes déplace d'abord
   ses rêves, corbeille et « À trier » compris. Quelqu'un d'autre n'apprend le nom d'une catégorie que si elle contient un
   rêve qu'il voit.
 - **Accompli**, une fois ou plus, trente au plus : chaque fois a sa date (un jour, un mois, une année, ou il y a environ tant de
   temps), grâce à qui, quelques mots et ses photos. La plus récente vient en premier, et la tuile dit combien il y en a.
   « J'aimerais le refaire », désactivé au départ, garde le rêve parmi ceux à réaliser, avec ses souvenirs.
-- **Les photos** : jusqu'à douze par rêve, et douze de plus pour chaque fois qu'il s'est réalisé, dans l'ordre choisi, chacune avec un crédit
-  facultatif (auteur, licence, lien). Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
+- **Les photos** : jusqu'à douze par rêve, et douze de plus pour chaque fois qu'il s'est réalisé, chacune avec un crédit
+  facultatif (auteur, licence, lien). Elles se mettent en ordre par glisser-déposer, la principale en premier; un doigt
+  appuie d'abord un instant, sinon il fait défiler la page.
+  Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
   d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement
   quand il n'y en a aucune. Sur la page d'un rêve, elles se suivent jusqu'à ce qu'on les arrête ou qu'on en
   choisisse une. Les réglages rendent les deux plus rapides, plus lentes ou immobiles, sur cet appareil.
+- **Pour quand** : une période déjà passée reste écrite telle quelle, jamais « en retard »; « dans environ 2 ans » devient avec
+  le temps « dans environ un an », puis « bientôt ». Une saison suit l'hémisphère de l'appareil où elle est choisie, d'après son fuseau
+  horaire, et ses mois sont montrés. Une liste se trie du plus ancien rêve, ou de l'échéance la plus proche.
 - **D'un rêve à l'autre** : deux boutons, ou un doigt qui glisse ailleurs que sur les photos, dans l'ordre de la liste d'où l'on
   vient (une catégorie, une recherche, toute la liste). La suite s'arrête aux deux bouts, et « Retour » ramène à cette liste, là où on l'a
   quittée. Les rêves d'une catégorie verrouillée ne se suivent qu'entre eux.

@@ -261,6 +261,31 @@ test('in a locked category, a time changed here and replaced elsewhere: both may
   assert.deepEqual(all.sort(), ['deux', 'un, corrigé']);
 });
 
+test('the photos of one time are put in order among themselves, in clear and in a locked category', { skip }, async () => {
+  const { id } = await plant('Ranger', { due: 'un jour', times: [{ on: '2024' }] }),
+    two = (await find('Ranger')).times[0].id;
+  for (const t of ['', '', two, two, two]) await wire.bytes(`/dreams/${id}/photo/memory${t && '?time=' + t}`, new Uint8Array(PNG));
+  const ids = d => d.times.map(t => t.photos.map(p => p.id)),
+    before = ids(await find('Ranger')),
+    first = `const d = q('#arrange'); d.open = true; (await until(() => q('#arrange li:nth-child(3) [data-do=main]:not([disabled])'))).click(); await settled();`;
+  await open('d=' + id, '#times');
+  await page(first);
+  const [[a, b, c], other] = before;
+  assert.deepEqual(ids(await find('Ranger')), [[c, a, b], other]);
+  await open('c=garden');
+  await page(enter);
+  await page(
+    `await go('edit=${id}', '#category'); ${pick('#category', 'garden')} save(); await until(() => q('main[data-garden] #times'))`,
+  );
+  const at = async () => {
+    const { photos, memoryPhotos, timed } = (await entryOf('Ranger')).content;
+    return [photos.filter(p => timed[p]), memoryPhotos.filter(p => !timed[p])];
+  };
+  const [[x, y, z], rest] = await at();
+  await page(first);
+  assert.deepEqual(await at(), [[z, x, y], rest]);
+});
+
 test('« I would like to do it again »: it stays among the dreams to come, and in a locked category too', { skip }, async () => {
   const { id } = await plant('Danser dehors');
   assert.equal((await find('Danser dehors')).again, false, 'off at first');

@@ -1,7 +1,7 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
 import type { Dream, ListView, SharedList } from '../../shared/api.ts';
-import { CATEGORIES, isCategory, isLocked, placeIn, toCome, type Status } from '../../shared/dream.ts';
+import { CATEGORIES, dueRank, isCategory, isLocked, placeIn, toCome, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
@@ -19,7 +19,7 @@ import { drawing, LOCK, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
 import { href, see, shareGroups, type Place } from './store.ts';
 import { unreadDot } from './talk.ts';
-import { appName, categoryOf, cover, drawingsOf, flat, nameIn, picture, pictures, sinceOf, timesText } from './words.ts';
+import { appName, categoryOf, cover, drawingsOf, dueOf, flat, nameIn, picture, pictures, sinceOf, timesText, today } from './words.ts';
 
 export const pageTitle = (t: string): void => {
   document.title = `${t} · ${tx('layout.appName')}`;
@@ -30,6 +30,8 @@ const WAITS = drawing('sprout');
 const FILTERS = ['planned', 'ongoing', 'done'] as const;
 let query = '',
   filter: Status | '' = '';
+/** Whether the lists are shown by « for when », the soonest first, rather than from the oldest dream: until the page is loaded again. */
+let soonest = false;
 
 /** The bar that says whose eyes these are, on « See as… ». */
 async function asBar(p: Place): Promise<string> {
@@ -64,12 +66,38 @@ export async function open(
   }
 }
 
-const sinceAndStatus = (d: Dream): string =>
-  [sinceOf(d), timesText(d) || (d.status !== 'someday' && tx(`status.${d.status}`)), d.status === 'done' && d.again && tx('time.wished')]
-    .filter(Boolean)
-    .join(' · ');
+/** Where it stands: how many times it came true when there are several, and whether it is to do again. */
+const statusOf = (d: Dream): (string | false)[] => [
+  timesText(d) || (d.status !== 'someday' && tx(`status.${d.status}`)),
+  d.status === 'done' && d.again && tx('time.wished'),
+];
+const sinceAndStatus = (d: Dream): string => [sinceOf(d), ...statusOf(d)].filter(Boolean).join(' · ');
 const card = (d: Dream, p: Place, small = sinceAndStatus(d)): string =>
   `<li><a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}</b>${small ? `<small>${esc(small)}</small>` : ''}</div></a></li>`;
+/** The dreams in the order chosen; within a same time, from the oldest. */
+const inOrder = (ds: Dream[]): Dream[] => {
+  if (!soonest) return ds;
+  const day = today(),
+    rank = new Map(ds.map(d => [d, dueRank(d, day)]));
+  return [...ds].sort((a, b) => rank.get(a)!.localeCompare(rank.get(b)!));
+};
+/** In that order, a card says for when. */
+const saying = (): ((d: Dream) => string) | undefined =>
+  soonest ? d => [...(d.status === 'done' ? [] : dueOf(d)), ...statusOf(d)].filter(Boolean).join(' · ') || sinceOf(d) : undefined;
+/** The button from one order to the other, where some dream says for when. */
+const orderButton = (ds: Dream[]): string =>
+  soonest || ds.some(d => d.dueOn && d.status !== 'done')
+    ? `<button type="button" class="link" data-order>${h(soonest ? 'home.byOldest' : 'home.bySoonest')}</button>`
+    : '';
+function bindOrder(host: HTMLElement, draw: () => void): void {
+  const b = $('[data-order]', host);
+  if (b)
+    b.onclick = () => {
+      soonest = !soonest;
+      draw();
+      $('[data-order]', host)?.focus();
+    };
+}
 export const cards = (ds: Dream[], p: Place, small?: (d: Dream) => string): string =>
   ds.length ? `<ul class="list">${ds.map(d => card(d, p, small?.(d))).join('')}</ul>` : `<p class="soft none">${h('home.nothing')}</p>`;
 
@@ -101,13 +129,20 @@ function inPlace(host: HTMLElement, draw: () => void): void {
 function drawResults(host: HTMLElement, list: ListView, p: Place): void {
   const words = flat(query).split(/\s+/).filter(Boolean),
     all = list.dreams.filter(d => !d.own?.inbox),
-    ds = all.filter(d => {
-      const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
-      return (!filter || d.status === filter) && words.every(w => text.includes(w));
-    });
+    ds = inOrder(
+      all.filter(d => {
+        const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
+        return (!filter || d.status === filter) && words.every(w => text.includes(w));
+      }),
+    );
   follow(p, ds);
   if (words.length || filter) {
-    flow(host, `<h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${cards(ds, p)}`, ds);
+    flow(
+      host,
+      `<div class="row between"><h2 aria-live="polite">${h('home.count', { n: ds.length })}</h2>${orderButton(ds)}</div>${cards(ds, p, saying())}`,
+      ds,
+    );
+    bindOrder(host, () => drawResults(host, list, p));
     return;
   }
   const hiding = hidesEmpty(),
@@ -127,7 +162,9 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
       (c, i) =>
         `<a class="tile turns" href="${href(p, 'c', c.id)}"><div class="ph">${picture(first[i]!)}</div>${unreadDot(c.of.some(d => d.unread))}<b>${esc(nameIn(list, c.id))}</b><small>${isLocked(c.id) && list.categories.some(x => x.id === c.id && !x.locked) ? LOCK : ''}${list.categories.some(x => x.id === c.id && x.locked) ? LOCK + h('garden.open') : c.of.length ? h('home.count', { n: c.of.length }) : h('home.toFill')}</small></a>`,
     )
-    .join('')}</div>${oldest.length ? `<h2>${h('home.oldest')}</h2>${cards(oldest, p)}` : ''}`;
+    .join(
+      '',
+    )}</div>${oldest.length ? `<div class="row between"><h2>${h(soonest ? 'home.soonest' : 'home.oldest')}</h2>${orderButton(ds)}</div>${cards(oldest, p, saying())}` : ''}`;
   flow(
     host,
     html,
@@ -136,6 +173,7 @@ function drawResults(host: HTMLElement, list: ListView, p: Place): void {
     first,
     drawings.map(l => l[0]),
   );
+  bindOrder(host, () => drawResults(host, list, p));
   if (empty)
     $('#empties').onclick = () => {
       hideEmpty(!hiding);
@@ -239,12 +277,16 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
   else pageTitle(name);
   app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${guest ? '#shared' : href(p)}">‹ ${h(guest ? 'shared.title' : 'home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1><div class="row">${g ? gardenLinks(g) : ''}${
     p.kind === 'mine' ? `<a class="btn" href="#new&c=${encodeURIComponent(c)}">${h('home.addDream')}</a>` : ''
-  }</div></div>${secret ? '<div id="gNotes"></div>' : ''}<p class="soft">${h('home.oldestFirst')}</p><div id="results"></div></main>${footer()}`;
+  }</div></div>${secret ? '<div id="gNotes"></div>' : ''}<div class="row between" id="order"></div><div id="results"></div></main>${footer()}`;
   if (g) gardenNotes($('#gNotes'), g);
   const host = $('#results');
-  const show = (ds: Dream[]): void => {
+  const show = (all: Dream[]): void => {
+    const ds = inOrder(all),
+      order = $('#order');
     follow(p, ds);
-    flow(host, cards(ds, p), ds);
+    flow(host, cards(ds, p, saying()), ds);
+    order.innerHTML = `<p class="soft">${h(soonest ? 'home.soonestFirst' : 'home.oldestFirst')}</p>${orderButton(ds)}`;
+    bindOrder(order, () => show(all));
   };
   const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
   show(ds);

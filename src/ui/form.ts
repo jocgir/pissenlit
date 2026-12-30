@@ -21,14 +21,14 @@ import {
 import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { bindNew, categoryOptions, NEW } from './category.ts';
+import { bindDue, dueFields, dueValue, readyToType, syncDue, UNITS, written } from './due.ts';
 import { discard } from './inbox.ts';
 import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
 import { askInto, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
 import { Changed, inGarden } from './garden/source.ts';
-import { locale } from 'descaps-common/i18n';
-import { h, lang, tx } from './lang.ts';
+import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
@@ -43,14 +43,13 @@ const thisYear = (): number => new Date().getFullYear();
 const checked = (name: string): string => $<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? '';
 const on = (x: boolean): string => (x ? 'checked' : '');
 
-const UNITS: AgoUnit[] = ['years', 'months'];
 /** « Since when? »: not specified, a year, about so many years, childhood, or a day. */
 export function sinceFields(s: Since): string {
   const y = thisYear(),
     // « About » starts empty, or with what the dream says, and that is kept as long as it is not changed: an older one keeps
     // its year alone.
     { n, unit } = s.kind === 'about' ? agoOf(s, today()) : { n: null, unit: 'years' },
-    ago = n === null ? '' : new Intl.NumberFormat(locale(lang()), { maximumFractionDigits: 2, useGrouping: false }).format(n),
+    ago = n === null ? '' : written(n),
     kinds = [
       ['unknown', 'form.unknown'],
       ['year', 'form.year'],
@@ -60,7 +59,7 @@ export function sinceFields(s: Since): string {
     ] as const;
   return `<fieldset class="plain"><legend>${h('form.since')}</legend><div class="row radios">${kinds.map(([k, t]) => `<label class="chk"><input type="radio" name="since" id="s-${k}" value="${k}" ${on(s.kind === k)}><span>${h(t)}</span></label>`).join('')}</div>
   <div data-since="year"><input type="number" id="sYear" aria-label="${h('form.year')}" inputmode="numeric" min="1900" max="${y}" value="${s.kind === 'year' ? s.at : y}"></div>
-  <div data-since="about" class="row" data-was="${esc(JSON.stringify(s))}"><input type="text" id="sAgo" aria-label="${h('form.howLong')}" inputmode="decimal" autocomplete="off" maxlength="6" value="${ago}" data-was="${ago}"><select id="sUnit" aria-label="${h('form.unit')}" data-was="${unit}">${UNITS.map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}></option>`).join('')}</select></div>
+  <div data-since="about" class="row" data-was="${esc(JSON.stringify(s))}"><input type="text" id="sAgo" class="ago" aria-label="${h('form.howLong')}" inputmode="decimal" autocomplete="off" maxlength="6" value="${ago}" data-was="${ago}"><select id="sUnit" class="unit" aria-label="${h('form.unit')}" data-was="${unit}">${UNITS.map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}></option>`).join('')}</select></div>
   <div data-since="day"><input type="date" id="sDay" aria-label="${h('form.date')}" min="1900-01-01" max="${today()}" value="${s.kind === 'day' ? s.at : today()}"></div>
   <p class="hint" id="sSay" aria-live="polite"></p></fieldset>`;
 }
@@ -91,30 +90,7 @@ export function syncSince(): void {
   $('#sSay').textContent = bad || sinceText(sinceValue());
 }
 
-/** « About… » is ready to type in: chosen with a finger or the mouse, its field takes the keyboard, and what it says is selected. */
-export function bindSince(): void {
-  const field = $<HTMLInputElement>('#sAgo'),
-    choice = $('#s-about');
-  let pointed = false,
-    entered = false;
-  // From key to key among the choices, the keyboard stays on them.
-  choice.closest('label')!.addEventListener('pointerdown', () => (pointed = true));
-  choice.addEventListener('keydown', () => (pointed = false));
-  // After « input », which shows the field.
-  choice.addEventListener('change', () => {
-    if (pointed) field.focus();
-    pointed = false;
-  });
-  field.addEventListener('focus', () => {
-    entered = true;
-    field.select();
-  });
-  // The click that enters the field would leave the cursor in the middle of the number.
-  field.addEventListener('click', () => {
-    if (entered && field.selectionStart === field.selectionEnd) field.select();
-    entered = false;
-  });
-}
+export const bindSince = (): void => readyToType($('#s-about'), $<HTMLInputElement>('#sAgo'));
 
 const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
   `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(checked === v)}><span>${title}<small>${hint}</small></span></label>`;
@@ -153,7 +129,7 @@ function input(isDone: boolean, first?: string): DreamInput {
         first
         ? { doneOn: whenValue('doneOn'), thanks: val('#thanks').trim() || null, memory: val('#memory').trim() || null }
         : {}
-      : { status: val('#status') as Status, due: val('#due').trim() || null }),
+      : { status: val('#status') as Status, due: val('#due').trim() || null, dueOn: dueValue() }),
   };
 }
 
@@ -206,7 +182,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
       : `<label class="f" for="status">${h('form.status')}</label><select id="status">${STATUSES.filter(s => s !== 'done')
           .map(s => `<option value="${s}" ${s === e.status ? 'selected' : ''}>${h(`status.${s}`)}</option>`)
           .join('')}</select>
-  <label class="f" for="due">${h('form.due')}</label><input type="text" id="due" maxlength="${LIMITS.due}" value="${esc(e.due)}" placeholder="${h('form.dueHint')}">`
+  ${dueFields(e.dueOn ?? null, e.due)}`
   }
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}" aria-describedby="whyHint">${esc(e.why)}</textarea><p class="hint" id="whyHint">${h(d ? 'form.whyHint' : 'form.whyHintNew')}</p>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
@@ -221,6 +197,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   const sync = (): void => {
     syncSince();
     if (one) syncWhen('doneOn');
+    if (!done) syncDue();
     const into = isLocked(menu.value),
       apart = into || secret;
     $('#audience').hidden = apart;
@@ -238,6 +215,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   };
   sync();
   bindSince();
+  if (!done) bindDue();
   const before = input(done, one?.id),
     draft = kept?.fields ?? readDraft(draftKey),
     /** What the form started on when this was begun. */

@@ -9,18 +9,23 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 ## What it does
 
 - **Dreams**, in fifteen categories (each may be hidden, or all the empty ones at once, on the device in hand): since when (not
-  specified, a year, about so many years or months, childhood, an exact day), why, a link, a loose deadline, small steps.
+  specified, a year, about so many years or months, childhood, an exact day), why, a link, for when (a year, in about so many years or months, a season, a month, a day, or a few words of one's own), small steps.
 - **Categories of one's own**, twenty at most: a name and one of the app's drawings, then the photos of its dreams. The app's
-  can be renamed, for one's own list only, and all put in order. Removing one of one's own first moves its dreams, those to
-  sort and in the bin included. Someone else learns a category's name only if it holds a dream they see.
+  can be renamed, for one's own list only, and all put in order by drag and drop, in the settings. Removing one of
+  one's own first moves its dreams, those to sort and in the bin included. Someone else learns a category's name only if it holds a dream they see.
 - **Come true**, once or more, thirty times at most: each time has its date (a day, a month, a year, or about so long ago), thanks to
   whom, a few words and its photos. The latest comes first, and the tile says how many there are.
   « I would like to do it again », off at first, keeps the dream among those to come, with its memories.
-- **Photos**: up to twelve of a dream, and twelve more for each time it came true, in the order chosen, each with an optional credit (author,
-  license, link). They take turns on the tiles, one at a time, unless less motion is asked for: a category's
+- **Photos**: up to twelve of a dream, and twelve more for each time it came true, each with an optional credit
+  (author, license, link). They are
+  put in order by drag and drop, the main one first; a finger presses for a moment first, else it scrolls the page.
+  They take turns on the tiles, one at a time, unless less motion is asked for: a category's
   shows all those of its dreams and of their memories, and its drawing only when there is none.
   On a dream's page they follow one another until the reader stops them or picks one. The settings make both faster, slower or
   still, on this device.
+- **For when**: a time gone by stays written as it was, never « late »; « in about 2 years » becomes with time « in about a
+  year », then « soon ». A season follows the hemisphere of the device it is chosen on, told by its time zone, and its months are shown. A
+  list is sorted from the oldest dream, or from the soonest deadline.
 - **From one dream to the next**: two buttons, or a finger that slides anywhere but on the photos, in the order of the list one
   came from (a category, a search, the whole list). It stops at both ends, and « back » returns to that list, where it was left. A locked
   category's dreams follow one another only among themselves.
