@@ -200,6 +200,8 @@ export interface AudienceInput {
 export interface AudienceResult {
   updated: string;
   done: string[];
+  /** The own shares each of them had, to put back; none for one that was not « some ». */
+  was: Record<string, ShareInput[]>;
 }
 /** POST /api/dreams/:id/erase: what was read of it; changed since, it is not erased. */
 export interface EraseInput {

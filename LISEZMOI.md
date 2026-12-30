@@ -79,8 +79,10 @@ Changer plusieurs rêves à la fois (`PUT /api/list/audience`, [server/audience.
   c'est vrai aussi pour « Annuler ».
 - Une seule personne avec qui on ne peut pas partager, et rien ne change. Rien ne change non plus si la liste est maintenant partagée avec
   quelqu'un que la page n'avait pas nommé, ou par un lien secret dont elle ne parlait pas.
-- Le journal n'est ouvert à personne de plus : qui le lisait et voit encore le rêve continue. « Annuler » le rend à ceux qui le lisaient,
-  avec les mêmes notes.
+- Le journal n'est ouvert à personne de plus. La même personne ou le même groupe continue de le lire quand le rêve quitte la liste pour eux;
+  par un autre partage (tout leur groupe, par exemple), non, et la page les nomme. « Annuler » le rend à ceux qui le lisaient, avec les mêmes
+  notes, et celles écrites depuis pour qui les lit encore.
+- Sans réponse du serveur, la page relit la liste avant de dire ce qui a été fait.
 - Les rêves à trier et ceux des catégories verrouillées n'y sont pas.
 
 ### La discussion

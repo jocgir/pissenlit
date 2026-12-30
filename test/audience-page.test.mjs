@@ -200,7 +200,8 @@ test('a page left open: what changed elsewhere is left alone and said, on the wa
 test('certain people in the dialog: Escape closes the suggestions, then the dialog; nobody is cut off', { skip }, async () => {
   await at();
   await run("tick('Marcher Compostelle'); ask('some'); q('dialog [data-typed]').focus(); type('dialog [data-typed]', 'a')");
-  const [low, wide, names] = await run(`const l = q('.offers'), r = l.getBoundingClientRect(); return [r.bottom <= innerHeight, q('dialog').scrollWidth <= q('dialog').clientWidth,
+  const [low, wide, names] =
+    await run(`const l = q('.offers'), r = l.getBoundingClientRect(); return [r.bottom <= innerHeight, q('dialog').scrollWidth <= q('dialog').clientWidth,
     [...l.querySelectorAll('b')].map(b => b.textContent)]`);
   assert.deepEqual([low, wide], [true, true]);
   assert.ok(names.includes('Max') && names.includes('Les Gagnon'), names.join());
@@ -229,6 +230,96 @@ test('undone: the journal too; someone who has left meanwhile is not put back, a
     /1 rêve est redevenu comme avant\. Vous ne pouvez plus partager avec certaines/,
   );
   assert.deepEqual([(await now())['Une surprise pour Fanny'], await journal()], ['some Fanny', ['Lu']]);
+});
+
+test('the list shared with someone more while the question is open: nobody it did not name', { skip }, async () => {
+  await at();
+  await run("tick('Marcher Compostelle'); ask('list')");
+  await call('PUT', '/list', { shares: [FANNY, MAX] });
+  // The page itself has read the list again meanwhile.
+  await run(`const real = window.fetch; tick('Marcher Compostelle'); q('[data-no]').click(); await until(() => !q('dialog')); tick('Apprendre le piano');
+    let go; const wait = new Promise(r => { go = r; });
+    window.fetch = async (u, o) => { if (String(u) === '/api/list') await wait; return real(u, o); };
+    ask('private'); q('dialog .btn').disabled; q('[data-no]').click(); await until(() => !q('dialog'));
+    tick('Apprendre le piano', 'Une surprise pour Fanny'); ask('private'); q('dialog .btn').click(); await until(() => !q('dialog'));
+    tick('Marcher Compostelle'); ask('list'); window.said = text('#effect'); go(); window.fetch = real;
+    await until(() => /Max/.test(q('#listSeers').textContent)); q('dialog .btn').click(); await until(() => q('#toast').classList.contains('bad'))`);
+  assert.doesNotMatch(await run('return window.said'), /Max/);
+  assert.equal((await now())['Marcher Compostelle'], 'private');
+});
+
+test('undone: a note written meanwhile for someone who reads the journal stays theirs', { skip }, async () => {
+  const id = await idOf('Une surprise pour Fanny'),
+    journal = async () =>
+      (await call('GET', '/list/as/m-fanny')).dreams
+        .find(d => d.id === id)
+        ?.journal?.map(x => x.text)
+        .sort(),
+    note = text => call('POST', `/dreams/${id}/notes`, { text, readers: ['m-fanny'] }),
+    undo = () => run("q('#undo').click(); await until(() => !q('#undo'))");
+  await call('PUT', '/dreams/' + id, { shares: [{ ...FANNY, journal: { notes: [] } }] });
+  await at();
+  await note('Avant');
+  await run("tick('Une surprise pour Fanny'); ask('private'); await confirm()");
+  await undo();
+  assert.deepEqual(await journal(), ['Avant']);
+  await run("tick('Une surprise pour Fanny'); ask('some'); pick('dialog', 'max'); await confirm()");
+  await note('Entre les deux');
+  await undo();
+  assert.deepEqual(await journal(), ['Avant', 'Entre les deux']);
+  // The whole group sees it, but does not read it: said.
+  assert.match(
+    await run("tick('Une surprise pour Fanny'); ask('some'); pick('dialog', 'tremblay'); return text('#effect')"),
+    /ne liront plus leur journal Fanny 1 rêve/,
+  );
+});
+
+test('the answer lost once it is done: said as done, with « Undo », which may lose its own too', { skip }, async () => {
+  await at();
+  const lose = `const real = window.fetch; window.fetch = async (u, o) => { const r = await real(u, o); if (o?.method === 'PUT') { window.fetch = real; throw new TypeError('Coupé'); } return r; };`;
+  assert.equal(
+    await run(`${lose} tick('Marcher Compostelle'); ask('list'); await confirm(); return text('#done p')`),
+    '1 rêve suit maintenant votre liste.',
+  );
+  assert.equal((await now())['Marcher Compostelle'], 'list');
+  assert.equal(
+    await run(`${lose} q('#undo').click(); await until(() => !q('#undo')); return text('#done')`),
+    '1 rêve est redevenu comme avant.',
+  );
+  assert.equal((await now())['Marcher Compostelle'], 'private');
+  // Nothing answers any more, and one gives up: what the page shows is what is.
+  await run(`const real = window.fetch; tick('Marcher Compostelle'); ask('list');
+    window.fetch = async (u, o) => { if (o?.method === 'PUT') await real(u, o); throw new TypeError('Coupé'); }; q('dialog .btn').click();
+    await until(() => q('dialog [role=alert]')); window.fetch = real; q('[data-no]').click(); await until(() => /Comme ma liste/.test(rows()[1]))`);
+  // Undo refused: the keyboard stays there.
+  await run("tick('Apprendre le piano'); ask('list'); await confirm()");
+  assert.equal(
+    await run(`const real = window.fetch; window.fetch = async (u, o) => o?.method === 'PUT' ? new Response('{"error":"Non","code":"x"}', { status: 409 }) : real(u, o);
+      q('#undo').focus(); q('#undo').click(); await until(() => q('#toast').classList.contains('bad') && document.activeElement.id); window.fetch = real; return document.activeElement.id`),
+    'undo',
+  );
+});
+
+test('the same person in two groups: each share by its group; a page come back to is read again', { skip }, async () => {
+  app.sql(
+    'PL',
+    `INSERT INTO groups (id,name,created,created_by) VALUES ('CH','Chorale','2026-01-01','acc-jules');
+    INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES ('c-jules','CH','Jules','jules@exemple.test',NULL,1,1,0,'2026-01-01'), ('c-fanny','CH','Fanny','fanny@exemple.test',NULL,0,1,0,'2026-01-01')`,
+  );
+  try {
+    await call('PUT', '/list', { shares: [FANNY, { kind: 'member', id: 'c-fanny' }] });
+    await at();
+    const said = await run("tick('Marcher Compostelle', 'Apprendre le piano'); ask('list'); return text('#effect')");
+    assert.match(said, /Fanny \(Famille Tremblay\) 2 rêves/);
+    assert.match(said, /Fanny \(Chorale\) 2 rêves/);
+    await run("q('[data-no]').click(); await until(() => !q('dialog'))");
+    await call('PUT', '/dreams/' + (await idOf('Apprendre le piano')), { audience: 'list' });
+    await run(`const real = Date.now; Date.now = () => real() + 3600000; document.dispatchEvent(new Event('visibilitychange'));
+      await until(() => /Comme ma liste/.test(rows()[2])); Date.now = real`);
+  } finally {
+    await call('PUT', '/list', { shares: [] });
+    app.sql('PL', "DELETE FROM members WHERE group_id='CH'; DELETE FROM groups WHERE id='CH'");
+  }
 });
 
 test('no answer: nothing is lost of what was chosen, and it can be sent again', { skip }, async () => {
@@ -307,7 +398,7 @@ test('in every language, all of it fits a phone', { skip }, async () => {
     await speak(lang);
     await at();
     const [title, ...wide] =
-      await run(`const cut = s => [...document.querySelectorAll(s + ' *')].filter(e => e.clientWidth && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1 && !e.matches('select, input, option')).map(e => e.outerHTML.slice(0, 90));
+      await run(`const cut = s => [...document.querySelectorAll(s + ' *')].filter(e => e.clientWidth && getComputedStyle(e).display !== 'inline' && e.scrollWidth > e.clientWidth + 1 && !e.matches('select, input, option, .unseen')).map(e => e.outerHTML.slice(0, 90));
       const w = () => document.documentElement.scrollWidth; q('#allShown').click(); const out = [text('h1'), w(), cut('main')];
       for (const a of ['list', 'some', 'private']) { ask(a); if (a === 'some') pick('dialog', 'max'); out.push(cut('dialog'), q('dialog').scrollWidth <= q('dialog').clientWidth); if (a !== 'private') { q('[data-no]').click(); await until(() => !q('dialog')); } }
       await confirm(); out.push(w(), cut('#acts')); return out`);

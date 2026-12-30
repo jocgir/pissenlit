@@ -66,18 +66,16 @@ const already = (d: Dream, to: Choice): boolean =>
   d.own!.audience === to.audience &&
   (to.audience !== 'some' || (d.own!.shares.length === to.shares.length && to.shares.every(s => d.own!.shares.some(x => x.id === s.id))));
 
-/** Who will see the dreams that change, and who no longer will, each with how many of them. */
-function effect(
-  dreams: Dream[],
-  to: Choice,
-  list: ListView,
-  groups: ShareGroup[],
-): { gain: Map<string, number>; lose: Map<string, number> } {
-  const gain = new Map<string, number>(),
-    lose = new Map<string, number>(),
+/** Those one thing happens to, by the id of their share: how many dreams it is about. */
+type Those = Map<string, { t: ShareTarget | ShareView | null; n: number }>;
+/** Who will see the dreams that change, who no longer will, and who no longer reads their journal, each with how many. */
+function effect(dreams: Dream[], to: Choice, list: ListView, groups: ShareGroup[]): { gain: Those; lose: Those; unread: Those } {
+  const gain: Those = new Map(),
+    lose: Those = new Map(),
+    unread: Those = new Map(),
     after = to.audience === 'list' ? list.own!.shares : to.shares,
-    link = list.own!.link && tx('who.anyLink');
-  const add = (m: Map<string, number>, name: string): void => void m.set(name, (m.get(name) ?? 0) + 1);
+    link = !!list.own!.link;
+  const add = (m: Those, t: ShareTarget | null): void => void m.set(t?.id ?? '', { t, n: (m.get(t?.id ?? '')?.n ?? 0) + 1 });
   /** Reached already: by the same share, or by the whole group it is in. */
   const within = (t: ShareTarget, all: ShareTarget[]): boolean =>
     all.some(
@@ -85,24 +83,39 @@ function effect(
         x.id === t.id ||
         (x.kind === 'group' && !!groups.find(g => g.id === x.id && [...g.families, ...g.members].some(y => y.id === t.id))),
     );
-  const name = (t: ShareTarget | ShareView): string =>
-    'name' in t ? (t.kind === 'group' ? tx('journal.whole', { name: t.name }) : t.name) : nameOf(groups, t);
+  /** The journal goes on with the same share, or with what my list gives. */
+  const reads = (t: ShareTarget): boolean =>
+    to.audience === 'some'
+      ? to.shares.some(x => x.id === t.id)
+      : within(
+          t,
+          list.own!.shares.filter(x => x.journal),
+        );
   for (const d of dreams) {
     const before = seenBy(d, list);
-    for (const t of after) if (!within(t, before)) add(gain, name(t));
-    for (const t of before) if (!within(t, after)) add(lose, name(t));
-    if (link && to.audience === 'list' && d.own!.audience !== 'list') add(gain, link);
-    if (link && to.audience !== 'list' && d.own!.audience === 'list') add(lose, link);
+    for (const t of after) if (!within(t, before)) add(gain, t);
+    for (const t of before)
+      if (!within(t, after)) add(lose, t);
+      else if (t.journal && !reads(t)) add(unread, t);
+    if (link && to.audience === 'list' && d.own!.audience !== 'list') add(gain, null);
+    if (link && to.audience !== 'list' && d.own!.audience === 'list') add(lose, null);
   }
-  return { gain, lose };
+  return { gain, lose, unread };
 }
 /** What the change does, in the question asked before it. */
 function preview(ticked: Dream[], to: Choice, list: ListView, groups: ShareGroup[]): string {
   const dreams = ticked.filter(d => !already(d, to)),
-    { gain, lose } = effect(dreams, to, list, groups),
-    said = (title: MessageKey, m: Map<string, number>): string =>
+    { gain, lose, unread } = effect(dreams, to, list, groups),
+    name = (t: ShareTarget | ShareView | null): string =>
+      !t ? tx('who.anyLink') : 'name' in t ? (t.kind === 'group' ? tx('journal.whole', { name: t.name }) : t.name) : nameOf(groups, t),
+    // The same name twice, in two groups: which one it is.
+    groupOf = (t: ShareTarget | ShareView | null): string =>
+      (t && ('group' in t ? t.group : groups.find(g => [...g.members, ...g.families].some(x => x.id === t.id))?.name)) || '',
+    all = new Map([...gain, ...lose, ...unread].map(([id, { t }]) => [id, name(t)])),
+    twice = (id: string): boolean => [...all].some(([i, x]) => i !== id && x === all.get(id)),
+    said = (title: MessageKey, m: Those): string =>
       m.size
-        ? `<h3>${h(title)}</h3><ul class="gains">${[...m].map(([name, n]) => `<li><b>${esc(name)}</b> <span class="soft">${h('home.count', { n })}</span></li>`).join('')}</ul>`
+        ? `<h3>${h(title)}</h3><ul class="gains">${[...m].map(([id, { t, n }]) => `<li><b>${esc(name(t) + (twice(id) ? ` (${groupOf(t)})` : ''))}</b> <span class="soft">${h('home.count', { n })}</span></li>`).join('')}</ul>`
         : '',
     line = (text: string, kind = 'hint'): string => (text ? `<p class="${kind}">${esc(text)}</p>` : ''),
     after = to.audience === 'list' ? list.own!.shares.length : to.shares.length;
@@ -118,7 +131,9 @@ function preview(ticked: Dream[], to: Choice, list: ListView, groups: ShareGroup
     lose.size && after && line(tx('sees.still')),
     lose.size && line(tx('sees.atOnce')),
     !gain.size && !lose.size && line(tx('sees.same')),
+    said('sees.unread', unread),
     to.audience === 'some' && line(tx('sees.journal')),
+    to.audience === 'list' && dreams.some(d => seenBy(d, list).some(x => x.journal)) && line(tx('sees.listNotes')),
     `<details class="sgroup"><summary>${h('sees.review', { n: dreams.length })}</summary><ul class="gains">${dreams.map(d => `<li>${esc(d.title)}</li>`).join('')}</ul></details>`,
   ]
     .filter(Boolean)
@@ -138,7 +153,8 @@ function setsOf(was: Was[], updated: (id: string) => string): AudienceInput['set
   return [...sets.values()];
 }
 const targetOf = ({ kind, id }: ShareTarget): ShareTarget => ({ kind, id });
-/** A dream's visibility now, to come back to: its own people, and the notes each of them reads. */
+/** A dream's visibility as this page read it, to come back to: its own people, and the notes each of them reads. The server's
+ *  answer says it better; this is for when that answer is lost. */
 const wasOf = (d: Dream): Was => ({
   id: d.id,
   audience: d.own!.audience,
@@ -158,6 +174,26 @@ const send = async (sets: AudienceInput['sets'], list: ListView): Promise<Audien
     forgetList();
   }
 };
+/** One of the dreams sent: as it was read, and what was asked for it. */
+interface Asked {
+  id: string;
+  updated: string;
+  to: Choice;
+}
+/** No answer came: whether it was done all the same, as the list now tells; null when it was not. */
+async function landed(asked: Asked[]): Promise<{ updated: string; done: string[] } | null> {
+  forgetList();
+  const now = new Map(sorted(await load(MINE)).map(d => [d.id, d])),
+    done = asked.filter(a => {
+      const d = now.get(a.id);
+      return d && d.own!.updated !== a.updated && already(d, a.to);
+    }),
+    updated = done.length ? now.get(done[0].id)!.own!.updated : '';
+  // All at once, or it is not this change.
+  return done.length && done.every(a => now.get(a.id)!.own!.updated === updated) ? { updated, done: done.map(a => a.id) } : null;
+}
+/** The server said no; anything else leaves one not knowing. */
+const isNo = (e: unknown): boolean => e instanceof ApiError && e.status < 500;
 const leftAlone = (n: number): string => (n ? tx('sees.left', { n }) : '');
 
 export async function viewAudience(): Promise<void> {
@@ -179,7 +215,7 @@ export async function viewAudience(): Promise<void> {
   <input type="search" id="sq" placeholder="${h('home.search')}" aria-label="${h('home.search')}" value="${esc(s.query)}">
   <div class="row" role="group" aria-label="${h('sees.filter')}" id="kinds"></div>
   <select id="sc" aria-label="${h('form.category')}"></select>
-  <div class="row between"><h2 id="shownCount" role="status"></h2><label class="chk"><input type="checkbox" id="allShown"><span>${h('share.all')}</span></label></div>
+  <div class="row between"><h2 id="shownCount" role="status"></h2><label class="chk"><input type="checkbox" id="allShown" value="on"><span>${h('share.all')}</span></label></div>
   <ul class="ticks" id="ticks"></ul>
   ${finds ? `<p class="hint">${h('sees.inbox', { n: finds })}</p>` : ''}${
     // Hidden while it is closed, nothing here tells that there is one.
@@ -267,7 +303,11 @@ export async function viewAudience(): Promise<void> {
   const over = async (said: string, undo: State['undo']): Promise<void> => {
     s.said = said;
     s.undo = undo;
-    if (!main.isConnected) return toast(said, 6000);
+    if (!main.isConnected) {
+      // Drawn anew meanwhile, or left.
+      if (location.hash === HASH) return viewAudience();
+      return toast(said, 6000);
+    }
     drawTicks();
     await again().catch(oops);
     if (main.isConnected) $('#done').focus();
@@ -276,6 +316,8 @@ export async function viewAudience(): Promise<void> {
   const refused = async (e: unknown): Promise<void> => {
     await again().catch(() => {});
     oops(e);
+    // Drawn again, the button that had the keyboard is another one.
+    if (main.isConnected && document.activeElement === document.body) ($('#undo') ?? all).focus();
   };
 
   const takeBack = (b: HTMLButtonElement): Promise<void> =>
@@ -284,13 +326,27 @@ export async function viewAudience(): Promise<void> {
       try {
         // Someone who left a group since can no longer be shared with: the others are put back.
         forgetList();
-        const now = (await shareGroups()).flatMap(g => [g.id, ...g.families.map(f => f.id), ...g.members.map(m => m.id)]),
-          back = was.map(w => ({ ...w, shares: w.shares.filter(x => now.includes(x.id)) })),
+        const l = list,
+          mine = new Map((await load(MINE)).dreams.map(d => [d.id, d.own!])),
+          now = (await shareGroups()).flatMap(g => [g.id, ...g.families.map(f => f.id), ...g.members.map(m => m.id)]),
+          // Whoever still reads its journal goes on, the notes written since too.
+          reads = (id: string, x: ShareInput): boolean =>
+            mine.get(id)?.audience === 'some' && mine.get(id)!.shares.some(y => y.id === x.id && y.journal),
+          back = was.map(w => ({
+            ...w,
+            shares: w.shares
+              .filter(x => now.includes(x.id))
+              .map(x => (x.journal && reads(w.id, x) ? { ...x, journal: 'keep' as const } : x)),
+          })),
           fewer = back.some((w, i) => w.shares.length < was[i].shares.length),
           { done } = await send(
             setsOf(back, () => updated),
-            list,
-          );
+            l,
+          ).catch(async e => {
+            const r = isNo(e) ? null : await landed(back.map(w => ({ id: w.id, updated, to: w }))).catch(() => null);
+            if (!r) throw e;
+            return r;
+          });
         await over(
           [tx('sees.undone', { n: done.length }), leftAlone(was.length - done.length), fewer && tx('sees.fewer')].filter(Boolean).join(' '),
           null,
@@ -302,7 +358,9 @@ export async function viewAudience(): Promise<void> {
 
   /** Asks before changing the dreams ticked; for « some », whom to share them with first. */
   const ask = (audience: Audience): void => {
-    const those = ticked(),
+    // As it is said here, whatever this page reads meanwhile: the server refuses if it is no longer so.
+    const asIs = list,
+      those = ticked(),
       g = document.createElement('dialog'),
       own = those[0].own!,
       // All of them kept for the same people: these are where one starts from.
@@ -317,35 +375,49 @@ export async function viewAudience(): Promise<void> {
     const sync = (): void => {
       const to = choice(),
         n = to.audience === 'some' && !to.shares.length ? 0 : those.filter(d => !already(d, to)).length;
-      $('#effect', f).innerHTML = preview(those, to, list, groups);
+      $('#effect', f).innerHTML = preview(those, to, asIs, groups);
       yes.disabled = !n;
       yes.textContent = tx('sees.change', { n });
     };
     sync();
-    if (audience === 'some') wirePeople(f, groups, sharedWith(list), sync);
+    if (audience === 'some') wirePeople(f, groups, sharedWith(asIs), sync);
+    let unsure = false;
     const close = (): void => g.close();
     addEventListener('hashchange', close, { once: true });
     g.onclose = () => {
       removeEventListener('hashchange', close);
       g.remove();
+      // Given up without knowing whether it was done.
+      if (unsure) {
+        forgetList();
+        void again().catch(oops);
+      }
     };
     $('[data-no]', g).onclick = close;
     f.onsubmit = e => {
       e.preventDefault();
       const to = choice(),
         change = those.filter(d => !already(d, to)),
+        asked = change.map(d => ({ id: d.id, updated: d.own!.updated, to })),
         // Those who read the journal of a dream go on reading it; nobody else starts to.
         shares = to.shares.map(x => ({ ...targetOf(x), journal: 'keep' as const })),
         who = namesOf(to.shares.map(x => ({ name: nameOf(groups, x) })));
       void busy(yes, async () => {
         f.inert = true;
         try {
-          const { updated, done } = await send(
-              [{ audience, shares, dreams: change.map(d => ({ id: d.id, updated: d.own!.updated })) }],
-              list,
-            ),
+          const r: Pick<AudienceResult, 'updated' | 'done'> & Partial<AudienceResult> =
+              (unsure && (await landed(asked))) ||
+              (await send([{ audience, shares, dreams: asked.map(({ id, updated }) => ({ id, updated })) }], asIs).catch(async e => {
+                if (isNo(e)) throw e;
+                unsure = true;
+                const done = await landed(asked).catch(() => null);
+                if (!done) throw e;
+                return done;
+              })),
+            { updated, done } = r,
             n = done.length,
-            was = change.filter(d => done.includes(d.id)).map(wasOf);
+            was = change.filter(d => done.includes(d.id)).map(d => (r.was ? { ...wasOf(d), shares: r.was[d.id] ?? [] } : wasOf(d)));
+          unsure = false;
           for (const id of done) s.ticked.delete(id);
           // Those that were so already have nothing left to wait for.
           for (const d of those) if (already(d, to)) s.ticked.delete(d.id);
@@ -357,12 +429,13 @@ export async function viewAudience(): Promise<void> {
             ]
               .filter(Boolean)
               .join(' '),
-            n ? { updated, was } : s.undo,
+            n ? { updated, was } : null,
           );
         } catch (x) {
           f.inert = false;
           // Not sent, or not answered: what was chosen is still there to try again.
-          if (g.open && !(x instanceof ApiError && x.status < 500)) return warn(yes, (x as Error).message);
+          if (g.open && !isNo(x)) return warn(yes, (x as Error).message);
+          unsure = false;
           g.close();
           await refused(x);
         }

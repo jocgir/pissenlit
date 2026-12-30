@@ -75,8 +75,10 @@ Changing several dreams at once (`PUT /api/list/audience`, [server/audience.ts](
   this goes for « Undo » too.
 - With a single person one may not share with, nothing changes. Nor does anything if the list is now shared with someone the page had not
   named, or by a secret link it did not mention.
-- The journal opens to nobody new: whoever read it and still sees the dream goes on. « Undo » gives it back to those who read it, with the
-  same notes.
+- The journal opens to nobody new. The same person or group goes on reading it when the dream leaves the list for them; by another share (their
+  whole group, say) they do not, and the page names them. « Undo » gives it back to those who read it, with the same notes, and those written
+  since for whoever still reads them.
+- Without an answer from the server, the page reads the list again before it says what was done.
 - The dreams to sort and those of locked categories are not there.
 
 ### The discussion

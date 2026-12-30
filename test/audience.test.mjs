@@ -222,6 +222,38 @@ test('undone: each as it was, with its people and the notes each of them read; a
   assert.equal(await journal(), undefined);
 });
 
+test('from the list to some: whoever read the journal goes on with the same notes; nobody else starts to', async () => {
+  await ok('PUT', '/list', { shares: [{ ...FANNY, journal: { notes: [] } }, LEA] });
+  const told = { shares: ['m-fanny', 'm-lea'], link: false },
+    d = await plant({ audience: 'list' }),
+    note = (text, readers) => ok('POST', `/dreams/${d.id}/notes`, { text, readers }),
+    read = async who => {
+      const { id } = (await ok('GET', '/shared', null, who)).find(x => x.name === 'Jules');
+      return (await ok('GET', '/shared/' + id, null, who)).dreams.find(x => x.id === d.id)?.journal?.map(x => x.text);
+    };
+  await note('Pour Fanny', ['m-fanny']);
+  await note('Pour moi', []);
+  const keep = x => ({ ...x, journal: 'keep' }),
+    r = await ok('PUT', AT, await change('some', [d.id], [keep(FANNY), keep(LEA)], told));
+  assert.deepEqual([r.was, await read('fanny'), await read('lea')], [{}, ['Pour Fanny'], undefined]);
+  // The whole group: more people than her, so not the journal.
+  const g = await ok('PUT', AT, await change('some', [d.id], [keep({ kind: 'group', id: 'PG' })], told));
+  assert.equal(await read('fanny'), undefined);
+  assert.deepEqual(
+    g.was[d.id].map(x => [x.id, x.journal?.notes.length]).sort(),
+    [
+      ['m-fanny', 1],
+      ['m-lea', undefined],
+    ],
+    'as it was, to come back to',
+  );
+  // From private, « as it is » gives nothing.
+  await ok('PUT', AT, await change('private', [d.id], undefined, told));
+  await ok('PUT', AT, await change('some', [d.id], [keep(FANNY)], told));
+  assert.equal(await read('fanny'), undefined);
+  await ok('PUT', '/list', { shares: [FANNY] });
+});
+
 test('a whole list at once', async () => {
   const at = new Date().toISOString(),
     { dreams } = await ok('GET', '/list'),
