@@ -689,7 +689,7 @@ const message = (email?: string): string =>
 /** How many of its dreams show how likely they are, said before someone is invited to read them. Plain text. */
 const alsoRead = (g: Garden): string => {
   const n = [...g.entries.values()].filter(e => toldOf(e.content)).length;
-  return n ? tx('odds.alsoSeen', { n }) + ' ' : '';
+  return n ? tx('odds.someSeen', { n }) + ' ' : '';
 };
 const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, who: Whom, name: string, byMail = false): Promise<void> =>
   attempt(b, async () => {

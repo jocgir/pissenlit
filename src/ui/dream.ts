@@ -201,7 +201,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   }
   ${own && toCome(d) ? oddsButtons(d, startTheme(list), seers(d, list)) : own ? '' : oddsGiven(d)}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}
-  ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}
+  ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}${d.own!.oddsShown ? ` ${h('odds.alsoSeen')}` : ''}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
   ${talkPlace(p, d)}
   ${own ? '' : given(d)}${own ? `${journal(d, list)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(secret ? gardenSees(d) : whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
@@ -417,7 +417,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
           throw e;
         }
       });
-  bindOddsButtons(d);
+  bindOddsButtons(d, seers(d, list));
   if ($('#again')) $('#again').onclick = () => ask(NEW_TIME);
   for (const b of $$('[data-time-edit]')) b.onclick = () => ask(b.dataset.timeEdit!);
   for (const b of $$('[data-time-add]')) b.onclick = () => keeping(() => turnTo(b.dataset.timeAdd!, true));

@@ -139,21 +139,21 @@ const STOP = [Damaged, Older, Unopened];
  * from, how likely it is and its place (`kept`), which are not theirs to know. That one is always there, so that it says nothing
  * by itself; so is `told`, how likely it is when its owner shows it, blank otherwise and always as long.
  */
+/** What the owner alone reads. `said`, `shown`: how likely it is, and whether that is shown, as long whatever they are. */
+type From = Pick<Content, 'origin' | 'moved' | 'rank'>;
+type Kept = From & { said?: string; shown?: 0 | 1; odds?: Odds };
 type Packed = Omit<Content, 'notes'> & { journal?: string; kept?: string; told?: string };
-type From = Pick<Content, 'origin' | 'moved' | 'odds' | 'oddsShown' | 'rank'>;
 /** Its size says nothing either: a guest sees it, and one word is longer than another. */
 const KEPT = 256;
 const TOLD = 16;
 const tell = (o?: Odds): string => (o ? `${o.level} ${o.theme}` : '').padEnd(TOLD);
-/** For a guest, who has no `kept`. */
-function hear(told = ''): Partial<From> {
-  const [level, theme] = told.split(' '),
-    odds = readOdds({ level: Number(level), theme });
-  return odds ? { odds, oddsShown: true } : {};
+function hear(said = ''): Odds | undefined {
+  const [level, theme] = said.split(' ');
+  return readOdds({ level: Number(level), theme }) ?? undefined;
 }
 async function pack(master: CryptoKey, garden: string, id: string, c: Content): Promise<Packed> {
   const { notes, origin, moved, odds, oddsShown, rank, ...x } = c,
-    from = { origin, moved, odds, oddsShown, rank } satisfies From,
+    from = { origin, moved, rank, said: tell(odds), shown: oddsShown ? 1 : 0 } satisfies Kept,
     fill = KEPT - (new TextEncoder().encode(JSON.stringify({ ...from, fill: '' })).length % KEPT),
     kept = b64(await sealJson(master, ['kept', garden, id], { ...from, fill: ' '.repeat(fill) }));
   return {
@@ -183,8 +183,18 @@ export async function openEntries(
       if (!e || e.version !== version || (await mark(e.data)) !== m) throw new Unopened();
       const { journal, kept, told, ...x } = await unsealJson<Packed>(key, ['entry', garden, gen, id, version], e.data),
         notes = journal && master ? await unsealJson<Note[]>(master, ['journal', garden, id], unb64(journal)) : [],
-        from = kept && master ? await unsealJson<From>(master, ['kept', garden, id], unb64(kept)) : master ? {} : hear(told),
-        content = clean({ ...x, ...from, notes });
+        // `odds`: one written by format 7. A guest, who has no key to `kept`, has `told`.
+        {
+          said,
+          shown,
+          odds = hear(said),
+          ...from
+        }: Kept = kept && master
+          ? await unsealJson<Kept>(master, ['kept', garden, id], unb64(kept))
+          : master
+            ? {}
+            : { said: told, shown: 1 },
+        content = clean({ ...x, ...from, odds, oddsShown: shown === 1, notes });
       return [{ id, version, content, ...(deleted ? { deleted } : {}) }];
     } catch {
       // A deleted one is erased by the server after 30 days (a day's margin: clocks differ).

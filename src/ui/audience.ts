@@ -129,7 +129,7 @@ function preview(ticked: Dream[], to: Choice, list: ListView, groups: ShareGroup
     to.audience === 'list' && list.own!.link && gain.size && line(tx('sees.link'), 'notice'),
     to.audience === 'list' && line(listReaders(list)),
     // The secret link never says it.
-    to.audience !== 'private' && line(alsoSeen(dreams), 'notice'),
+    to.audience !== 'private' && after && line(alsoSeen(dreams), 'notice'),
     said('sees.lose', lose),
     lose.size && after && line(tx('sees.still')),
     lose.size && line(tx('sees.atOnce')),

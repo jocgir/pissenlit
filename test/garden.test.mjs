@@ -1762,7 +1762,30 @@ test('how likely a dream is, shown to a guest: only then, and the server cannot 
   assert.deepEqual(await put({ status: 'done', doneOn: '2025-01-01' }), none, 'come true');
   assert.deepEqual([only(a).content.odds, only(a).content.oddsShown], [{ level: 2, theme: 'plain' }, true], 'its owner still has it');
   assert.deepEqual(await put({ again: true }), [{ level: 2, theme: 'plain' }, true]);
+  // As long whatever its place, even where what is kept apart is about to be padded further.
+  for (let n = 1; n <= 200; n += 6) {
+    const long = [];
+    for (const more of [{ oddsShown: undefined }, { oddsShown: true }, { odds: undefined }]) {
+      const e = only(a);
+      await a.save(e.id, e.version, { ...e.content, odds, rank: 'O'.repeat(n), ...more }, []);
+      long.push(size());
+    }
+    assert.equal(new Set(long).size, 1, `${n}: ${long}`);
+  }
+  await put({ odds, oddsShown: true });
+  // Brought back from a copy, others may read it there: off again; and what is still there stays, once.
+  const b = (await openBackup(await makeBackup(r, (await readGardens(J)).mine), { passphrase: PASS })).others.find(x =>
+      x.entries.some(e => e.content.title === 'Un'),
+    ),
+    e = only(a);
+  await a.save(e.id, e.version, { ...e.content, oddsShown: undefined }, []);
+  assert.deepEqual(await restoreBackup(a, b), { added: 0, kept: 1, damaged: 0 });
+  await a.save(e.id, e.version + 1, { ...e.content }, []);
   await a.endAccess();
+  assert.equal(only(a).content.oddsShown, true, 'another key, the same entry');
+  await a.remove(e.id, only(a).version);
+  assert.equal((await restoreBackup(a, b)).added, 1);
+  assert.deepEqual([only(a).content.odds, only(a).content.oddsShown], [odds, undefined]);
   await r.drop(a);
 });
 
