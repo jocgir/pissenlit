@@ -95,7 +95,7 @@ test('in a new dream: they add up, one that does not open leaves at once, and th
   await drag('#file', { files: [file('a.png')] });
   await drag('#dreamForm', { files: [file('b.png'), file('c.heic')] });
   await page("await until(() => q('#file').files.length === 2 && /HEIC/.test(q('#toast').textContent))");
-  await page("q('#dreamForm .btn').click(); await until(() => location.hash.startsWith('#d='))");
+  await page("q('#dreamForm .btn:not([type=button])').click(); await until(() => location.hash.startsWith('#d='))");
   assert.equal((await api('GET', '/list')).dreams.find(d => d.title === 'Avec photos').photos.length, 2);
 });
 
@@ -105,7 +105,7 @@ test('« it came true »: on the dialog, which says itself what it refuses', { s
   await drag('dialog', { files: [file('d.txt')] });
   assert.ok(await page("return !!q('dialog [data-said]').textContent"));
   await drag('dialog', { files: [file('a.png'), file('b.png')] });
-  await page("await until(() => q('#dPhoto').files.length === 2); q('dialog .btn').click()");
+  await page("await until(() => q('#dPhoto').files.length === 2); q('dialog .btn:not([type=button])').click()");
   await until(async () => (await photos('memoryPhotos')) === 2);
 });
 

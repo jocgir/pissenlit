@@ -161,7 +161,7 @@ test('the whole page of a dream works: steps, journal, photos in order and credi
     ${choose('#photo')} await until(() => document.querySelectorAll('#arrange li').length === 2); q('#arrange').open = true;
     const first = q('#arrange img').src; q('[data-do=main]').click(); await until(() => q('#arrange img').src !== first);
     q('[data-do=credit]').click(); await until(() => q('#cAuthor')); q('#cAuthor').value = 'Ana'; q('dialog .btn').click(); await until(() => !q('dialog'));
-    q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'Quel jour'); q('dialog .btn').click(); await until(() => q('#undone'))`);
+    q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'Quel jour'); q('dialog .btn:not([type=button])').click(); await until(() => q('#undone'))`);
   const [{ content: c }] = await byTitle('Tout essayer');
   assert.deepEqual(
     [c.status, c.memory, c.steps, c.notes.map(n => n.text)],
@@ -185,7 +185,7 @@ test('closed while a photo is sent: the dream does not come back on screen', { s
     await add('Envoyer', 'mot à cacher'); save(); await until(() => q('#photo')); hold('/photos/');
     ${choose('#photo', 2)} await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); q('#gPass').value = 'en train'; free('/photos/'); await wait(900);
     if (q('#gPass').value !== 'en train') throw new Error('typed, and lost'); const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); hold('/photos/');
-    { ${choose('#dPhoto', 1)} } q('dialog .btn').click(); await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900); return [a, ${kept}]`);
+    { ${choose('#dPhoto', 1)} } q('dialog .btn:not([type=button])').click(); await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900); return [a, ${kept}]`);
   for (const s of r) assert.ok(!/Envoyer|mot à cacher|un mot|blob:/.test(s), s);
   assert.equal((await byTitle('Envoyer'))[0].content.memory, 'un mot');
 });
@@ -210,7 +210,7 @@ test('steps added on two devices are both there; done on both, it asks', { skip 
     ],
   );
   await g.save(at, e.version, { ...e.content, status: 'done', doneOn: '2026-05-05', memory: 'le leur' }, []);
-  await page(`q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'le mien'); q('dialog .btn').click(); (await until(() => q('[data-both]'))).click();
+  await page(`q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'le mien'); q('dialog .btn:not([type=button])').click(); (await until(() => q('[data-both]'))).click();
     await until(() => !q('dialog') && location.hash !== '#d=${at}')`);
   assert.deepEqual((await byTitle('Deux appareils')).map(x => x.content.memory).sort(), ['le leur', 'le mien']);
 });
@@ -233,7 +233,7 @@ test('« let it fly » asked, closed, and done elsewhere meanwhile: both are the
     e = g.entries.get(at);
   await g.save(at, 1, { ...e.content, status: 'done', doneOn: '2026-05-05', memory: 'le leur' }, []);
   await page(
-    `${enter} await until(() => q('#dMemory')?.value === 'le mien'); q('dialog .btn').click(); (await until(() => q('[data-both]'))).click(); await until(() => !q('dialog'))`,
+    `${enter} await until(() => q('#dMemory')?.value === 'le mien'); q('dialog .btn:not([type=button])').click(); (await until(() => q('[data-both]'))).click(); await until(() => !q('dialog'))`,
   );
   assert.deepEqual((await byTitle('Deux souvenirs')).map(x => x.content.memory).sort(), ['le leur', 'le mien']);
 });

@@ -62,7 +62,7 @@ beforeEach(async () => {
 });
 const CHOSEN = "q('[name=audience]:checked').value";
 const plant = (title, more = '') =>
-  `type('#title', '${title}'); ${more} q('form:has(#title) .btn').click(); await until(() => q('#done'));`;
+  `type('#title', '${title}'); ${more} q('form:has(#title) .btn:not([type=button])').click(); await until(() => q('#done'));`;
 
 test('off at first, and a new dream is private; turned on, it says who will see, and leaves alone what is there', { skip }, async () => {
   await visit(site + '/#new', '#dreamForm');
@@ -179,12 +179,14 @@ test('a locked category: never; what leaves it is private, saved or not', { skip
   await follow(true);
   await visit(site + '/#c=garden', '#gPass');
   await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('[data-shut]')); await until(() => q('#gNotes'));
-    await go('new&c=garden', '#dreamForm'); type('#title', 'Secret'); q('#dreamForm .btn').click(); await until(() => q('#done'))`);
+    await go('new&c=garden', '#dreamForm'); type('#title', 'Secret'); q('#dreamForm .btn:not([type=button])').click(); await until(() => q('#done'))`);
   assert.equal(await audience('Secret'), undefined, 'not in clear');
   const menu = v =>
     `{ const m = q('#category'); m.value = '${v}'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); } `;
   // The question before it is moved out is answered yes by the test's Chrome.
-  await page(`q('a[href^="#edit"]').click(); await until(() => q('#dreamForm')); ${menu('joy')} q('#dreamForm .btn').click()`);
+  await page(
+    `q('a[href^="#edit"]').click(); await until(() => q('#dreamForm')); ${menu('joy')} q('#dreamForm .btn:not([type=button])').click()`,
+  );
   for (let i = 0; i < 100 && !(await audience('Secret')); i++) await page('await wait(50)');
   assert.equal(await audience('Secret'), 'private');
   // Begun there and not saved yet: out of it, private until I say otherwise; and what I say then counts.
