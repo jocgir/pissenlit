@@ -90,7 +90,9 @@ is sent.
   how many locked categories someone has, and who their guests are. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
   changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
   a later one: nothing is written over it until its owner accepts it.
-- **One other person** of the owner's groups may read each one, with a passphrase of their own. The owner gives them a code by
+- **One other person** of the owner's groups may read each one, with a passphrase of their own. The page offers the owner's
+  partner, as the groups' organizers declared them; anyone else is chosen apart, after a clear question, and the server refuses
+  them unless the request says that it is on purpose. A couple that changes later neither gives nor ends an access. The owner gives them a code by
   another way than Pissenlit: it opens the data key once, and the server never sees it. They find it beside the lists shared
   with them. The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at
   once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.

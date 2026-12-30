@@ -1,5 +1,7 @@
 // What is done with an open garden: its passphrase, its recovery code and its backups, common to every locked category; and, for
 // each, the one person it is open to, its bin, and what makes it an ordinary one again. A guest finds only their own passphrase here.
+import type { PartnerView } from '../../../shared/api.ts';
+import { api } from '../api.ts';
 import { $, $$, app, esc, oops, toast, val } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { personMenu, wirePerson } from '../person.ts';
@@ -8,7 +10,7 @@ import { longDate, today } from '../words.ts';
 import { GARDEN, type GardenGuest } from '../../../shared/garden.ts';
 import { go, redraw } from '../nav.ts';
 import { makeBackup, NotBackup, openBackupWith, restoreAll } from './backup.ts';
-import { unlockCategory } from './convert.ts';
+import { sure, unlockCategory } from './convert.ts';
 import { newCode } from './crypto.ts';
 import { drawDevices } from './device.ts';
 import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
@@ -232,51 +234,79 @@ function wirePass(g: Garden): void {
   );
 }
 
-/** The one person a locked category is open to. */
+/** The one person a locked category is open to. My partner is offered; anyone else only when asked for. */
 async function guest(g: Garden): Promise<void> {
   const host = $('#gGuest');
   host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">…</p>`;
-  let v: { guest: GardenGuest | null; gen: number } | undefined, groups: Awaited<ReturnType<typeof shareGroups>>;
+  let v: { guest: GardenGuest | null; gen: number } | undefined, groups: Awaited<ReturnType<typeof shareGroups>>, partners: PartnerView[];
   try {
     const { root } = ring()!;
-    [v, groups] = await Promise.all([root.rings().then(x => (g === root ? x : x.others.find(o => o.id === g.id))), shareGroups()]);
+    [v, groups, partners] = await Promise.all([
+      root.rings().then(x => (g === root ? x : x.others.find(o => o.id === g.id))),
+      shareGroups(),
+      // Each time: it may have changed.
+      api<PartnerView[]>('GET', '/partners'),
+    ]);
   } catch (e) {
     if (host.isConnected) $('p', host).textContent = (e as Error).message;
     return;
   }
   if (!host.isConnected || !v) return;
-  const u = v.guest;
+  const u = v.guest,
+    ids = partners.flatMap(p => p.ids);
   setGuest(g, u?.state === 'open' ? u.name : '');
-  if (u) return drawGuest(g, host, u, v.gen);
-  const people = groups.filter(x => x.members.length);
-  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">${h('garden.guestHint')}</p>${
-    people.length
-      ? `<form class="add who mt" id="gInvite">${personMenu('gWho', people)}<button class="btn">${h('garden.invite')}</button></form>`
-      : `<p class="mt">${h('garden.guestNobody')}</p>`
+  if (u) return drawGuest(g, host, u, v.gen, ids.includes(u.member));
+  const others = groups.map(x => ({ ...x, members: x.members.filter(m => !ids.includes(m.id)) })).filter(x => x.members.length);
+  host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="soft mt">${h('garden.guestHint')}</p>${partners
+    .map(
+      (p, i) =>
+        `<p class="mt">${partners.length > 1 ? h('garden.partnerIn', { name: p.name, group: p.group }) : h('garden.partner', { name: p.name })}</p><div class="row mt"><button type="button" class="btn" data-partner="${i}">${h('garden.invitePartner', { name: p.name })}</button></div>`,
+    )
+    .join('')}${partners.length ? '' : `<p class="mt">${h(others.length ? 'garden.partnerNone' : 'garden.guestNobody')}</p>`}${
+    others.length
+      ? `<details class="quiet mt"><summary>${h('garden.inviteOther')}</summary><form class="add who" id="gInvite">${personMenu('gWho', others)}<button class="btn">${h('garden.invite')}</button></form></details>`
+      : ''
   }`;
-  if (people.length)
-    wirePerson($<HTMLFormElement>('#gInvite'), (id, name, b) => {
-      if (confirm(tx('garden.inviteAsk', { name, category: nameOf(g) }))) void inviteNow(g, host, b, id, name);
+  for (const b of $$<HTMLButtonElement>('[data-partner]', host))
+    b.onclick = () => {
+      const { ids, name } = partners[Number(b.dataset.partner)];
+      if (confirm(tx('garden.inviteAsk', { name, category: nameOf(g) }))) void inviteNow(g, host, b, ids[0], name);
+    };
+  if (others.length)
+    wirePerson($<HTMLFormElement>('#gInvite'), async (id, name, b) => {
+      if (await sureOfOther(g, name)) void inviteNow(g, host, b, id, name, true);
     });
 }
-const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, member: string, name: string): Promise<void> =>
+/** Someone the groups do not say is my partner: said plainly, with what they will read. `more`: HTML. */
+const sureOfOther = (g: Garden, name: string, more = ''): Promise<boolean> =>
+  sure(
+    tx('garden.inviteOtherOf', { name }),
+    `<p class="notice mt">${h('garden.inviteOtherAsk', { name, category: nameOf(g) })}</p>${more}`,
+    'garden.inviteOtherYes',
+    true,
+  );
+const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, member: string, name: string, other = false): Promise<void> =>
   attempt(b, async () => {
-    const code = await g.invite(member);
+    const code = await g.invite(member, other);
     if (!host.isConnected) return;
     host.innerHTML = `<h2>${h('garden.inviteFor', { name })}</h2><p class="mt">${h('garden.inviteGive', { name, days: GARDEN.inviteDays })}</p>${codeBox(code)}<div class="row mt"><button type="button" class="btn" id="gGiven">${h('garden.inviteDone')}</button></div>`;
     wireCode(code);
     $('#gGiven').onclick = () => guest(g);
   });
-function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number): void {
+function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, partner: boolean): void {
   const name = u.name || '?',
     state = u.name ? h(`garden.guest_${u.state}`, { name }) : h('garden.guestLeft');
   host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="mt">${state}</p><div class="row mt">${
     u.name && u.state !== 'ended' ? `<button type="button" class="btn ghost" id="gAgain">${h('garden.inviteAgain')}</button>` : ''
   }<button type="button" class="btn ${u.state === 'ended' ? '' : 'ghost'}" id="gEnd">${h(u.state === 'ended' ? 'garden.endFinish' : 'garden.end')}</button></div><p class="hint">${h('garden.endHint')}</p><p class="hint" id="gEnding" aria-live="polite"></p>`;
   if ($('#gAgain'))
-    $('#gAgain').onclick = e => {
-      if (u.state !== 'open' || confirm(tx('garden.inviteAgainAsk', { name })))
-        void inviteNow(g, host, e.currentTarget as HTMLButtonElement, u.member, name);
+    $('#gAgain').onclick = async e => {
+      const b = e.currentTarget as HTMLButtonElement,
+        open = u.state === 'open';
+      const yes = partner
+        ? !open || confirm(tx('garden.inviteAgainAsk', { name }))
+        : await sureOfOther(g, name, open ? `<p class="mt">${h('garden.inviteAgainAsk', { name })}</p>` : '');
+      if (yes) void inviteNow(g, host, b, u.member, name, !partner);
     };
   $('#gEnd').onclick = e => {
     if (u.state !== 'ended' && !confirm(tx('garden.endAsk', { name }))) return;

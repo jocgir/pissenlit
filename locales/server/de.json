@@ -34,6 +34,7 @@
   "garden.ringMax": "Du hast schon {max, number} gesperrte Kategorien.",
   "garden.tooMany": "Dein Garten hat die Grenze von {max, number} Einträgen erreicht.",
   "garden.noAccount": "Diese Person hat unter der Adresse, die die Gruppe kennt, noch kein Konto bei descaps.ca. Bitte sie, sich ein erstes Mal anzumelden.",
+  "garden.notPartner": "Laut deinen Gruppen seid ihr kein Paar. Lade die Seite neu und nutze dann „Eine andere Person einladen…“, wenn du das wirklich willst.",
   "garden.guestTaken": "Der Garten ist schon für jemanden geöffnet. Beende zuerst diesen Zugriff.",
   "garden.devicesMax": "Höchstens {max} Geräte können den Garten öffnen. Entfernen Sie zuerst eines.",
   "mail.appName": "Pissenlit",

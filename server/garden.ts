@@ -18,7 +18,7 @@
 // from: another device's change in between makes the whole batch do nothing, and the page is told (409).
 import type { DeviceSlot, EntriesView, GardenGuest, GardensView, GuestView, PassSlot, RingsView } from '../shared/garden.ts';
 import { GARDEN, isDeviceId, isGardenId, TOKEN_HEADER } from '../shared/garden.ts';
-import { memberOfMine, reach } from './access.ts';
+import { memberOfMine, partnersOf, reach } from './access.ts';
 import { displayName, needAccount, type Account } from './account.ts';
 import { fail, inJson, json, now, rid } from './util.ts';
 import type { Body, Env } from './types.ts';
@@ -663,13 +663,18 @@ export async function putPhoto(env: Env, req: Request, id: string, photo: string
   return json({ ok: true });
 }
 
-/** POST /api/garden/:id/guest: invites someone of my groups, or the same person again (a code lost, a passphrase forgotten). */
+/**
+ * POST /api/garden/:id/guest: invites my partner, or someone else of my groups when the request says that it is on purpose; or the
+ * same person again (a code lost, a passphrase forgotten). An access already given does not depend on it.
+ */
 export async function invite(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { me, g } = await opened(env, req, id),
-    x = only(b, ['member', 'gen', 'invite', 'token']),
+    x = only(b, ['member', 'gen', 'invite', 'token', 'other']),
     { member, account } = await memberOfMine(env, me, typeof x.member === 'string' ? x.member : bad());
   if (account === me.id) bad();
   if (!account || !(await reach(env, account)).members.includes(member.id)) return fail(409, 'garden.noAccount');
+  if (x.other !== undefined && x.other !== true) bad();
+  if (!x.other && !(await partnersOf(env, me)).some(p => p.ids.includes(member.id))) fail(409, 'garden.notPartner');
   const key = sealedKey(x.invite),
     gen = count(x.gen),
     token = await hashOf(x.token);

@@ -101,7 +101,10 @@ WebCrypto, avant d'être envoyé.
   ([server/garden.ts](server/garden.ts)). Une entrée modifiée, échangée, ramenée à une version plus ancienne ou cachée se
   remarque; un jardin entier ramené en arrière aussi, sur un appareil qui en a vu une version plus récente :
   rien n'est écrit par-dessus avant que son propriétaire l'accepte.
-- **Une autre personne** des groupes du propriétaire peut lire chacune, avec sa propre phrase secrète. Le propriétaire lui donne
+- **Une autre personne** des groupes du propriétaire peut lire chacune, avec sa propre phrase secrète. La page offre son ou sa
+  partenaire, selon ce que les organisateurs des groupes ont déclaré; toute autre personne se choisit à part, après une question
+  claire, et le serveur la refuse si la demande ne dit pas que c'est voulu. Un couple qui change ensuite ne donne ni ne retire
+  aucun accès. Le propriétaire lui donne
   un code autrement que par Pissenlit : il ouvre la clé de données une fois, et le serveur ne le voit jamais. Elle le
   trouve à côté des listes partagées avec elle. Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer
   l'accès le coupe tout de suite, puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a

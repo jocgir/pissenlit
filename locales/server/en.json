@@ -34,6 +34,7 @@
   "garden.ringMax": "You already have {max, number} locked categories.",
   "garden.tooMany": "Your garden has reached its limit of {max, number} entries.",
   "garden.noAccount": "This person has no descaps.ca account yet at the address the group knows. Ask them to sign in once first.",
+  "garden.notPartner": "Your groups do not say that this person is your partner. Reload the page, then use “Invite someone else…” if this is what you want.",
   "garden.guestTaken": "The garden is already open to someone. End that access first.",
   "garden.devicesMax": "At most {max} devices can open the garden. Remove one first.",
   "mail.appName": "Pissenlit",

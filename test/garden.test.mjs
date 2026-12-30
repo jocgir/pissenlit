@@ -453,19 +453,19 @@ test('another passphrase; a forgotten one replaced with the recovery code; anoth
 
 test('one other person: invited with a code, then their own passphrase; they read, and only read', async () => {
   const g = await open();
-  await refused('garden.noAccount', g.invite('m-zoe'));
-  await refused('share.bad', g.invite('m-sam'));
-  await refused('garden.bad', g.invite('m-jules'));
-  const first = await g.invite('m-fanny');
+  await refused('garden.noAccount', g.invite('m-zoe', true));
+  await refused('share.bad', g.invite('m-sam', true));
+  await refused('garden.bad', g.invite('m-jules', true));
+  const first = await g.invite('m-fanny', true);
   const [v] = (await readGardens(F)).others;
   assert.deepEqual([v.name, v.pass], ['Jules', null]);
   // Not before it is accepted, nor with another code; and nobody else sees it.
   await refused('garden.notFound', F.call('GET', `/garden/${id}/entries`));
   await assert.rejects(acceptInvite(F, device(), v, newCode(), FANNY), Unopened);
   assert.deepEqual((await readGardens(wire('max'))).others, []);
-  await refused('garden.guestTaken', g.invite('m-max'));
+  await refused('garden.guestTaken', g.invite('m-max', true));
   // Invited again: the first code is of no use.
-  const again = await g.invite('m-fanny');
+  const again = await g.invite('m-fanny', true);
   await assert.rejects(acceptInvite(F, device(), (await readGardens(F)).others[0], first, FANNY), Unopened);
   const f = await acceptInvite(F, device(), (await readGardens(F)).others[0], again, FANNY);
   assert.deepEqual(titles(f), titles(await open()));
@@ -546,7 +546,7 @@ test('the end of an access: at once, then a new key; stopped halfway, the garden
   await assert.rejects(f.load(), e => e.code === 'garden.notFound');
   assert.deepEqual((await readGardens(F)).others, []);
   assert.equal((await readGardens(J)).mine.guest.state, 'ended');
-  await refused('garden.guestTaken', (await open()).invite('m-fanny'));
+  await refused('garden.guestTaken', (await open()).invite('m-fanny', true));
   const same = await open();
   assert.equal(same.gen, gen);
   assert.deepEqual(titles(same), all);
@@ -591,7 +591,7 @@ test('the end of an access: at once, then a new key; stopped halfway, the garden
 
 test('two devices ending the same access never mix their keys', async () => {
   const g = await open(),
-    invited = await g.invite('m-max');
+    invited = await g.invite('m-max', true);
   const M = wire('max');
   await acceptInvite(M, device(), (await readGardens(M)).others[0], invited, FANNY);
   const h = await open(),
@@ -826,13 +826,13 @@ test('what no longer opens can be given up, and then the key can change', async 
 
 test('the end of an access asked late does not touch the guest invited since', async () => {
   const g = await open(),
-    code1 = await g.invite('m-fanny');
+    code1 = await g.invite('m-fanny', true);
   await acceptInvite(F, device(), (await readGardens(F)).others[0], code1, FANNY);
   const late = await open(),
     from = g.gen;
   await g.endAccess();
   const M = wire('max'),
-    given = await g.invite('m-max');
+    given = await g.invite('m-max', true);
   await acceptInvite(M, device(), (await readGardens(M)).others[0], given, FANNY);
   await late.endAccess(() => {}, from);
   assert.equal((await readGardens(J)).mine.guest.state, 'open');
@@ -1052,7 +1052,7 @@ test('the session of the guest alone cannot shut the guest out', async () => {
       await refused('garden.locked', F.call('PUT', path, { gen: g.gen, pass: noise }));
       await refused('garden.locked', F.call('PUT', path, { gen: g.gen, pass: noise }, b64(random(32))));
     };
-  const given = await g.invite('m-fanny');
+  const given = await g.invite('m-fanny', true);
   await attack();
   await acceptInvite(F, device(), (await readGardens(F)).others[0], given, FANNY);
   await attack();
@@ -1198,7 +1198,7 @@ test('what changes the keys, and the passkeys: the owner keeps theirs, the guest
     kf2 = passkey();
   // A garden may be open to someone since an earlier test.
   if ((await view()).guest) await g.endAccess();
-  let given = await g.invite('m-fanny');
+  let given = await g.invite('m-fanny', true);
   await g.holdKey(PASS);
   await g.addDevice(kj.say(), 'Jules');
   const file = await backupOf(g);
@@ -1227,7 +1227,7 @@ test('what changes the keys, and the passkeys: the owner keeps theirs, the guest
   assert.equal(await outcome(f.removeDevice(kf.device)), 'garden.notFound');
   app.sql('PL', "UPDATE members SET active=1 WHERE id='m-fanny'");
   // Invited again: their passkeys go with their passphrase.
-  given = await g.invite('m-fanny');
+  given = await g.invite('m-fanny', true);
   assert.deepEqual(app.sql('DB', 'SELECT id FROM dream_garden_keys WHERE guest=1'), []);
   await f.holdKey(other).catch(() => {});
   assert.notEqual(await outcome(f.addDevice(kf2.say(), 'x')), 'done', 'nor can a page left open turn one on');
@@ -1317,7 +1317,7 @@ test('each has its own guest, who is told nothing of the others', async () => {
     F = wire('fanny'),
     M = wire('max');
   const before = JSON.stringify((await readGardens(F)).others.map(o => o.id));
-  const codeA = await a.invite('m-fanny'),
+  const codeA = await a.invite('m-fanny', true),
     v = (await readGardens(F)).others.find(o => o.id === a.id);
   assert.deepEqual(Object.keys(v).sort(), ['devices', 'gen', 'id', 'invite', 'name', 'pass']);
   const f = await acceptInvite(F, device(), v, codeA, FANNY);
@@ -1335,7 +1335,7 @@ test('each has its own guest, who is told nothing of the others', async () => {
   // The same answer for one that never was.
   await refused('garden.notFound', F.call('GET', `/garden/${newId()}/entries`));
   // Someone else for the other one, at the same time.
-  const codeB = await b.invite('m-max'),
+  const codeB = await b.invite('m-max', true),
     m = await acceptInvite(
       M,
       device(),
@@ -1531,7 +1531,7 @@ test('what one was made from, or where an entry comes from, is not for a guest t
     from = `${newId()}/3`;
   await a.save(null, 0, { ...content('Dormir en boule', TEXT), moved: from, origin: `${from}/x` }, []);
   await a.save(null, 0, content('Grignoter la nuit', TEXT), []);
-  const given = await a.invite('m-fanny'),
+  const given = await a.invite('m-fanny', true),
     f = await acceptInvite(
       F,
       device(),
@@ -1625,7 +1625,7 @@ test('an older backup does not put its dreams before the guest of another catego
   await next.save(null, 0, content('Compter les nuages', TEXT), []);
   const f = await acceptInvite(F, device(), (await readGardens(F)).others.find(o => o.id === id) ?? null, 'x', FANNY).catch(() => null);
   assert.equal(f, null);
-  const given = await next.invite('m-fanny'),
+  const given = await next.invite('m-fanny', true),
     fanny = await acceptInvite(
       F,
       device(),

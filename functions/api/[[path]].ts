@@ -41,6 +41,7 @@ on('POST', '/categories', (env, req, b) => categories.createCategory(env, req, b
 on('PUT', '/categories/:id', (env, req, b, { id }) => categories.saveCategory(env, req, id, b));
 on('POST', '/categories/:id/remove', (env, req, b, { id }) => categories.removeCategory(env, req, id, b));
 on('GET', '/share-options', (env, req, b, p, lang) => dreams.options(env, req, lang));
+on('GET', '/partners', (env, req) => dreams.partners(env, req));
 on('GET', '/bin', (env, req) => dreams.binView(env, req));
 on('POST', '/read', (env, req, b) => dreams.readLink(env, req, b));
 on('POST', '/photo', (env, req, b) => dreams.readPhoto(env, req, b));

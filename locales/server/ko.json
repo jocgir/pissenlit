@@ -34,6 +34,7 @@
   "garden.ringMax": "잠근 카테고리가 이미 {max, number}개 있어요.",
   "garden.tooMany": "정원의 항목 한도({max, number}개)에 도달했어요.",
   "garden.noAccount": "이 사람은 그룹에 등록된 주소로 된 descaps.ca 계정이 아직 없어요. 먼저 한 번 로그인해 달라고 하세요.",
+  "garden.notPartner": "그룹 정보에 따르면 이 사람은 내 파트너가 아니에요. 페이지를 새로고침한 뒤, 정말 원한다면 ‘다른 사람 초대하기…’를 사용하세요.",
   "garden.guestTaken": "정원이 이미 누군가에게 열려 있어요. 먼저 그 접근을 종료하세요.",
   "garden.devicesMax": "정원을 열 수 있는 기기는 최대 {max}대입니다. 먼저 하나를 제거하세요.",
   "mail.appName": "Pissenlit",

@@ -187,8 +187,8 @@ export async function goOn(g: Garden): Promise<void> {
   else await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));
 }
 
-/** A question in a dialog; true for yes. `inner`: HTML. */
-function sure(title: string, inner: string, yes: MessageKey): Promise<boolean> {
+/** A question in a dialog; true for yes. `inner`: HTML. `grave`: it names what is in the garden, and « Cancel » is what Enter does. */
+export function sure(title: string, inner: string, yes: MessageKey, grave = false): Promise<boolean> {
   const d = document.createElement('dialog'),
     leave = (): void => d.close();
   d.innerHTML = `<h2>${esc(title)}</h2>${inner}<div class="row mt"><button type="button" class="btn" data-yes>${h(yes)}</button><button type="button" class="btn ghost" data-no>${h('common.cancel')}</button></div>`;
@@ -200,6 +200,10 @@ function sure(title: string, inner: string, yes: MessageKey): Promise<boolean> {
     ok = true;
     d.close();
   };
+  if (grave) {
+    d.setAttribute('data-garden', '');
+    $('[data-no]', d).autofocus = true;
+  }
   d.showModal();
   return new Promise(r => {
     d.onclose = () => {

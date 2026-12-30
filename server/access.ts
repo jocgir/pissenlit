@@ -7,7 +7,7 @@
 //
 // Pissenlit keeps only the ids it is shared with. Who is in a group or a family is read in Potluck's database at each
 // request, so someone who leaves loses access, and a newcomer gains it.
-import type { ShareGroup, ShareKind, ShareTarget, ShareView } from '../shared/api.ts';
+import type { PartnerView, ShareGroup, ShareKind, ShareTarget, ShareView } from '../shared/api.ts';
 import { LIMITS } from '../shared/dream.ts';
 import { MINE, locale, type Lang } from 'descaps-common';
 import { fail, inJson } from './util.ts';
@@ -158,6 +158,35 @@ export async function shareViews(env: Env, owner: string, lang: Lang): Promise<M
   }
   for (const l of out.values()) l.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || cmp(a.name, b.name));
   return out;
+}
+
+/**
+ * GET /api/partners: my partner, as the groups' organizers declared them (Potluck's `partners`, read at each request and never
+ * written). Several only when my groups say different people. The answer holds nothing on anyone else's couple.
+ */
+export async function partnersOf(env: Env, me: Account): Promise<PartnerView[]> {
+  const at = await reach(env, me.id);
+  if (!at.members.length || !env.PL) return [];
+  // The same person may be in several of my groups: by their account, or by their address until they have one.
+  const people = (
+    await env.PL.prepare(
+      `SELECT m.id, m.name, g.name place, p.member_id IS NOT NULL mine,
+        COALESCE(a.account_id, lower(NULLIF(m.email,'')), m.account_id, m.id) who
+      FROM members m JOIN groups g ON g.id=m.group_id
+        LEFT JOIN account_emails a ON a.email=lower(m.email)
+        LEFT JOIN partners p ON p.partner_id=m.id AND p.member_id ${inJson}
+      WHERE m.active=1 AND m.in_memory=0 AND m.group_id ${inJson} ORDER BY mine DESC, g.name, m.id`,
+    )
+      .bind(JSON.stringify(at.members), JSON.stringify(at.groups))
+      .all<{ id: string; name: string; place: string; mine: number; who: string }>()
+  ).results;
+  const out = new Map<string, PartnerView>();
+  for (const x of people) {
+    const known = out.get(x.who);
+    if (known) known.ids.push(x.id);
+    else if (x.mine && x.who !== me.id && !at.members.includes(x.id)) out.set(x.who, { ids: [x.id], name: x.name, group: x.place });
+  }
+  return [...out.values()];
 }
 
 /** GET /api/share-options: my groups, each with its families and its active people (me apart), for the picker. */
