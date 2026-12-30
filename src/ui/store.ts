@@ -107,8 +107,11 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
 /** Changes the steps of a dream; in the garden, those it has now, whatever another device did to them since. */
 export const changeSteps = async (d: Dream, make: (steps: Step[]) => Step[]): Promise<Dream> =>
   garden.isEntry(d.id) ? garden.changeSteps(d.id, make) : update(d.id, { steps: make(d.steps) });
-export const addNote = async (id: string, text: string): Promise<Dream> =>
-  garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text }));
+export const addNote = async (id: string, text: string, alone?: boolean): Promise<Dream> =>
+  garden.isEntry(id) ? garden.addNote(id, text) : put(await api<Dream>('POST', at(id) + '/notes', { text, alone }));
+/** Keeps a note for oneself alone, or lets those who read the journal read it. */
+export const keepNote = async (id: string, note: string, alone: boolean): Promise<Dream> =>
+  put(await api<Dream>('PUT', `${at(id)}/notes/${encodeURIComponent(note)}`, { alone }));
 export const removeNote = async (id: string, note: string): Promise<Dream> =>
   garden.isEntry(id) ? garden.removeNote(id, note) : put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));
 export const setPhoto = async (id: string, kind: PhotoKind, b: Blob): Promise<Dream> =>

@@ -21,7 +21,18 @@ import { imageType } from '../shared/image.ts';
 import type { Lang } from 'descaps-common';
 import { clip, fail, inJson, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
-import { BY_LINK, chosenShares, partnersOf, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
+import {
+  BY_LINK,
+  chosenShares,
+  partnersOf,
+  reach,
+  reachOfMember,
+  shareOptions,
+  shareStmts,
+  shareViews,
+  journalOf,
+  visible,
+} from './access.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
@@ -30,7 +41,7 @@ import type { Body, DreamRow, Env, ListRow } from './types.ts';
 const YEAR = 31_536_000;
 
 const sinceOf = (d: DreamRow): Since => (d.since_known ? sinceFrom(d.since_kind, d.since_at) : UNKNOWN);
-/** A dream as anyone who sees it gets it: never its audience, its journal, or that others see it. */
+/** A dream as anyone who sees it gets it: never its audience, or that others see it. Its journal is added apart (`seen`), if it is shared. */
 function view(d: DreamRow, categories: Own[], photos?: Photos): Dream {
   const c = categories.find(x => x.id === d.custom);
   return {
@@ -52,6 +63,8 @@ function view(d: DreamRow, categories: Own[], photos?: Photos): Dream {
     created: d.created,
   };
 }
+type NoteRow = Omit<Note, 'alone'> & { alone: number };
+const noteOf = (n: NoteRow): Note => ({ ...n, alone: !!n.alone });
 const ownView = (d: DreamRow, categories: Own[], photos?: Photos, shares: ShareView[] = [], notes: Note[] = []): Dream => ({
   ...view(d, categories, photos),
   own: { audience: d.audience, inbox: !!d.inbox, shares, notes, updated: d.updated },
@@ -75,12 +88,18 @@ const mine = async (env: Env, me: Account, id: string, deleted = false): Promise
     .first<DreamRow>()) || fail(404, 'dream.notFound');
 /** One of my dreams as I see it, after a change. */
 async function answer(env: Env, me: Account, id: string, lang: Lang): Promise<Response> {
-  const notes = await env.DB.prepare('SELECT id, text, created FROM dream_notes WHERE dream_id=? ORDER BY created DESC')
+  const notes = await env.DB.prepare('SELECT id, text, created, alone FROM dream_notes WHERE dream_id=? ORDER BY created DESC')
     .bind(id)
-    .all<Note>();
+    .all<NoteRow>();
   const photos = (await photosOf(env, 'd.id=?', [id])).get(id);
   return json(
-    ownView(await mine(env, me, id), await ownCategories(env, me.id), photos, (await shareViews(env, me.id, lang)).get(id), notes.results),
+    ownView(
+      await mine(env, me, id),
+      await ownCategories(env, me.id),
+      photos,
+      (await shareViews(env, me.id, lang)).get(id),
+      notes.results.map(noteOf),
+    ),
   );
 }
 
@@ -102,12 +121,12 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
   const rows = await env.DB.prepare('SELECT * FROM dreams WHERE owner=? AND deleted IS NULL').bind(me.id).all<DreamRow>();
   const notes = new Map<string, Note[]>();
   for (const { dream_id, ...n } of (
-    await env.DB.prepare(`SELECT n.id, n.text, n.created, n.dream_id FROM dream_notes n JOIN dreams d ON d.id=n.dream_id
+    await env.DB.prepare(`SELECT n.id, n.text, n.created, n.alone, n.dream_id FROM dream_notes n JOIN dreams d ON d.id=n.dream_id
       WHERE d.owner=? AND d.deleted IS NULL ORDER BY n.created DESC`)
       .bind(me.id)
-      .all<Note & { dream_id: string }>()
+      .all<NoteRow & { dream_id: string }>()
   ).results)
-    notes.set(dream_id, [...(notes.get(dream_id) ?? []), n]);
+    notes.set(dream_id, [...(notes.get(dream_id) ?? []), noteOf(n)]);
   const shares = await shareViews(env, me.id, lang),
     photos = await photosOf(env, 'd.owner=? AND d.deleted IS NULL', [me.id]),
     categories = await ownCategories(env, me.id),
@@ -167,7 +186,27 @@ export async function saveLink(env: Env, req: Request, b: Body): Promise<Respons
   await env.DB.prepare('UPDATE dream_lists SET link=? WHERE owner=?').bind(link, me.id).run();
   return json({ link });
 }
-/** What `where` lets someone else see of a list: its dreams, their photos, and the categories they are in. */
+/** The journals someone with these targets reads in a list, by dream. */
+async function journals(env: Env, owner: string, targets: string[]): Promise<Map<string, Note[]>> {
+  const sees = visible(targets),
+    reads = journalOf(targets),
+    out = new Map<string, Note[]>();
+  const rows = await env.DB.prepare(`SELECT n.id, n.text, n.created, n.dream_id FROM dream_notes n JOIN dreams d ON d.id=n.dream_id
+    WHERE d.owner=? AND ${sees.where} AND ${reads.where} ORDER BY n.created DESC`)
+    .bind(owner, ...sees.binds, ...reads.binds)
+    .all<Note & { dream_id: string }>();
+  for (const { dream_id, ...n } of rows.results) out.set(dream_id, [...(out.get(dream_id) ?? []), n]);
+  return out;
+}
+/** What someone else sees of a list: its dreams, their photos, what they may read of the journals, and the categories they are in. */
+async function seenBy(env: Env, list: ListRow, targets: string[]): Promise<ListView> {
+  const { where, binds } = visible(targets),
+    l = await seen(env, list, where, binds),
+    notes = await journals(env, list.owner, targets);
+  for (const d of l.dreams) if (notes.has(d.id)) d.journal = notes.get(d.id);
+  return l;
+}
+/** What `where` lets someone else see of a list, journals apart. */
 async function seen(env: Env, list: ListRow, where: string, binds: string[], base?: string): Promise<ListView> {
   const { owner } = list,
     only = `d.owner=? AND ${where}`,
@@ -183,8 +222,7 @@ async function seen(env: Env, list: ListRow, where: string, binds: string[], bas
 export async function listAs(env: Env, req: Request, who: string): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
-  const { where, binds } = who === 'link' ? { where: BY_LINK, binds: [] } : visible((await reachOfMember(env, me, who)).targets);
-  return json(await seen(env, list, where, binds));
+  return json(who === 'link' ? await seen(env, list, BY_LINK, []) : await seenBy(env, list, (await reachOfMember(env, me, who)).targets));
 }
 
 /** GET /api/shared: the lists someone shares with me, whole or in part. */
@@ -199,10 +237,9 @@ export async function sharedLists(env: Env, req: Request): Promise<Response> {
 }
 /** GET /api/shared/:id: what I see of someone's list; 404 when it is nothing. */
 export async function sharedList(env: Env, req: Request, id: string): Promise<Response> {
-  const me = await needAccount(env, req),
-    { where, binds } = visible((await reach(env, me.id)).targets);
+  const me = await needAccount(env, req);
   const list = (await env.DB.prepare('SELECT * FROM dream_lists WHERE id=?').bind(id).first<ListRow>()) || fail(404, 'list.notFound');
-  const l = await seen(env, list, where, binds);
+  const l = await seenBy(env, list, (await reach(env, me.id)).targets);
   if (!l.dreams.length) fail(404, 'list.notFound');
   return json(l);
 }
@@ -248,7 +285,7 @@ async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow
 
 const pastTime = (x: unknown, at: string): string =>
   typeof x === 'string' && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(x) && !Number.isNaN(Date.parse(x)) && x <= at ? x : at;
-/** The journal a new dream comes with. */
+/** The journal a new dream comes with. It was written in a locked category, for its owner: each note stays so until they say otherwise. */
 function journal(raw: unknown, at: string): Note[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw) || raw.length > LIMITS.notes) return fail(400, 'dream.bad');
@@ -278,8 +315,8 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
     ...shareStmts(env, me.id, id, shares),
     ...(notes.length
       ? [
-          env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created)
-            SELECT value->>'id', ?1, value->>'text', value->>'created' FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM dreams WHERE id=?1)`).bind(
+          env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created, alone)
+            SELECT value->>'id', ?1, value->>'text', value->>'created', 1 FROM json_each(?2) WHERE EXISTS (SELECT 1 FROM dreams WHERE id=?1)`).bind(
             id,
             JSON.stringify(notes),
           ),
@@ -366,16 +403,30 @@ export async function binView(env: Env, req: Request): Promise<Response> {
   return json(rows.results);
 }
 
-/** POST /api/dreams/:id/notes { text } */
+/**
+ * POST /api/dreams/:id/notes { text, alone? }. `alone: false` is said by a page that showed who would read it. From one that did
+ * not, or could not know, a note stays its owner's as soon as a journal of theirs is shared.
+ */
 export async function addNote(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
   const text = clip(b.text, LIMITS.note) || fail(400, 'dream.bad');
-  const r = await env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created) SELECT ?,?,?,?
-    WHERE (SELECT COUNT(*) FROM dream_notes WHERE dream_id=?) < ${LIMITS.notes}`)
-    .bind(rid(), id, text, now(), id)
+  const r = await env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created, alone)
+    SELECT ?1, ?2, ?3, ?4, COALESCE(?5, EXISTS (SELECT 1 FROM dream_shares WHERE owner=?6 AND journal IS NOT NULL))
+    WHERE (SELECT COUNT(*) FROM dream_notes WHERE dream_id=?2) < ${LIMITS.notes}`)
+    .bind(rid(), id, text, now(), typeof b.alone === 'boolean' ? Number(b.alone) : null, me.id)
     .run();
   if (!r.meta.changes) fail(400, 'dream.tooManyNotes', { max: LIMITS.notes });
+  return answer(env, me, id, lang);
+}
+/** PUT /api/dreams/:id/notes/:note { alone } */
+export async function keepNote(env: Env, req: Request, id: string, note: string, b: Body, lang: Lang): Promise<Response> {
+  const me = await needAccount(env, req);
+  await mine(env, me, id);
+  if (typeof b.alone !== 'boolean') fail(400, 'dream.bad');
+  await env.DB.prepare('UPDATE dream_notes SET alone=? WHERE id=? AND dream_id=?')
+    .bind(b.alone ? 1 : 0, note, id)
+    .run();
   return answer(env, me, id, lang);
 }
 export async function deleteNote(env: Env, req: Request, id: string, note: string, lang: Lang): Promise<Response> {

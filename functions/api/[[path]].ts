@@ -51,6 +51,7 @@ on('DELETE', '/dreams/:id', (env, req, b, { id }) => dreams.deleteDream(env, req
 on('POST', '/dreams/:id/erase', (env, req, b, { id }) => dreams.eraseDream(env, req, id, b));
 on('POST', '/dreams/:id/restore', (env, req, b, { id }, lang) => dreams.restoreDream(env, req, id, lang));
 on('POST', '/dreams/:id/notes', (env, req, b, { id }, lang) => dreams.addNote(env, req, id, b, lang));
+on('PUT', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dreams.keepNote(env, req, id, note, b, lang));
 on('DELETE', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dreams.deleteNote(env, req, id, note, lang));
 on('PUT', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.putPhoto(env, req, id, kind, lang), true);
 on('PUT', '/dreams/:id/photos', (env, req, b, { id }, lang) => dreams.sortPhotos(env, req, id, b, lang));

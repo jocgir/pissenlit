@@ -27,14 +27,21 @@ export interface SessionView {
 }
 
 export type ShareKind = 'group' | 'family' | 'member';
+/** What becomes of the journal with a share: read from now on, whole, or as it already is. Not said: not shared. */
+export type JournalChoice = 'new' | 'all' | 'keep';
 export interface ShareTarget {
   kind: ShareKind;
   id: string;
+  journal?: JournalChoice | null;
 }
 /** A share with its name, for its owner. */
-export interface ShareView extends ShareTarget {
+export interface ShareView {
+  kind: ShareKind;
+  id: string;
   name: string;
   group: string;
+  /** The journal: null when not shared, « all », or the instant from which its notes are read. */
+  journal: string | null;
 }
 /** One of my groups, to share with. */
 export interface ShareGroup {
@@ -59,6 +66,8 @@ export interface Note {
   id: string;
   text: string;
   created: string;
+  /** For its owner: kept for oneself alone, whoever reads the journal. */
+  alone?: boolean;
 }
 /** A photo's address, and its credit if it has one. */
 export interface Photo {
@@ -87,6 +96,8 @@ export interface Dream {
   photos: Photo[];
   memoryPhotos: Photo[];
   created: string;
+  /** For someone else: the notes its owner lets them read, if there are any. */
+  journal?: Note[];
   /** What only its owner gets. */
   own?: { audience: Audience; shares: ShareView[]; inbox: boolean; notes: Note[]; updated: string };
 }
