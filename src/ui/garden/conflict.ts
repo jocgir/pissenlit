@@ -4,7 +4,7 @@ import { isLocked } from '../../../shared/dream.ts';
 import { $, $$, busy, esc, toast, warn } from '../dom.ts';
 import { h, tx } from '../lang.ts';
 import { update } from '../store.ts';
-import { sinceOf } from '../words.ts';
+import { dueOf, sinceOf } from '../words.ts';
 import { newId } from './crypto.ts';
 import { saveCopy } from './source.ts';
 
@@ -19,7 +19,7 @@ export function askConflict(
     { category, ...fields } = b,
     copy = newId(),
     leaves = !!category && !isLocked(category),
-    small = theirs ? [tx(`status.${theirs.status}`), theirs.due, sinceOf(theirs)].filter(Boolean).join(' · ') : '',
+    small = theirs ? [tx(`status.${theirs.status}`), ...dueOf(theirs), sinceOf(theirs)].filter(Boolean).join(' · ') : '',
     text = theirs ? [theirs.why, theirs.url, theirs.memory].filter(Boolean).join('\n\n') : '';
   d.innerHTML = `<form><h2>${h('garden.conflict')}</h2><p class="mt">${h(theirs ? 'garden.conflictHint' : 'garden.conflictGone')}</p>${
     theirs

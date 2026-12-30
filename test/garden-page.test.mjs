@@ -285,7 +285,7 @@ test('deleted, then taken back; from the bin of the settings too', { skip }, asy
 });
 
 test('changed on two devices: another field goes with mine; the same one is asked about, and nothing is lost', { skip }, async () => {
-  await page(`await edit('Bêta'); type('#due', 'demain')`);
+  await page(`await edit('Bêta'); type('#due', 'demain'); q('#w-year').click(); type('#wYear', '2031')`);
   let g = await now(),
     e = [...g.entries.values()].find(x => x.content.title === 'Bêta');
   await g.save(e.id, e.version, { ...e.content, text: 'le leur' }, []);
@@ -293,7 +293,7 @@ test('changed on two devices: another field goes with mine; the same one is aske
     `save(); await until(() => q('#done')); await edit('Bêta').catch(() => {})`.replace(" await edit('Bêta').catch(() => {})", ''),
   );
   [e] = await byTitle('Bêta');
-  assert.deepEqual([e.content.due, e.content.text], ['demain', 'le leur']);
+  assert.deepEqual([e.content.due, e.content.dueOn, e.content.text], ['demain', { kind: 'year', at: '2031' }, 'le leur']);
   await page(`await tap('a[href^="#edit"]'); await until(() => q('#why')); type('#why', 'le mien')`);
   g = await now();
   await g.save(e.id, e.version, { ...e.content, text: 'encore le leur' }, []);
@@ -310,6 +310,8 @@ test('into the garden: encrypted, read again, and only then the readable one goe
     category: 'joy',
     since: { kind: 'year', at: '2015' },
     why: 'Doucement',
+    due: 'un hiver',
+    dueOn: { kind: 'winter', at: '2029-12' },
     audience: 'list',
   });
   await wire.call('POST', `/dreams/${d.id}/notes`, { text: 'Avec des crampons' });
@@ -346,6 +348,7 @@ test('into the garden: encrypted, read again, and only then the readable one goe
   assert.equal(there.length, 1);
   const c = there[0].content;
   assert.deepEqual([c.text, c.since.at, c.notes[0].text, c.created], ['Tout doucement', '2015', 'Avec des crampons', d.created]);
+  assert.deepEqual([c.due, c.dueOn], ['un hiver', { kind: 'winter', at: '2029-12' }]);
   assert.deepEqual(Buffer.from(await (await now()).photo(c.photos[0])), PNG);
 });
 
@@ -358,6 +361,7 @@ test('out of the garden: asked first, private, whole; refused on the way, nothin
       ...content('Pêcher la lune', 'Avec un seau'),
       notes: [{ id: 'n', text: 'La nuit', created: '2026-02-03T00:00:00.000Z' }],
       steps: [{ text: 'Trouver un seau', done: true }],
+      dueOn: { kind: 'month', at: '2030-10' },
     },
     [{ is: Uint8Array.from(PNG), credit: { author: 'Ana', license: null, source: null } }],
   );
@@ -376,6 +380,7 @@ test('out of the garden: asked first, private, whole; refused on the way, nothin
     ['nature', 'private', [], 'La nuit', [{ text: 'Trouver un seau', done: true }]],
   );
   assert.deepEqual([d.photos.length, d.photos[0].author, d.created], [1, 'Ana', '2026-01-02T03:04:05.000Z']);
+  assert.deepEqual(d.dueOn, { kind: 'month', at: '2030-10' });
   assert.deepEqual(await byTitle('Pêcher la lune'), []);
 });
 
