@@ -166,6 +166,8 @@
   "form.due": "Delè soup",
   "form.dueHint": "Anvan 50 an, lòt ete…",
   "form.why": "Poukisa rèv sa a?",
+  "form.whyHint": "Moun ki wè rèv sa a ka li tèks sa a ak etap yo. Pou ou sèl, ekri nan jounal la pito.",
+  "form.whyHintNew": "Moun ki wè rèv sa a ka li tèks sa a ak etap yo. Pou ou sèl, ekri nan jounal la pito, lè rèv la fin plante.",
   "form.link": "Lyen",
   "form.photo": "Foto",
   "form.audience": "Ki moun ki ka wè l?",
