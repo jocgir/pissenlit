@@ -13,7 +13,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   by drag and drop.
 - **Changed where it is read**: on a dream's page, its owner touches what they want to change. A text opens in its own place, a
   choice in a small panel under it; leaving it saves, or Enter on a single line, Escape gives back what was there, and « Saved »
-  offers to undo. Who sees it, a move into or out of a locked category and deleting ask first. A finger that scrolls or slides, a
+  offers to undo. The category and the status are saved by the choice itself. Who sees it, a move into or out of a locked category and deleting ask first. A finger that scrolls or slides, a
   selection, a link or a photo let go there open nothing. What could not be saved stays there, and says why; what another device
   changed meanwhile is shown beside it, and never replaced without a yes. A new dream keeps its form.
 - **Categories of one's own**, twenty at most: a name and one of the app's drawings, then the photos of its dreams. The app's

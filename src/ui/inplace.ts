@@ -680,10 +680,11 @@ document.addEventListener('click', e => {
     if (was.selected || (was.touch && was.editing)) return;
     if (Math.hypot(e.clientX - was.x, e.clientY - was.y) > FAR || e.timeStamp - was.at > LONG) return;
   }
-  const says = on.closest('[data-says]') ?? $('[data-says]', place);
   // Between two of its lines, or after a short one, the words are not what is touched: what they take up is.
-  const r = says?.getBoundingClientRect();
-  if (!says || !r || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) return;
+  const says = on.closest('[data-says]') ?? $('[data-says]', place),
+    r = says?.getBoundingClientRect();
+  if (!says || !r) return;
+  if (!says.contains(on) && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) return;
   open(key, says.childElementCount ? undefined : caretAt(says, e.clientX, e.clientY));
 });
 // Before the next page is drawn (main.ts): what is typed goes on its way, and waits in its draft if it cannot.
