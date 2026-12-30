@@ -124,9 +124,10 @@ export async function viewShare(): Promise<void> {
           listed = now.dreams;
           const guests = now.own!.shares.filter(s => s.kind === 'guest'),
             // Left, or known by another of their invitations now.
-            gone = shares.some(s => s.kind === 'guest' && !guests.some(g => g.id === s.id));
-          // Told by the other id, their journal would look closed here: what was sent stays, until the page is drawn again.
-          if (!gone) savedJournals(root, sent, now.own!.shares);
+            gone = shares.filter(s => s.kind === 'guest' && !guests.some(g => g.id === s.id));
+          // Their journal, told by the other id, would look closed here: it stays as sent, and from now on « as it is ». The server
+          // refuses that of an id that became another, and the page is then drawn again (server/access.ts).
+          savedJournals(root, sent, [...now.own!.shares, ...gone.map(s => ({ ...s, name: '', group: '', journal: !!s.journal }))]);
           // Those of no group of mine are gone with it.
           if (
             strangers(root) &&
@@ -137,7 +138,7 @@ export async function viewShare(): Promise<void> {
           // A guest who accepted, or left, while this page was open: drawn again, but never over something chosen since, being
           // chosen or typed: it would show what is not so. The next change then does it.
           const was = groups.flatMap(g => g.members);
-          if (gone || guests.some(g => !was.some(m => m.id === g.id && m.name === g.name && m.waiting === g.waiting))) {
+          if (gone.length || guests.some(g => !was.some(m => m.id === g.id && m.name === g.name && m.waiting === g.waiting))) {
             // Asked first: nothing is waited for between this check and the page drawn again.
             await shareGroups().catch(() => null);
             if (turn === last && root.isConnected && !$('dialog[open]') && !$<HTMLInputElement>('[data-typed]', root).value)

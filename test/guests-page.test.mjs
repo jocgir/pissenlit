@@ -122,6 +122,9 @@ test('for the one invited: who, by which address, what they will be called; acce
   await page("q('[data-yes]').click(); await until(() => q('[data-leave]'))");
   await shot('acceptee');
   await page("q('.people a').click(); await until(() => /aurores/.test(document.body.innerText))");
+  // All of them on one page too, and nothing there of what only the owner does.
+  assert.equal(await page("return !!q('.to-who')"), false);
+  await page("q('.to-all').click(); await until(() => q('#by') && /aurores/.test(document.body.innerText))");
   // For the owner, their name now.
   await as('jules');
   await at('share', '#guests');
@@ -219,13 +222,16 @@ test('two invitations become one while a name is being typed: the journal it ope
     [[first.id, true]],
   );
   assert.equal(await page("return q('#with input[type=checkbox]').checked"), true);
-  // The next change draws it again, by the one that is left.
+  // Closed meanwhile from another page: the next change here does not open it again, and the page is drawn by the one left.
+  await call('jules', 'PUT', '/list', { shares: [{ kind: 'guest', id: first.id }] });
   await page(
-    "type('.whom [data-typed]', ''); pick('#with', 'fanny'); await until(() => chosen('#with').some(x => x === '" +
-      first.id +
-      "')); await settled()",
+    `type('.whom [data-typed]', ''); pick('#with', 'fanny'); await until(() => chosen('#with').includes('${first.id}')); await settled()`,
   );
-  assert.equal(await page("return q('#with input[type=checkbox]').checked"), true);
+  assert.equal(await page("return q('#with input[type=checkbox]').checked"), false);
+  assert.deepEqual(
+    (await shares()).map(s => [s.id, !!s.journal]),
+    [[first.id, false]],
+  );
 });
 
 test('with nothing to see any more, the one invited can still leave', { skip }, async () => {

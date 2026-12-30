@@ -339,9 +339,13 @@ test('reached from the sharing page and from the list; the locked categories are
   assert.match(await run("return text('#whoCard')"), /Qui voit quoi Comme ma liste \(1\) · Certaines personnes \(1\) · Privé \(3\)/);
   await shot('page-de-partage');
   await run("q('#whoCard a').click(); await until(() => q('#ticks'))");
-  await visit(`${site}/?h#`, '.to-who a');
+  await visit(`${site}/?h#`, '.to-who');
   await shot('depuis-la-liste');
-  await run("q('.to-who a').click(); await until(() => q('#ticks'))");
+  // The two ways of seeing it, side by side, each its own page, and back.
+  assert.equal(await run('return document.documentElement.scrollWidth'), 375);
+  await run("q('.to-all').click(); await until(() => q('#by'))");
+  assert.equal(await run('return location.hash'), '#all');
+  await run("history.back(); (await until(() => q('.to-who'))).click(); await until(() => q('#ticks'))");
   assert.doesNotMatch(await run("return text('main')"), /verrouillées/);
 });
 

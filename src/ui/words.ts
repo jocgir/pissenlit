@@ -21,7 +21,7 @@ import { locale } from 'descaps-common/i18n';
 import { esc } from './dom.ts';
 import { southern } from './hemisphere.ts';
 import { lang, tx } from './lang.ts';
-import { drawing, sceneFor, scenesOf } from './scenes.ts';
+import { drawing, LOCK, sceneFor, scenesOf } from './scenes.ts';
 
 /** Today here, as YYYY-MM-DD. */
 export function today(d = new Date()): string {
@@ -101,6 +101,10 @@ export const appName = (c: Category): string => tx(`category.${c}`);
 /** A category's name on a list: its owner's, else the app's. */
 export const nameIn = (list: ListView, id: string): string =>
   list.categories.find(c => c.id === id)?.name ?? (isCategory(id) ? appName(id) : '');
+/** The small lock before what says something of a dream of a locked category, in words too for a screen reader. */
+export const LOCKED = (): string => `${LOCK}<span class="unseen">${esc(tx('garden.tile'))} · </span>`;
+/** What the page with all the dreams of a list is called. */
+export const allTitle = (mine: boolean, list: ListView): string => (mine ? tx('all.title') : tx('all.titleOf', { name: list.name }));
 /** The name of the category a dream is in. */
 export const categoryOf = (list: ListView, d: Dream): string => nameIn(list, placeIn(list.categories, d));
 /** The drawings of a category of a list. */
