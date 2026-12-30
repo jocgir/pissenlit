@@ -61,7 +61,7 @@ const couple = on =>
 const unfold = `q('#gGuest summary').click(); await until(() => q('#gInvite').offsetHeight); `;
 /** The garden's page, through its door. */
 async function manage() {
-  await visit(site + '/#garden', '#gPass');
+  await visit(site + '/#garden&step=guest', '#gPass');
   await page(
     `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gGuest details, #gGuest .btn'))`,
   );

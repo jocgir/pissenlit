@@ -180,8 +180,8 @@ test('one deleted, then taken back from the page of them all', { skip }, async (
   await visit('');
   const r =
     await page(`await tap('.tile[href="#c=garden"]'); ${enter} const n = () => document.querySelectorAll('.tile[href^="#c=garden"]').length; await until(() => n() === 3);
-    [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('loutres')).click(); await until(() => entry('Siffler')); await tap('a[href^="#garden="]'); await tap('#gDrop'); await until(() => n() === 2);
-    await go('garden', '[data-take]'); const said = q('[data-take]').closest('.bin').textContent; q('[data-take]').click(); await until(() => !q('[data-take]')); await go('', '.tiles'); await until(() => n() === 3); return { said, asks: window.asks }`);
+    [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('loutres')).click(); await until(() => entry('Siffler')); await tap('a[href^="#garden="]'); await tap('a[href$="step=drop"]'); await tap('#gDrop'); await until(() => n() === 2);
+    await go('garden&step=bin', '[data-take]'); const said = q('[data-take]').closest('.bin').textContent; q('[data-take]').click(); await until(() => !q('[data-take]')); await go('', '.tiles'); await until(() => n() === 3); return { said, asks: window.asks }`);
   assert.match(r.said, /Mes loutres/);
   assert.match(r.asks.join(), /Mes loutres.*2/);
   assert.deepEqual(titles((await now()).others.find(g => g.name === 'Mes loutres')), ['Construire un barrage', 'Siffler']);
@@ -199,7 +199,7 @@ test('unlocking cut by leaving the page, then gone on with: each dream once in c
   const open = `await tap('.tile[href="#c=garden"]'); ${enter} await until(() => [...document.querySelectorAll('.tile[href^="#c=garden"]')].some(t => t.textContent.includes('taupes')));
     [...document.querySelectorAll('.tile[href^="#c=garden"]')].find(t => t.textContent.includes('taupes')).click(); await until(() => entry('Creuser un tunnel')); `;
   await visit('');
-  await page(`${open} await tap('a[href^="#garden="]'); await tap('#gUnlock'); await until(() => q('[data-yes]')); const real = window.fetch;
+  await page(`${open} await tap('a[href^="#garden="]'); await tap('a[href$="step=unlock"]'); await tap('#gUnlock'); await until(() => q('[data-yes]')); const real = window.fetch;
     window.fetch = async (u, o) => { const r = await real(u, o); if (String(u).endsWith('/api/dreams') && o?.method === 'POST') { window.cut = true; await new Promise(() => {}); } return r; };
     q('[data-yes]').click(); await until(() => window.cut)`);
   assert.equal((await list()).dreams.filter(d => d.title === 'Creuser un tunnel').length, 1);
@@ -270,7 +270,7 @@ test('a move that fails erases nothing of what was written in clear meanwhile', 
   await page(`${there} await tap('a[href^="#garden="]'); const real = window.fetch;
     window.fetch = async (u, o) => { if (!String(u).endsWith('/api/dreams') || o?.method !== 'POST') return real(u, o);
       await real(u, { ...o, body: JSON.stringify({ title: 'Bondir', why: 'autre chose', category: 'joy', since: JSON.parse(o.body).since, status: 'someday', audience: 'private' }) }); window.lost = true; throw new TypeError('Failed to fetch'); };
-    await tap('#gUnlock'); ${yes} await until(() => window.lost); await until(() => !q('[data-stop]'))`);
+    await tap('a[href$="step=unlock"]'); await tap('#gUnlock'); ${yes} await until(() => window.lost); await until(() => !q('[data-stop]'))`);
   const [other, ...rest] = await mine();
   assert.deepEqual([rest.length, other.why, other.category], [0, 'autre chose', 'joy']);
   await wire.call('DELETE', '/dreams/' + other.id);
@@ -302,7 +302,7 @@ test('a readable copy that may be left behind is always said', { skip }, async (
   const lost = `if (String(u).endsWith('/api/dreams') && o?.method === 'POST') { await real(u, o); cut = 1; throw new TypeError('Failed to fetch'); }`;
   const mine = async () => (await list()).dreams.filter(d => d.title === 'Bondir');
   const one = await page(
-    `${open} await tap('a[href^="#garden="]'); window.fetch = async (u, o) => { ${lost} return real(u, o); }; await tap('#gUnlock'); ${yes} ${end}`,
+    `${open} await tap('a[href^="#garden="]'); window.fetch = async (u, o) => { ${lost} return real(u, o); }; await tap('a[href$="step=unlock"]'); await tap('#gUnlock'); ${yes} ${end}`,
   );
   assert.match(one, /a readable copy may remain/);
   assert.equal((await mine()).length, 1);
@@ -326,7 +326,7 @@ test('one added on another device while the category goes away: it stays, and is
     g = await all.add({ name: 'Mes taupes' });
   await visit('');
   await page(`await tap('.tile[href="#c=garden"]'); ${enter} await until(() => [...document.querySelectorAll('.tile[href^="#c=garden"]')].some(t => t.textContent.includes('taupes')));
-    [...document.querySelectorAll('.tile[href^="#c=garden"]')].find(t => t.textContent.includes('taupes')).click(); await tap('a[href^="#garden="]'); await tap('#gUnlock'); hold('/ring/'); ${yes} await asked('/ring/')`);
+    [...document.querySelectorAll('.tile[href^="#c=garden"]')].find(t => t.textContent.includes('taupes')).click(); await tap('a[href^="#garden="]'); await tap('a[href$="step=unlock"]'); await tap('#gUnlock'); hold('/ring/'); ${yes} await asked('/ring/')`);
   await g.load();
   await g.save(
     null,
@@ -350,7 +350,7 @@ test('the person invited to one sees that one only', { skip }, async () => {
   await visit('');
   await page(`await tap('.tile[href="#c=garden"]'); ${enter} return 1`);
   const mine = await page(
-    `await until(() => document.querySelectorAll('.tile[href^="#c=garden"]').length === 3); await go('garden', '#gBackup'); return q('#app').textContent`,
+    `await until(() => document.querySelectorAll('.tile[href^="#c=garden"]').length === 3); await go('garden', '.choices'); return q('#app').textContent`,
   );
   assert.match(mine, /Mes loutres/);
   assert.match(mine, /Fanny/);
@@ -370,7 +370,7 @@ test('unlocked: private, in an ordinary category, in its place; the guest has no
   await visit('');
   await page(`await tap('.tile[href="#c=garden"]'); ${enter} await until(() => document.querySelectorAll('.tile[href^="#c=garden"]').length === 3);
     [...document.querySelectorAll('.tile[href^="#c=garden"]')].find(t => !/marmottes|loutres/.test(t.textContent)).click(); await until(() => entry('Voir les baleines'));
-    await tap('a[href^="#garden="]'); await tap('#gUnlock'); ${yes} await until(() => q('[data-stop]')); ${over} await until(() => q('.tiles')); return 1`);
+    await tap('a[href^="#garden="]'); await tap('a[href$="step=unlock"]'); await tap('#gUnlock'); ${yes} await until(() => q('[data-stop]')); ${over} await until(() => q('.tiles')); return 1`);
   const l = await list(),
     c = l.categories.find(x => !['travel', 'adventure', 'nature', 'challenge', 'object', 'learn', 'joy'].includes(x.id) && x.name);
   assert.equal(l.dreams.length, 4);
@@ -385,8 +385,8 @@ test('unlocked: private, in an ordinary category, in its place; the guest has no
 test('the first one unlocked: the others still open; the last one unlocked, the garden is off', { skip }, async () => {
   const unlock = name =>
     page(`await until(() => q('.tiles')); if (!q('[data-shut]')) { q('.tile[href="#c=garden"]').click(); ${enter} }
-    await go('garden', '#gBackup'); const more = [...document.querySelectorAll('.bin')].find(b => b.textContent.includes('${name}')); if (more) more.querySelector('a').click();
-    await tap('#gUnlock'); ${yes} await until(() => q('[data-stop]')); ${over} await until(() => q('.tiles')); return [...document.querySelectorAll('.tile[href^="#c=garden"]')].map(t => t.textContent)`);
+    await go('garden', '.choices'); const more = [...document.querySelectorAll('.choices a')].find(b => b.textContent.includes('${name}')); if (more) more.click();
+    await tap('a[href$="step=unlock"]'); await tap('#gUnlock'); ${yes} await until(() => q('[data-stop]')); ${over} await until(() => q('.tiles')); return [...document.querySelectorAll('.tile[href^="#c=garden"]')].map(t => t.textContent)`);
   await visit('');
   const left = await unlock('Mes marmottes');
   assert.equal(left.length, 1);
