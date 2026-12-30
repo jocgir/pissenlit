@@ -684,6 +684,7 @@
   "garden.linkCopy": "लिंक कॉपी करें",
   "garden.invitePrivate": "यह लिंक बगीचा खोलता है: इसे केवल {name} को, निजी संदेश से दें।",
   "garden.inviteTypedFor": "इसके बजाय लिखने वाला कोड दें",
+  "garden.inviteTypedWhere": "Pissenlit में अपने खाते में साइन इन करने के बाद, यह व्यक्ति “{shared}” खोले, “{see}” पर टैप करे, फिर “{typed}” पर। कोड चिपकाया भी जा सकता है।",
   "garden.menuGuest": "सिर्फ़ एक व्यक्ति, जो पढ़ सकता है पर कुछ बदल नहीं सकता।",
   "garden.menuDevice": "अपना पासफ़्रेज़ लिखे बिना, आपके चुने हुए डिवाइस पर।",
   "garden.menuPass": "इसे बदलें।",

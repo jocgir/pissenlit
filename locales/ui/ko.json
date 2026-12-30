@@ -684,6 +684,7 @@
   "garden.linkCopy": "링크 복사",
   "garden.invitePrivate": "이 링크로 정원이 열려요. {name} 님에게만 개인 메시지로 전해 주세요.",
   "garden.inviteTypedFor": "대신 입력할 코드 주기",
+  "garden.inviteTypedWhere": "상대방은 Pissenlit에서 자신의 계정에 로그인한 뒤 ‘{shared}’을(를) 열고 ‘{see}’, 이어서 ‘{typed}’를 누르면 돼요. 코드를 붙여넣을 수도 있어요.",
   "garden.menuGuest": "한 사람만, 읽을 수 있고 바꿀 수는 없어요.",
   "garden.menuDevice": "선택한 기기에서 암호 문구를 입력하지 않고 열어요.",
   "garden.menuPass": "바꿔요.",

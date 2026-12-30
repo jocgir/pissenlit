@@ -684,6 +684,7 @@
   "garden.linkCopy": "复制链接",
   "garden.invitePrivate": "此链接可以打开花园：请只用私信发给 {name}。",
   "garden.inviteTypedFor": "改为提供可输入的代码",
+  "garden.inviteTypedWhere": "对方在 Pissenlit 中登录自己的账号后，打开“{shared}”，点按“{see}”，再点按“{typed}”。代码也可以粘贴。",
   "garden.menuGuest": "只能有一个人，对方可以阅读，但不能更改。",
   "garden.menuDevice": "在你选择的设备上，无需输入密码短语。",
   "garden.menuPass": "更改它。",
