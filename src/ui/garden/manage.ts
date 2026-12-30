@@ -35,7 +35,7 @@ import {
 } from './vault.ts';
 import { APART, askCode, askDoor, codeBox, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
-import { attempt, catOf, garden, mine, nameOf, opened, ring, said, setGuest, whoOf } from './open.ts';
+import { attempt, catOf, garden, mine, nameOf, opened, ring, said, whoOf } from './open.ts';
 import {
   askPresent,
   at,
@@ -654,7 +654,7 @@ async function guest(g: Garden): Promise<void> {
   if (!host.isConnected || !v) return;
   const u = v.guest,
     ids = partners.flatMap(p => p.ids);
-  setGuest(g, u?.state === 'open' ? ring()!.nameOf(g.id, u) : '');
+  ring()?.setGuest(g.id, u);
   if (u) return drawGuest(g, host, u, v.gen, ids.includes(u.member));
   host.innerHTML = `<p class="soft">${h('garden.guestHint')}</p>${partners
     .map(

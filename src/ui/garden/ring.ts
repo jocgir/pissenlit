@@ -33,6 +33,8 @@ export class Ring {
   broken = 0;
   /** Whom each is open to, by its id. */
   who = new Map<string, string>();
+  /** Whom each was opened to, accepted or not, as the server says it, by its id. */
+  guests = new Map<string, GardenGuest>();
   #own: Own = {};
   #was: string | null = null;
   #closed = false;
@@ -66,6 +68,7 @@ export class Ring {
     this.others = [];
     this.off = [];
     this.who.clear();
+    this.guests.clear();
     this.#own = {};
   }
   /** Once for all that is seen at the same time. */
@@ -131,9 +134,9 @@ export class Ring {
     this.broken = broken;
     this.#own = own;
     this.#was = v.own;
-    this.who = new Map(
-      [{ id: this.root.id, guest: v.guest }, ...v.others].map(o => [o.id, o.guest?.state === 'open' ? this.nameOf(o.id, o.guest) : '']),
-    );
+    this.who.clear();
+    this.guests.clear();
+    for (const o of [{ id: this.root.id, guest: v.guest }, ...v.others]) this.setGuest(o.id, o.guest);
     this.#note();
   }
   /** Whether the root is one of the categories, and not only what opens the others. One that holds something always is. */
@@ -208,6 +211,11 @@ export class Ring {
   /** The guest of a garden, as I call them; « ? » when that was lost. */
   nameOf(garden: string, u: GardenGuest): string {
     return u.byMail ? (this.#own.names?.[garden] ?? '?') : u.name;
+  }
+  setGuest(garden: string, u: GardenGuest | null): void {
+    this.who.set(garden, u?.state === 'open' ? this.nameOf(garden, u) : '');
+    if (u) this.guests.set(garden, u);
+    else this.guests.delete(garden);
   }
   named(g: Garden): string | null {
     return this.#own.names?.[g.id] ?? null;

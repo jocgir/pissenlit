@@ -9,7 +9,7 @@ import { readDraft } from './drafts.ts';
 import { allOf, facts, fieldsOf, type Fields } from './fields.ts';
 import { keepTyped, typedFiles, typedOn } from './garden/extras.ts';
 import { refused, writes } from './api.ts';
-import { decryptOf, garden, holder, onClose, whoOf } from './garden/open.ts';
+import { decryptOf, garden, holder, mine, onClose, whoOf } from './garden/open.ts';
 import { dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
@@ -24,10 +24,14 @@ import { orderHint } from './order.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll, thrifty } from './rotate.ts';
 import {
+  aboutGarden,
   addNote,
   already,
+  asOf,
+  asSomeone,
   behind,
   changeSteps,
+  closedGarden,
   dropTime,
   forgetList,
   href,
@@ -220,8 +224,9 @@ function ahead(): void {
   }, 100);
 }
 
-export async function viewDream(p: Place, id: string): Promise<void> {
+export async function viewDream(from: Place, id: string): Promise<void> {
   visit++;
+  const p = asOf(from, { dream: id });
   // From one dream to the next, at once: from the list already there, which is read again behind.
   const there = stepping(id) ? already(p) : null,
     quick = there?.dreams.some(x => x.id === id) ? there : null,
@@ -236,6 +241,12 @@ export async function viewDream(p: Place, id: string): Promise<void> {
     if (skip(p, id, o.list)) return;
     // The page of a dream of the garden, loaded again: it cannot tell. Hidden, the garden is not named.
     if (o.list.categories.some(c => c.locked)) return viewDoor('');
+    if (asSomeone(p) && !mine()) {
+      const here = location.hash;
+      await aboutGarden(p);
+      if (here !== location.hash) return;
+      if (closedGarden()) return viewDoor('');
+    }
     fatal(tx('dream.gone'), o.nav);
     return;
   }
@@ -243,6 +254,11 @@ export async function viewDream(p: Place, id: string): Promise<void> {
     draw(p, d, o.list, o.nav, o.bar);
     then();
     return;
+  }
+  if (p.kind === 'as') {
+    // What is being typed on my own page of it stays there.
+    draw(p, d, o.list, o.nav, o.bar);
+    return then();
   }
   const here = location.hash,
     credited = typedOn(d).cPhoto,
