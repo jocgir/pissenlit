@@ -413,7 +413,17 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
   if (bytes) await addPhoto(env, { id, owner: me.id }, 'dream', bytes).catch(e => console.log('photo:', (e as Error).message));
   return answer(env, me, id, lang);
 }
-/** PUT /api/dreams/:id: changes what is given, and nothing else. */
+/** What a page read of the fields it changes (`was`), against what they say now: refused when another device changed them since. */
+function unchanged(d: Dream, b: Body): void {
+  if (b.was === undefined) return;
+  if (typeof b.was !== 'object' || !b.was) fail(400, 'dream.bad');
+  const said = (x: unknown): string => JSON.stringify(x ?? null),
+    { audience, odds, oddsShown, updated } = d.own!,
+    is: Record<string, unknown> = { ...d, category: d.custom?.id ?? d.category, audience, odds, oddsShown, updated };
+  for (const [k, was] of Object.entries(b.was as object))
+    if (said(is[k]) !== said(was) && said(is[k]) !== said(b[k])) fail(409, 'dream.changed');
+}
+/** PUT /api/dreams/:id { …, was? }: changes what is given, and nothing else; with `was`, only if that is still what it says. */
 export async function updateDream(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   const is = await mine(env, me, id);
@@ -424,9 +434,10 @@ export async function updateDream(env: Env, req: Request, id: string, b: Body, l
   // They are its first time's: only while it is the one meant.
   const first = b.doneOn !== undefined || b.thanks !== undefined || b.memory !== undefined;
   if (first) checkFirst(is, b.first);
+  if (b.was !== undefined) unchanged(ownView(is, await ownCategories(env, me.id)), b);
   const c: Partial<DreamRow> = { ...(await columns(env, me, stays ? rest : b)), updated: now() },
     // Said again within the batch: another device may change it in between.
-    still = stillSo(env, is, first, !!c.status && c.status !== 'done');
+    still = stillSo(env, is, first, !!c.status && c.status !== 'done', b.was !== undefined);
   // In another category, or sorted at last: after those already there.
   if ((c.category && ((c.custom ?? null) !== is.custom || (!c.custom && c.category !== is.category))) || (is.inbox && c.inbox === 0))
     c.rank = lastRank(id, now());
@@ -541,10 +552,31 @@ export async function addNote(env: Env, req: Request, id: string, b: Body, lang:
   if (!r.meta.changes) fail(400, 'dream.tooManyNotes', { max: LIMITS.notes });
   return answer(env, me, id, lang);
 }
-/** PUT /api/dreams/:id/notes/:note { alone, readers? }: kept for me alone, or shown to these shares and no other. */
+/**
+ * PUT /api/dreams/:id/notes/:note { alone, readers? }: kept for me alone, or shown to these shares and no other. Or { text, was }:
+ * its words, only if they are still those the page read; who reads it does not change.
+ */
 export async function saveNote(env: Env, req: Request, id: string, note: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
+  if (b.text !== undefined) {
+    const text = clip(b.text, LIMITS.note) || fail(400, 'dream.bad');
+    if (typeof b.was !== 'string') return fail(400, 'dream.bad');
+    const there = 'id=?1 AND dream_id=?2 AND text IN (?3, ?4)',
+      [, r] = await env.DB.batch([
+        // As with the rest of the dream: it is not erased as it was read before (eraseDream).
+        env.DB.prepare(`UPDATE dreams SET updated=?5 WHERE id=?2 AND EXISTS (SELECT 1 FROM dream_notes WHERE ${there})`).bind(
+          note,
+          id,
+          b.was,
+          text,
+          now(),
+        ),
+        env.DB.prepare(`UPDATE dream_notes SET text=?4 WHERE ${there}`).bind(note, id, b.was, text),
+      ]);
+    if (!r.meta.changes) fail(409, 'dream.changed');
+    return answer(env, me, id, lang);
+  }
   if (typeof b.alone !== 'boolean') fail(400, 'dream.bad');
   const readers = await readersIn(env, me, b),
     its = 'SELECT id FROM dream_notes WHERE id=? AND dream_id=?';

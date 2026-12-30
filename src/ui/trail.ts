@@ -131,7 +131,7 @@ export function steps(p: Place, d: Dream, list: ListView): string {
 
 /** Where the keys are something else's: a field's (not a box to tick), a menu's, those of what is being put in order. */
 const TYPED =
-  'input:not([type="checkbox"], [type="file"]), textarea, select, [contenteditable], [role="menu"], [role="combobox"], [data-grip], .moves';
+  'input:not([type="checkbox"], [type="file"]), textarea, select, [contenteditable], [role="menu"], [role="combobox"], [data-grip], .moves, .inplace';
 /** The strip's own arrows, when it has several photos to go through. */
 const STRIP = '#big:has([data-go])';
 /** Something is open over the page, or held. In the header, by its button: a closed menu may keep a branch of its own open. */
@@ -162,7 +162,7 @@ const FAST = 0.5;
 /** A finger that stays longer before it moves selects text, or opens a menu. */
 const PRESS = 400;
 /** Where a slide is something else's: the photos', those being put in order, a field's. */
-const TAKEN = '[data-strip], [data-order=""], [data-grip], .steps-row, .marks, input, textarea, select, [contenteditable]';
+const TAKEN = '[data-strip], [data-order=""], [data-grip], .steps-row, .marks, .inplace, input, textarea, select, [contenteditable]';
 
 function bindButtons(): void {
   for (const b of $$<HTMLButtonElement>('[data-way]'))

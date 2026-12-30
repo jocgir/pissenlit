@@ -95,7 +95,7 @@ export function syncSince(): void {
 
 export const bindSince = (): void => readyToType($('#s-about'), $<HTMLInputElement>('#sAgo'));
 
-const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
+export const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
   `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(checked === v)}><span>${title}<small>${hint}</small></span></label>`;
 /** Who can see a dream: like my list, with whom that is; `some`, the choice of certain people; or me alone. */
 export const audienceField = (list: ListView, audience: Audience, some = '', more = ''): string =>
@@ -193,7 +193,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
           .join('')}</select>
   ${dueFields(e.dueOn ?? null, e.due)}`
   }
-  ${done && !e.again ? '' : oddsField(e.own?.odds, startTheme(o.list), oddsTold(e as Dream))}
+  ${done && !e.again ? '' : oddsField(e.own?.odds, startTheme(o.list), `<p class="hint">${h(oddsTold(e as Dream) ? 'odds.alsoSeen' : 'odds.hint')}</p>`)}
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}" aria-describedby="whyHint">${esc(e.why)}</textarea><p class="hint" id="whyHint">${h(d ? 'form.whyHint' : 'form.whyHintNew')}</p>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}

@@ -247,7 +247,7 @@ test('turned to another time before the original is there: the picture stays wit
   assert.deepEqual(await photos(), [[false, false], [false]]);
 });
 
-test('the question about one time is left for that of another: the picture does not follow', { skip }, async () => {
+test('the question about a new time is given up, then asked again: the picture does not follow', { skip }, async () => {
   const { id } = await call('POST', '/dreams', {
     title: 'Deux questions',
     category: 'travel',
@@ -255,11 +255,11 @@ test('the question about one time is left for that of another: the picture does 
     status: 'done',
     doneOn: '2020',
   });
-  const two = (await call('POST', `/dreams/${id}/times`, { on: '2022' })).times[0].id;
+  await call('POST', `/dreams/${id}/times`, { on: '2022' });
   await visit(`${site}/#d=${id}`, '#times');
-  await page(`q('[data-time-edit="${two}"]').click(); await until(() => q('dialog [data-paste]')); ${tap(at + '/lent.gif', 'dialog')}
+  await page(`q('#again').click(); await until(() => q('dialog [data-paste]')); ${tap(at + '/lent.gif', 'dialog')}
     await until(() => q('#toast').textContent.includes('original')); q('dialog [data-no]').click(); await until(() => !q('dialog'));
-    q('[data-time-edit=first]').click(); await until(() => q('dialog #dPhoto'))`);
+    q('#again').click(); await until(() => q('dialog #dPhoto'))`);
   for (let i = 0; i < 100 && !free; i++) await sleep(50);
   free?.();
   free = null;

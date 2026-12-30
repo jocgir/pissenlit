@@ -1,29 +1,34 @@
-// A dream's page: its picture, since when, its steps, its discussion (talk.ts); for its owner, the journal, who sees it, and the day it comes true.
-import type { Dream, ListView, Photo } from '../../shared/api.ts';
-import { memories, placeIn, toCome, type PhotoKind } from '../../shared/dream.ts';
+// A dream's page: its picture, since when, its steps, its discussion (talk.ts); for its owner, the journal, who sees it, and the
+// day it comes true. Its owner changes each thing where it is read (fields.ts).
+import type { Dream, ListView, Photo, Step } from '../../shared/api.ts';
+import { LIMITS, memories, placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, oops, toast } from './dom.ts';
 import { dropHint, pastePhoto, settle, takePhotos } from './drop.ts';
 import { fly } from './dandelion.ts';
+import { readDraft } from './drafts.ts';
+import { allOf, facts, fieldsOf, type Fields } from './fields.ts';
 import { keepTyped, typedFiles, typedOn } from './garden/extras.ts';
 import { decryptOf, garden, holder, whoOf } from './garden/open.ts';
 import { dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
+import { discard } from './inbox.ts';
+import { bindInPlace, editable, letGo, unsaved } from './inplace.ts';
 import { fatal, footer, top } from './layout.ts';
 import { noteReaders, outdated, readers, willRead } from './journal.ts';
 import { open, pageTitle } from './list.ts';
-import { redraw } from './nav.ts';
+import { go, redraw } from './nav.ts';
 import { arrange, gallery } from './gallery.ts';
 import { orderHint } from './order.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, dropTime, forgetList, href, keepNote, removeNote, see, update, type Place } from './store.ts';
 import { bindTalk, talkPlace } from './talk.ts';
-import { bindOddsButtons, oddsButtons, oddsGiven, startTheme, type Seers } from './odds.ts';
+import { oddsGiven, showOdds } from './odds.ts';
 import { inTurn, orderSteps, stepHandle } from './steps.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
 import { bindSteps, fromAll, skip, steps as ways } from './trail.ts';
-import { allTitle, categoryOf, cover, dueOf, LOCKED, longDate, picture, sinceDetail, namesOf, sinceOf, whoSees } from './words.ts';
+import { allTitle, categoryOf, cover, dueOf, LOCKED, longDate, picture, sinceDetail, sinceOf, whoSees } from './words.ts';
 
 /** The photos on their way: one lot after the other. */
 let sending: Promise<void> = Promise.resolve();
@@ -73,22 +78,26 @@ async function turn(d: Dream, photos: Photo[]): Promise<void> {
     roll($('.ph', big), img, then);
   }
 }
-const lines = (s: string): string => `<p class="text">${esc(s)}</p>`;
+const lines = (s: string): string => `<p class="text" data-says>${esc(s)}</p>`;
 
-const steps = (d: Dream, own: boolean): string =>
+const steps = (d: Dream, own: boolean, f?: Fields): string =>
   `<section><h2>${h('dream.steps')}</h2><ul class="steps" ${own && d.steps.length > 1 ? 'data-order="grip"' : ''}>${d.steps
     .map(
       (s, i, all) =>
-        `<li>${own ? stepHandle(s, i, all) : ''}<label class="chk"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''} ${own ? '' : 'disabled'}><span>${esc(s.text)}</span></label>${own ? `<button type="button" class="x" data-unstep="${i}" aria-label="${h('dream.removeStep', { name: s.text })}">×</button>` : ''}</li>`,
+        `<li>${own ? stepHandle(s, i, all) : ''}${
+          f
+            ? `<div class="chk"><label class="tick"><input type="checkbox" data-step="${i}" aria-label="${esc(s.text)}" ${s.done ? 'checked' : ''}></label>${editable(f.steps[i], `<span data-says>${esc(s.text)}</span>`)}</div>`
+            : `<label class="chk"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''} disabled><span>${esc(s.text)}</span></label>`
+        }${own ? `<button type="button" class="x" data-unstep="${i}" aria-label="${h('dream.removeStep', { name: s.text })}">×</button>` : ''}</li>`,
     )
     .join(
       '',
     )}</ul>${own && d.steps.length > 1 ? `<p class="hint">${orderHint()}</p>` : ''}${own ? `<form class="add" id="addStep"><input type="text" maxlength="200" aria-label="${h('dream.newStep')}" placeholder="${h('dream.newStep')}" required><button class="btn ghost">${h('common.add')}</button></form>` : ''}</section>`;
-const journal = (d: Dream, list: ListView): string =>
+const journal = (d: Dream, list: ListView, f: Fields): string =>
   `<section><h2>${h('dream.journal')}</h2>${d
     .own!.notes.map(
-      n =>
-        `<div class="note"><div class="row between"><small>${esc(longDate(n.created))}</small><button type="button" class="x" data-unnote="${esc(n.id)}" aria-label="${h('dream.removeNote', { when: longDate(n.created) })}">×</button></div>${lines(n.text)}${inGarden(d) ? '' : noteReaders(d, list, n)}</div>`,
+      (n, i) =>
+        `<div class="note"><div class="row between"><small>${esc(longDate(n.created))}</small><button type="button" class="x" data-unnote="${esc(n.id)}" aria-label="${h('dream.removeNote', { when: longDate(n.created) })}">×</button></div>${editable(f.notes[i], lines(n.text))}${inGarden(d) ? '' : noteReaders(d, list, n)}</div>`,
     )
     .join(
       '',
@@ -111,16 +120,6 @@ const gardenSees = (d: Dream): string => {
     name = g && whoOf(g);
   return name ? tx('garden.sees', { name }) : tx('garden.seesNobody');
 };
-/** The same, by their names only. */
-function seers(d: Dream, list: ListView): Seers {
-  const { audience, inbox, shares } = d.own!;
-  if (inGarden(d)) {
-    const g = holder(d.id);
-    return { names: (g && whoOf(g)) || '', link: false };
-  }
-  if (inbox || audience === 'private') return { names: '', link: false };
-  return audience === 'some' ? { names: namesOf(shares), link: false } : { names: namesOf(list.own!.shares), link: !!list.own!.link };
-}
 
 export async function viewDream(p: Place, id: string): Promise<void> {
   const o = await open(p);
@@ -156,12 +155,35 @@ export async function viewDream(p: Place, id: string): Promise<void> {
   if (!(await decryptOf(id, [...d.photos, ...memories(d)])) && garden() && here === location.hash) toast(tx('garden.photoBad'), 5000, true);
 }
 
+/** Its title, since when, why, and what is chosen of it; its owner touches each to change it. */
+function says(d: Dream, list: ListView, f?: Fields): string {
+  const [since, detail] = [sinceOf(d), sinceDetail(d)].filter(Boolean),
+    done = d.status === 'done',
+    block = since
+      ? `<div class="since" ${done ? '' : 'data-says'}>${esc(since)}${detail ? `<small>${esc(detail)}</small>` : ''}</div>`
+      : '',
+    why = d.why ? lines(d.why) : '',
+    url = d.url
+      ? `<p class="url" data-says>${h('dream.link')} <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url.replace(/^https?:\/\//, ''))}</a></p>`
+      : '';
+  if (!f)
+    return `<h1>${esc(d.title)}</h1>${block}${why}${url}${
+      done
+        ? ''
+        : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${dueOf(d)
+            .map(x => ` · ${esc(x)}`)
+            .join('')}</p>`
+    }`;
+  return `${editable(f.title, `<h1 data-says>${esc(d.title)}</h1>`)}${done ? block : editable(f.since, block)}${editable(f.why, why)}${editable(f.url, url)}${facts(d, f, list)}`;
+}
+
 let drawn = 0;
 /** What the page drawn last adds photos to: a dream, or one of the times it came true. */
 let addsTo = '';
 /** Gives what asks for the day it came true, for its owner. */
 function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (() => void) | undefined {
   // Closed while something was sent: nothing of it comes back on screen, the door is there.
+  letGo();
   if (inGarden(d) && !dreamNow(d.id)) {
     // Drawn again, the door would lose the passphrase being typed.
     if (!$('#gPass')) void redraw();
@@ -172,9 +194,9 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
     kind: PhotoKind = done ? 'memory' : 'dream',
     time = timeShown(d),
     both = !!time?.photos.length,
-    several = done && d.times.length > 1,
-    [since, detail] = [sinceOf(d), sinceDetail(d)].filter(Boolean);
+    several = done && d.times.length > 1;
   const secret = inGarden(d),
+    fields = own ? fieldsOf(d, list) : undefined,
     of = JSON.stringify([d.id, kind, time?.id]);
   // A picture that waits for its original goes now, where it was pasted.
   if (of !== addsTo) settle();
@@ -189,22 +211,18 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       ? `<label class="btn ghost file">${several ? h('time.addPhoto', { when: timeName(time!) }) : h(done ? 'dream.memoryPhoto' : 'dream.addPhoto')}<input type="file" id="photo" accept="image/*" multiple></label>${pastePhoto()}`
       : ''
   }</div>${own ? dropHint() : ''}${own ? '<details class="arrange" id="arrange"></details>' : ''}
-  ${done ? timesSection(d, own) : ''}
-  </div><div><h1>${esc(d.title)}</h1>${since ? `<div class="since">${esc(since)}${detail ? `<small>${esc(detail)}</small>` : ''}</div>` : ''}
-  ${d.why ? lines(d.why) : ''}${d.url ? `<p class="url">${h('dream.link')} <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(d.url.replace(/^https?:\/\//, ''))}</a></p>` : ''}
-  ${
-    done
-      ? ''
-      : `<p class="mt"><b>${h(`status.${d.status}`)}</b>${dueOf(d)
-          .map(x => ` · ${esc(x)}`)
-          .join('')}</p>`
-  }
-  ${own && toCome(d) ? oddsButtons(d, startTheme(list), seers(d, list)) : own ? '' : oddsGiven(d)}
-  ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}<a class="btn ghost" href="#edit=${encodeURIComponent(d.id)}">${h('dream.edit')}</a></div>` : ''}
+  ${done ? timesSection(d, fields?.times) : ''}
+  </div><div><div id="says">${says(d, list, fields)}</div>${own ? '' : oddsGiven(d)}
+  ${own && readDraft(d.id) ? `<p class="notice mt">${h('garden.draft')} <a href="#edit=${encodeURIComponent(d.id)}">${h('garden.draftResume')}</a></p>` : ''}
+  ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}</div>` : ''}
   ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}${d.own!.oddsShown ? ` ${h('odds.alsoSeen')}` : ''}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}
-  ${(own && !done) || d.steps.length ? steps(d, own && !done) : ''}
+  ${(own && !done) || d.steps.length ? steps(d, own && !done, done ? undefined : fields) : ''}
   ${talkPlace(p, d)}
-  ${own ? '' : given(d)}${own ? `${journal(d, list)}<section><h2>${h('dream.whoSees')}</h2><p>${esc(secret ? gardenSees(d) : whoSees(d, list))}</p></section>` : ''}</div></div></main>${footer()}`;
+  ${own ? '' : given(d)}${
+    fields
+      ? `${journal(d, list, fields)}<section><h2>${h('dream.whoSees')}</h2>${secret ? `<p>${esc(gardenSees(d))}</p>` : editable(fields.seen!, `<p data-says>${esc(whoSees(d, list))}</p>`)}</section><p class="mt"><button type="button" class="chip" id="remove">${h('form.delete')}</button></p>`
+      : ''
+  }</div></div></main>${footer()}`;
 
   // Which drawing of the page this is.
   const mark = String(++drawn);
@@ -212,7 +230,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   bindSteps(p, () =>
     lots
       ? tx('dream.waitPhotos')
-      : $$<HTMLInputElement>('.add :is(input, textarea)').some(e => e.value.trim())
+      : unsaved() || $$<HTMLInputElement>('.add :is(input, textarea)').some(e => e.value.trim())
         ? tx('dream.waitTyped')
         : '',
   );
@@ -309,20 +327,22 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   for (const c of $$<HTMLInputElement>('[data-step]'))
     c.onchange = () =>
       busy(null, async () => {
-        const next = d.steps.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
+        const next = d.steps.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s)),
+          was = d.steps;
         d.steps = next;
         try {
           const at = Number(c.dataset.step),
             { text } = next[at],
             x = await inTurn(() =>
-              changeSteps(d, l => {
+              changeSteps({ ...d, steps: was }, l => {
                 // The same one, wherever another device, or this one, has put it.
                 const n = l[at]?.text === text ? at : l.findIndex(s => s.text === text);
                 return l.map((s, i) => (i === n ? { ...s, done: next[at].done } : s));
               }),
             );
-          // Another device's steps came with it.
-          if (secret && JSON.stringify(x.steps.map(s => s.text)) !== JSON.stringify(d.steps.map(s => s.text))) again(x);
+          const texts = (l: Step[]): string => JSON.stringify(l.map(s => s.text));
+          // Another device's steps came with it; not while others of these are on their way, which will say it.
+          if (texts(x.steps) !== texts(next) && texts(d.steps) === texts(next)) again(x);
         } catch (e) {
           c.checked = !c.checked;
           d.steps = d.steps.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
@@ -402,6 +422,43 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
         }, 900);
       }
     });
+  /** Only what is said beside the picture changed: the photos and the discussion stay as they are. */
+  function said(x: Dream): void {
+    const same = (['status', 'times', 'steps'] as const).every(k => JSON.stringify(x[k]) === JSON.stringify(d[k])),
+      notes =
+        JSON.stringify([x.own!.notes, x.own!.audience, x.own!.shares]) === JSON.stringify([d.own!.notes, d.own!.audience, d.own!.shares]),
+      place = placeIn(list.categories, x) === placeIn(list.categories, d);
+    if (!same || !notes || !place || $('main').dataset.of !== mark || (secret && !dreamNow(d.id))) {
+      again(x);
+      return;
+    }
+    letGo();
+    const { photos: _, memoryPhotos: __, times: ___, ...rest } = x;
+    Object.assign(d, rest);
+    if (!secret) pageTitle(d.title);
+    $('#says').innerHTML = says(d, list, fieldsOf(d, list));
+    inPlace();
+  }
+  function inPlace(): void {
+    showOdds(d, list);
+    bindInPlace({
+      d,
+      fields: allOf(fieldsOf(d, list)),
+      show: said,
+      moved: x => {
+        go(href(p, 'd', x.id).slice(1));
+        toast(tx(secret ? (inGarden(x) ? 'garden.saved' : 'garden.movedOut') : 'garden.movedIn'), 6000);
+      },
+    });
+  }
+  $('#remove').onclick = e => {
+    if (!confirm(tx('dream.deleteAsk', { name: d.title, days: LIMITS.binDays }))) return;
+    void busy(e.currentTarget as HTMLButtonElement, async () => {
+      await discard(d.id, tx('dream.deleted'));
+      if (location.hash === here) go(p.kind === 'mine' && secret ? 'c=' + encodeURIComponent(placeIn(list.categories, d)) : '');
+    });
+  };
+  inPlace();
   if ($('#done')) $('#done').onclick = () => ask(null);
   const wish = $<HTMLInputElement>('#wish');
   if (wish)
@@ -417,9 +474,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
           throw e;
         }
       });
-  bindOddsButtons(d, seers(d, list));
   if ($('#again')) $('#again').onclick = () => ask(NEW_TIME);
-  for (const b of $$('[data-time-edit]')) b.onclick = () => ask(b.dataset.timeEdit!);
   for (const b of $$('[data-time-add]')) b.onclick = () => keeping(() => turnTo(b.dataset.timeAdd!, true));
   for (const b of $$<HTMLButtonElement>('[data-time-drop]'))
     b.onclick = () => {

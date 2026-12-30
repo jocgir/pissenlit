@@ -90,25 +90,38 @@ export async function insertTime(env: Env, d: DreamRow, b: Body): Promise<void> 
  * Stops the batch it is in, when a change of the dream no longer holds: `first`, its first time is not the one that was read;
  * `undone`, it came true several times, which only a page that does not know it takes back.
  */
-export const stillSo = (env: Env, d: DreamRow, first: boolean, undone: boolean): D1PreparedStatement =>
+export const stillSo = (env: Env, d: DreamRow, first: boolean, undone: boolean, untouched = false): D1PreparedStatement =>
   env.DB.prepare(`SELECT CASE WHEN (?3=0 OR EXISTS (SELECT 1 FROM dreams WHERE id=?1 AND first_time IS ?2))
-    AND (?4=0 OR NOT EXISTS (SELECT 1 FROM dream_times t JOIN dreams d ON d.id=t.dream_id WHERE d.id=?1 AND d.status='done')) THEN 1 ELSE json('changed ' || ?1) END`).bind(
+    AND (?4=0 OR NOT EXISTS (SELECT 1 FROM dream_times t JOIN dreams d ON d.id=t.dream_id WHERE d.id=?1 AND d.status='done'))
+    AND (?5=0 OR EXISTS (SELECT 1 FROM dreams WHERE id=?1 AND updated=?6)) THEN 1 ELSE json('changed ' || ?1) END`).bind(
     d.id,
     d.first_time,
     first ? 1 : 0,
     undone ? 1 : 0,
+    untouched ? 1 : 0,
+    d.updated,
   );
-/** Changes what is given of one time, and nothing else. */
+/** Changes what is given of one time, and nothing else; with `was`, only if that is still what it says. */
 export async function updateTime(env: Env, d: DreamRow, time: string, b: Body): Promise<void> {
+  if (b.was !== undefined && (typeof b.was !== 'object' || !b.was)) fail(400, 'dream.bad');
   const c = { ...(b.on === undefined ? {} : { done_on: day(b.on) }), ...words(b) },
-    keys = Object.keys(c);
+    keys = Object.keys(c),
+    read = (b.was ?? {}) as Partial<Record<string, unknown>>,
+    told = keys.filter(k => (k === 'done_on' ? 'on' : k) in read),
+    still = told.map(k => ` AND (${k} IS ? OR ${k} IS ?)`).join(''),
+    stays = told.flatMap(k => [String(read[k === 'done_on' ? 'on' : k] ?? '') || null, c[k as keyof typeof c] ?? null]);
   if (!keys.length) return;
   const set = keys.map(k => k + '=?').join(', '),
     [r] = await env.DB.batch([
       time === firstOf(d)
         ? // Only while it is still the one there.
-          env.DB.prepare(`UPDATE dreams SET ${set} WHERE id=? AND first_time IS ?`).bind(...Object.values(c), d.id, d.first_time)
-        : env.DB.prepare(`UPDATE dream_times SET ${set} WHERE dream_id=? AND id=?`).bind(...Object.values(c), d.id, time),
+          env.DB.prepare(`UPDATE dreams SET ${set} WHERE id=? AND first_time IS ?${still}`).bind(
+            ...Object.values(c),
+            d.id,
+            d.first_time,
+            ...stays,
+          )
+        : env.DB.prepare(`UPDATE dream_times SET ${set} WHERE dream_id=? AND id=?${still}`).bind(...Object.values(c), d.id, time, ...stays),
       touched(env, d.id),
     ]);
   if (!r.meta.changes) fail(409, 'dream.changed');

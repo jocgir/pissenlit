@@ -3,7 +3,7 @@
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
 import type { Dream, DreamInput, GuestView, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
 import { GUEST, isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind, type PlaceInput } from '../../shared/dream.ts';
-import { api, upload } from './api.ts';
+import { api, upload, type ApiError } from './api.ts';
 import { tx } from './lang.ts';
 import { closedError, fresh, old, theirs } from './garden/open.ts';
 import * as garden from './garden/source.ts';
@@ -100,9 +100,32 @@ const moving = async (d: Promise<Dream>): Promise<Dream> => {
 };
 export const create = async (b: DreamInput): Promise<Dream> =>
   isLocked(b.category) ? garden.create(b) : put(await api<Dream>('POST', '/dreams', b));
+const J = JSON.stringify;
+/** What a dream says of a field that is changed. */
+const saidOf = (d: Dream, k: string): unknown =>
+  k === 'category'
+    ? (d.custom?.id ?? d.category)
+    : ((k === 'shares' || k === 'odds' || k === 'oddsShown' || k === 'audience' ? d.own![k] : d[k as keyof Dream]) ?? null);
 /**
- * Changes a dream, which moves into a locked category, out of it or to another when its category says so: its id is then another. `base`: for one
- * of the garden, as it was read here; another change made to the same thing since is then refused (garden/source.ts, Changed).
+ * Asks for a change that the server refuses when another device changed the same thing since `base` was read. `same`: whether what
+ * is there now still says what `base` did: something else was changed at the same moment, and it is asked again from there.
+ */
+async function careful(id: string, base: Dream, ask: (base: Dream) => Promise<Dream>, same: (now: Dream) => boolean): Promise<Dream> {
+  for (let from = base, i = 0; ; i++)
+    try {
+      return put(await ask(from));
+    } catch (e) {
+      const { status, code } = e as ApiError;
+      if (code !== 'dream.changed' && !(status === 404 && code === 'dream.notFound')) throw e;
+      kept = null;
+      const now = (await load(MINE)).dreams.find(x => x.id === id) ?? null;
+      if (!now || i === 3 || !same(now)) throw new garden.Changed(now);
+      from = now;
+    }
+}
+/**
+ * Changes a dream, which moves into a locked category, out of it or to another when its category says so: its id is then another. `base`: as it
+ * was read here; another change made to the same thing since is then refused (garden/source.ts, Changed).
  */
 export const update = async (id: string, b: DreamInput, base?: Dream): Promise<Dream> => {
   if (garden.isEntry(id)) {
@@ -112,11 +135,32 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
   }
   if (isLocked(b.category)) return moving(garden.moveIn(id, b));
   // One of the app's is a choice here, even the one that a category of my own goes by.
-  return put(await api<Dream>('PUT', at(id), isCategory(b.category) ? { ...b, custom: null } : b));
+  const c = isCategory(b.category) ? { ...b, custom: null } : b;
+  if (!base) return put(await api<Dream>('PUT', at(id), c));
+  const keys = Object.keys(b).filter(k => k !== 'first'),
+    // Who sees it is never changed over anything that this page has not read.
+    was = (d: Dream): object => ({
+      ...Object.fromEntries(keys.filter(k => k !== 'shares').map(k => [k, saidOf(d, k)])),
+      ...(b.audience ? { updated: d.own!.updated } : {}),
+    });
+  return careful(
+    id,
+    base,
+    d => api<Dream>('PUT', at(id), { ...c, was: was(d) }),
+    now => (b.first === undefined || b.first === now.first) && keys.every(k => J(saidOf(now, k)) === J(saidOf(base, k))),
+  );
 };
-/** Changes the steps of a dream; in the garden, those it has now, whatever another device did to them since. */
-export const changeSteps = async (d: Dream, make: (steps: Step[]) => Step[]): Promise<Dream> =>
-  garden.isEntry(d.id) ? garden.changeSteps(d.id, make) : update(d.id, { steps: make(d.steps) });
+/** Changes the steps of a dream: those it has now, whatever another device did to them since. */
+export async function changeSteps(d: Dream, make: (steps: Step[]) => Step[]): Promise<Dream> {
+  if (garden.isEntry(d.id)) return garden.changeSteps(d.id, make);
+  for (let from = d, i = 0; ; i++)
+    try {
+      return await update(d.id, { steps: make(from.steps) }, from);
+    } catch (e) {
+      if (!(e instanceof garden.Changed) || !e.theirs || i === 3) throw e;
+      from = e.theirs;
+    }
+}
 /** Puts them in this order, those there are now, on this device or another. */
 export const sortSteps = async (id: string, order: Step[]): Promise<Dream> =>
   garden.isEntry(id) ? garden.changeSteps(id, l => stepsInOrder(l, order)) : put(await api<Dream>('PUT', at(id) + '/steps', { order }));
@@ -133,15 +177,34 @@ export const addNote = async (id: string, text: string, who: NoteReaders): Promi
 /** Keeps a note for oneself alone, or lets those shares read it. */
 export const keepNote = async (id: string, note: string, who: NoteReaders): Promise<Dream> =>
   put(await api<Dream>('PUT', `${at(id)}/notes/${encodeURIComponent(note)}`, who));
+/** Changes the words of a note. `was`: as they were read here. */
+export async function editNote(d: Dream, note: string, text: string, was: string): Promise<Dream> {
+  if (garden.isEntry(d.id)) return garden.editNote(d.id, note, text, was);
+  return careful(
+    d.id,
+    d,
+    () => api<Dream>('PUT', `${at(d.id)}/notes/${encodeURIComponent(note)}`, { text, was }),
+    now => now.own!.notes.some(n => n.id === note && n.text === was),
+  );
+}
 export const removeNote = async (id: string, note: string): Promise<Dream> =>
   garden.isEntry(id) ? garden.removeNote(id, note) : put(await api<Dream>('DELETE', `${at(id)}/notes/${encodeURIComponent(note)}`));
 const timeAt = (id: string, time: string): string => `${at(id)}/times/${encodeURIComponent(time)}`;
 /** It came true again. */
 export const addTime = async (id: string, t: TimeInput): Promise<Dream> =>
   garden.isEntry(id) ? garden.addTime(id, t) : put(await api<Dream>('POST', at(id) + '/times', t));
-/** Changes what `t` says of one time. `was`: as it was read here, for one of the garden (garden/source.ts, Changed). */
-export const saveTime = async (id: string, time: string, t: TimeInput, was: Time): Promise<Dream> =>
-  garden.isEntry(id) ? garden.saveTime(id, time, t, was) : put(await api<Dream>('PUT', timeAt(id, time), t));
+/** Changes what `t` says of one time. `was`: as it was read here; changed since, it is refused (garden/source.ts, Changed). */
+export async function saveTime(d: Dream, time: string, t: TimeInput, was: Time): Promise<Dream> {
+  if (garden.isEntry(d.id)) return garden.saveTime(d.id, time, t, was);
+  const keys = Object.keys(t) as ('on' | 'thanks' | 'memory')[],
+    told = Object.fromEntries(keys.map(k => [k, was[k]]));
+  return careful(
+    d.id,
+    d,
+    () => api<Dream>('PUT', timeAt(d.id, time), { ...t, was: told }),
+    now => now.times.some(x => x.id === time && keys.every(k => x[k] === was[k])),
+  );
+}
 export const dropTime = async (id: string, time: string): Promise<Dream> =>
   garden.isEntry(id) ? garden.dropTime(id, time) : put(await api<Dream>('DELETE', timeAt(id, time)));
 /** `time`: which one a memory's photo is of. */

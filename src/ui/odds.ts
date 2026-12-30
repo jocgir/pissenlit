@@ -1,16 +1,18 @@
-// How likely a dream is, for its owner, and those who see it if they say so: a level from 1 to 5, said in the words and the pictures of a theme, chosen for each
-// dream. On its page, in the form, in the lists; and the theme the others start with, in the settings.
+// How likely a dream is, for its owner, and those who see it if they say so: a level from 1 to 5, said in the words and the pictures
+// of a theme, chosen for each dream. On its page (fields.ts), in the form, in the lists; and the theme the others start with, in the
+// settings.
 import type { Dream, ListView } from '../../shared/api.ts';
 import { ODDS, ODDS_THEMES, toCome, type Level, type Odds, type OddsTheme } from '../../shared/dream.ts';
 import { $, $$, esc, oops } from './dom.ts';
-import { ApiError, api } from './api.ts';
+import { api, refused } from './api.ts';
 import type { Draft } from './drafts.ts';
-import { onClose } from './garden/open.ts';
-import { dreamNow, isEntry } from './garden/source.ts';
+import { holder, onClose, whoOf } from './garden/open.ts';
+import { Changed, dreamNow, inGarden, isEntry } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { oddsPicture } from './odds-pictures.ts';
 import { inTurn } from './steps.ts';
 import { forgetList, load, MINE, update } from './store.ts';
+import { namesOf } from './words.ts';
 
 /** For someone else, only what its owner shows is there. */
 const oddsOf = (d: Dream): Odds | null => (toCome(d) && (d.own ? d.own.odds : d.odds)) || null;
@@ -21,6 +23,8 @@ export function oddsGiven(d: Dream): string {
 }
 /** Whether those who see one of mine see that too. */
 export const oddsTold = (d: Dream): boolean => !!d.own?.oddsShown && !!oddsOf(d);
+/** The same as its page has it now: `d` may have been read before the box was ticked there. */
+export const toldNow = (d: Dream): boolean => oddsTold(there?.d.id === d.id ? there.d : d);
 /** How many of these show it, wherever more people are about to see them. Plain text, empty when none does. `one`: the page is about that dream. */
 export const alsoSeen = (dreams: Dream[], one = false): string => {
   const n = dreams.filter(oddsTold).length;
@@ -46,144 +50,179 @@ const words = (theme: OddsTheme, level: Level): string => `${oddsPicture({ theme
 /** The theme a dream not answered yet starts with. */
 export const startTheme = (list: ListView): OddsTheme => list.own?.oddsTheme ?? ODDS_THEMES[0];
 
-/** The answers on their way to be saved, by the dream's id: a page drawn again meanwhile has them. */
-interface Said {
+/** What its owner says of it: the answer, and whether those who see the dream read it. */
+export interface Likely {
   odds: Odds | null;
   shown: boolean;
 }
-/** `told`: others see it, or may, until all is saved. */
-const saving = new Map<string, Said & { left: number; told: boolean }>();
-/** Those whose last answer from the server never came, and could not be read again. */
-const unsure = new WeakSet<Dream>();
+export const likelyOf = ({ own }: Dream): Likely => ({ odds: own!.odds, shown: own!.oddsShown && !!own!.odds });
+const same = (a: Likely, b: Likely): boolean => a.shown === b.shown && a.odds?.level === b.odds?.level && a.odds?.theme === b.odds?.theme;
+
+/** Those who see it, by their names (`link`: and whoever has my secret link, which never says this). */
+interface Seers {
+  names: string;
+  link: boolean;
+}
+function seersOf(d: Dream, list: ListView): Seers {
+  const { audience, inbox, shares } = d.own!;
+  if (inGarden(d)) {
+    const g = holder(d.id);
+    return { names: (g && whoOf(g)) || '', link: false };
+  }
+  if (inbox || audience === 'private') return { names: '', link: false };
+  return audience === 'some' ? { names: namesOf(shares), link: false } : { names: namesOf(list.own!.shares), link: !!list.own!.link };
+}
+const who = ({ names, link }: Seers): string =>
+  [names ? tx('odds.seers', { names }) : !link && tx('odds.seersNobody'), link && tx('odds.notLink')].filter(Boolean).join(' ');
+
+/** Those on their way to be saved, by the dream's id: a page drawn again meanwhile knows. `told`: others see it, or may, until then. */
+const saving = new Map<string, { left: number; told: boolean }>();
+/**
+ * Those whose last answer from the server never came, and could not be read again: by their ids, with what was read before. Read
+ * again since, that is another object, and the page knows once more.
+ */
+const unsure = new Map<string, object>();
+const readIn = (d: Dream): object | undefined => (isEntry(d.id) ? holder(d.id)?.entries : d.own);
+const isUnsure = (d: Dream): boolean => unsure.has(d.id) && unsure.get(d.id) === readIn(d);
 addEventListener('beforeunload', e => {
   if (saving.size) e.preventDefault();
 });
 /** The page now there. */
-let shown: { d: Dream; say: () => void } | null = null;
-// It may be a locked category's.
+let there: { d: Dream; list: ListView } | null = null;
+// Only what is of a locked category: another dream may be on screen, or on its way.
 onClose(() => {
-  saving.clear();
-  shown = null;
+  for (const all of [saving, unsure]) for (const id of all.keys()) if (isEntry(id)) all.delete(id);
+  if (there && isEntry(there.d.id)) there = null;
 });
-const now = (d: Dream): Said => saving.get(d.id) ?? { odds: d.own!.odds, shown: !!d.own!.oddsShown };
+/** What the server did not confirm: until it does, nothing says « nobody ». */
+const waits = (d: Dream): string => (saving.get(d.id)?.told ? tx('odds.saving') : isUnsure(d) ? tx('odds.unsure') : '');
 
-/** Those who see it, by their names (`link`: and whoever has my secret link, which never says this). */
-export interface Seers {
-  names: string;
-  link: boolean;
+/** Beside the answer, on its page: whether others read it, and who. Plain text. */
+export function oddsSeen(d: Dream, list: ListView): string {
+  const seers = seersOf(d, list);
+  if (waits(d)) return waits(d);
+  if (!likelyOf(d).shown) return tx('odds.hint');
+  return seers.names ? tx('odds.shownTo', { names: seers.names }) : who(seers);
 }
-const who = ({ names, link }: Seers): string =>
-  [names ? tx('odds.seers', { names }) : !link && tx('odds.seersNobody'), link && tx('odds.notLink')].filter(Boolean).join(' ');
-/** What the others read of it, in its owner's words; never « nobody » before it is so. */
-function reads(d: Dream, { names }: Seers): string {
-  const { odds, shown } = now(d);
-  if (saving.get(d.id)?.told) return tx('odds.saving');
-  if (unsure.has(d)) return tx('odds.unsure');
-  return shown && odds && names ? tx('odds.reads', { words: tx(`odds.${odds.theme}.${odds.level}`) }) : tx('odds.hint');
+/** What the others read of it, in its owner's words; `v`: what is chosen, which they do not read before it is saved. */
+function reads(d: Dream, v: Likely, { names }: Seers): string {
+  const is = likelyOf(d),
+    say = (key: 'odds.reads' | 'odds.willRead' | 'odds.stillRead', o: Odds): string => tx(key, { words: tx(`odds.${o.theme}.${o.level}`) });
+  if (waits(d)) return waits(d);
+  if (!names) return tx('odds.hint');
+  if (v.shown && v.odds) return say(same(v, is) ? 'odds.reads' : 'odds.willRead', v.odds);
+  return is.shown && is.odds ? say('odds.stillRead', is.odds) : tx('odds.hint');
+}
+/** On its page, once it is touched: the answers of the form, and whether those who see the dream read the one given. */
+export const oddsPanel = (v: Likely, d: Dream, list: ListView): string =>
+  oddsField(
+    v.odds,
+    startTheme(list),
+    `<label class="chk" id="oddsShow" ${v.odds ? '' : 'hidden'}><input type="checkbox" id="oddsShown" ${v.shown ? 'checked' : ''}><span>${h('odds.show')}<small>${esc(who(seersOf(d, list)))}</small></span></label><p class="hint" id="oddsReads" role="status">${esc(reads(d, v, seersOf(d, list)))}</p>`,
+  );
+export function panelValue(): Likely {
+  const odds = oddsValue() ?? null;
+  return { odds, shown: !!odds && $<HTMLInputElement>('#oddsShown').checked };
+}
+export function syncPanel(d: Dream, list: ListView): void {
+  syncOdds();
+  const v = panelValue(),
+    text = reads(d, v, seersOf(d, list));
+  // Nothing said, nothing to show.
+  $('#oddsShow').hidden = !v.odds;
+  if ($('#oddsReads').textContent !== text) $('#oddsReads').textContent = text;
+}
+/** Which page is there: it says at once what becomes of a change. */
+export function showOdds(d: Dream, list: ListView): void {
+  there = d.own ? { d, list } : null;
+}
+function say(): void {
+  if (!there) return;
+  const { d, list } = there,
+    seen = $('#oddsSeen');
+  if (seen) seen.textContent = oddsSeen(d, list);
+  if ($('#oddsReads')) syncPanel(d, list);
 }
 /** No answer came: what is saved now, read again; null when that fails too. */
 async function saved(id: string): Promise<Dream | null> {
-  if (isEntry(id)) return dreamNow(id);
-  forgetList();
-  return (await load(MINE).catch(() => null))?.dreams.find(x => x.id === id) ?? null;
-}
-
-/** On its page: five buttons, one pressed at most. `start`: the theme of one that says nothing yet. */
-export function oddsButtons(d: Dream, start: OddsTheme, seers: Seers): string {
-  const is = now(d),
-    { level, theme = start } = is.odds ?? {};
-  return `<div class="odds" role="group" aria-labelledby="oddsTitle"><div class="row between"><b id="oddsTitle">${h('odds.title')}</b>${themes(theme)}</div><div class="row">${ODDS.map(
-    o => `<button type="button" class="chip" data-odds="${o}" aria-pressed="${level === o}">${words(theme, o)}</button>`,
-  ).join(
-    '',
-  )}</div><label class="chk" id="oddsShow" ${is.odds ? '' : 'hidden'}><input type="checkbox" ${is.shown ? 'checked' : ''}><span>${h('odds.show')}<small>${esc(who(seers))}</small></span></label><p class="hint" id="oddsReads" role="status">${esc(reads(d, seers))}</p></div>`;
-}
-export function bindOddsButtons(d: Dream, seers: Seers): void {
-  const menu = $<HTMLSelectElement>('#oddsTheme');
-  if (!menu) return;
-  const buttons = $$<HTMLButtonElement>('.odds [data-odds]'),
-    show = $('#oddsShow'),
-    box = $<HTMLInputElement>('input', show),
-    { id } = d;
-  let drawn = menu.value;
-  const say = (): void => {
-    const is = now(d),
-      text = reads(d, seers);
-    for (const b of buttons) b.setAttribute('aria-pressed', String(is.odds?.level === Number(b.dataset.odds)));
-    // Nothing said, nothing to show.
-    show.hidden = !is.odds;
-    box.checked = is.shown;
-    if ($('#oddsReads').textContent !== text) $('#oddsReads').textContent = text;
-    if (drawn === menu.value) return;
-    drawn = menu.value;
-    for (const b of buttons) b.innerHTML = words(drawn as OddsTheme, Number(b.dataset.odds) as Level);
-  };
-  shown = {
-    d,
-    say: () => {
-      menu.value = now(d).odds?.theme ?? menu.value;
-      say();
-    },
-  };
-  /** Shown at once; saved one after the other. Once the last one is, what is shown is what was saved. */
-  const save = (b: { odds: Odds | null } | { oddsShown: boolean }): void => {
-    const turn = saving.get(id) ?? { ...now(d), left: 0, told: now(d).shown };
-    if ('oddsShown' in b) turn.shown = b.oddsShown;
-    else {
-      turn.odds = b.odds;
-      // Said again later, it is shown only if that is said again too.
-      turn.shown &&= !!b.odds;
+  try {
+    if (isEntry(id)) {
+      // Not what this page remembers of it.
+      await holder(id)!.load();
+      return dreamNow(id);
     }
-    turn.told ||= turn.shown;
-    turn.left++;
-    saving.set(id, turn);
-    say();
-    void inTurn(async () => {
-      let is: Dream | null = null,
-        no = false;
-      try {
-        is = await update(id, b);
-      } catch (e) {
-        oops(e);
-        no = e instanceof ApiError && e.status < 500;
-        // Without an answer, it may be saved all the same.
-        if (!no) is = await saved(id);
-      }
-      // `shown`: drawn again since, from another reading of it.
-      for (const x of new Set([d, ...(shown?.d.id === id ? [shown.d] : [])]))
-        if (is) {
-          Object.assign(x.own!, { odds: is.own!.odds, oddsShown: is.own!.oddsShown });
-          unsure.delete(x);
-        } else if (!no) unsure.add(x);
-      if (--turn.left) return;
-      if (saving.get(id) === turn) saving.delete(id);
-      if (shown?.d.id === id) shown.say();
-    });
-  };
-  menu.onchange = () => {
-    const is = now(d).odds;
-    // Nothing said yet: only the words change, and nothing is sent.
-    if (is) save({ odds: { ...is, theme: menu.value as OddsTheme } });
-    else say();
-  };
-  box.onchange = () => save({ oddsShown: box.checked });
-  for (const b of buttons)
-    b.onclick = () => {
-      const level = Number(b.dataset.odds) as Level;
-      // Pressed again, it says nothing any more.
-      save({ odds: now(d).odds?.level === level ? null : { level, theme: menu.value as OddsTheme } });
-    };
+    forgetList();
+    return (await load(MINE)).dreams.find(x => x.id === id) ?? null;
+  } catch {
+    return null;
+  }
 }
+/**
+ * Saves something that decides who reads the answer. `told`: others read it, before or after. `says`: what is changed, as a text, in
+ * the dream as it was, as it is asked, or as it is read again.
+ */
+export async function watched(
+  d: Dream,
+  told: boolean,
+  ask: () => Promise<Dream>,
+  says: { was: string; v: string; of: (d: Dream) => string },
+): Promise<Dream> {
+  const turn = saving.get(d.id) ?? { left: 0, told: false };
+  turn.told ||= told;
+  turn.left++;
+  saving.set(d.id, turn);
+  say();
+  let is: Dream | null = null,
+    lost = false;
+  try {
+    is = await ask();
+    return is;
+  } catch (e) {
+    if (e instanceof Changed) is = e.theirs;
+    else if (!refused(e)) {
+      // Without an answer, it may be saved all the same.
+      is = await saved(d.id);
+      lost = !is;
+      if (is && says.of(is) === says.v) return is;
+      if (is && says.of(is) !== says.was) throw new Changed(is);
+    }
+    throw e;
+  } finally {
+    if (!--turn.left && saving.get(d.id) === turn) saving.delete(d.id);
+    // Even with another page there: one of a locked category is drawn again from what is remembered of it.
+    if (is) unsure.delete(d.id);
+    const now = lost && readIn(isEntry(d.id) || there?.d.id !== d.id ? d : there.d);
+    if (now) unsure.set(d.id, now);
+    // Drawn again since, maybe, from another reading of it.
+    if (there?.d.id === d.id) {
+      if (is?.own) {
+        const { odds, oddsShown, audience, shares } = is.own;
+        // Another object: what is open on the page keeps what it started from.
+        there.d.own = { ...there.d.own!, odds, oddsShown, audience, shares };
+      }
+      say();
+    }
+  }
+}
+const inWords = ({ odds, shown }: Likely): string => JSON.stringify([odds?.level, odds?.theme, shown]);
+/** Both at once: neither is written over what another device made of the other, which would show what was not meant to be. */
+export const saveOdds = (d: Dream, v: Likely, was: Likely): Promise<Dream> =>
+  watched(
+    d,
+    v.shown || was.shown,
+    () => update(d.id, { odds: v.odds, oddsShown: v.shown }, { ...d, own: { ...d.own!, odds: was.odds, oddsShown: was.shown } }),
+    { was: inWords(was), v: inWords(v), of: x => inWords(likelyOf(x)) },
+  );
 
-/** In the form: the same, as a choice among the others. `told`: those who see the dream see it. */
-export function oddsField(odds: Odds | null | undefined, start: OddsTheme, told: boolean): string {
+/** Its answers, one of them at most: in the form, and on its page once it is touched (fields.ts). `more`: HTML, what follows. */
+export function oddsField(odds: Odds | null | undefined, start: OddsTheme, more: string): string {
   const { level, theme = start } = odds ?? {};
   return `<fieldset class="plain odds"><legend>${h('odds.title')}</legend>${themes(theme)}<div class="row">${['' as const, ...ODDS]
     .map(
       o =>
         `<label class="chip"><input type="radio" name="odds" id="odds-${o || 'none'}" value="${o}" ${(level ?? '') === o ? 'checked' : ''}>${o ? `<span class="says" data-level="${o}">${words(theme, o)}</span>` : `<span>${h('form.unknown')}</span>`}</label>`,
     )
-    .join('')}</div><p class="hint">${told ? h('odds.alsoSeen') : h('odds.hint')}</p></fieldset>`;
+    .join('')}</div>${more}</fieldset>`;
 }
 /** The words of the theme chosen there. */
 export function syncOdds(): void {
