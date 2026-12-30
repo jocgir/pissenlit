@@ -658,6 +658,8 @@
   "garden.deviceNotMade": "Nada foi ativado: o pedido foi cancelado ou demorou demais.",
   "garden.deviceAlready": "Este dispositivo já abre o jardim com uma chave de acesso da lista, talvez sincronizada de outro dispositivo.",
   "garden.deviceNoPrf": "Este dispositivo ou navegador não permite abrir o jardim assim: não fornece o segredo necessário. Sua frase secreta continua funcionando.",
+  "garden.deviceWhyPrf": "A chave de acesso não conseguiu abrir o jardim neste navegador: ela não forneceu o que é preciso para desbloqueá-lo.",
+  "garden.deviceWhyNot": "O último pedido da chave de acesso não abriu o jardim neste navegador.",
   "garden.deviceNoPrfMade": "Este dispositivo ou navegador não permite abrir o jardim assim: não fornece o segredo necessário. Nada foi ativado.",
   "garden.deviceNone": "Este dispositivo ou navegador não oferece esta opção.",
   "garden.deviceGone": "Esta chave de acesso não abre mais este jardim. Digite sua frase secreta.",

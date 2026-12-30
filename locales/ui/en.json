@@ -658,6 +658,8 @@
   "garden.deviceNotMade": "Nothing was turned on: the request was cancelled or took too long.",
   "garden.deviceAlready": "This device already opens the garden with a passkey from the list, perhaps synced from another device.",
   "garden.deviceNoPrf": "This device or browser cannot open the garden this way: it does not give the secret it takes. Your passphrase still works.",
+  "garden.deviceWhyPrf": "The passkey could not open the garden in this browser: it did not give what is needed to unlock it.",
+  "garden.deviceWhyNot": "The last time the passkey was asked for in this browser, the garden did not open.",
   "garden.deviceNoPrfMade": "This device or browser cannot open the garden this way: it does not give the secret it takes. Nothing was turned on.",
   "garden.deviceNone": "This device or browser does not offer this.",
   "garden.deviceGone": "This passkey no longer opens this garden. Enter your passphrase.",

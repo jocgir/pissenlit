@@ -199,6 +199,12 @@ is sent.
     jardin » is named again the next time it opens the garden, once, where the browser can (its own
     `signalCurrentUserDetails`, not one that an extension put in its place); the app never asks a password manager to
     hide or remove a passkey, nor the person to erase one.
+  - Not every browser or password manager gives that secret. What came of the last question is kept in the browser, as one
+    word that names neither the passkey nor the garden, until the person signs out: where it opened a garden, the device asks
+    by itself; where it did not, the passphrase comes first and the passkey is a link under it, with why. While nothing is
+    known, a phone or a tablet asks by itself and a computer does not. A question taken back (the page left, the garden
+    opened by the passphrase) or ended while the page was out of sight counts for nothing. A guest whose only way in is a
+    passkey always has it first.
   - The list says that a passkey is synced only if it said so itself (its backup flags) when it was made.
   - A new passphrase or code does not turn them off, and neither does a change of data key: the garden's page lists them,
     and a lost device is taken out from any other. The guest's go away with their access, or when they are invited again.

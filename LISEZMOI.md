@@ -201,6 +201,12 @@ WebCrypto, avant d'être envoyé.
     s'en servir, et une connexion par clé d'accès pour toute la série ne les verrait ni ne les offrirait. À une autre
     adresse, elles cessent de fonctionner, sauf si celle-ci sert encore un `/.well-known/webauthn` qui la nomme; la phrase
     secrète y ouvre le jardin.
+  - Certains navigateurs et gestionnaires de mots de passe ne donnent pas ce secret. Le navigateur retient ce qu'a donné la
+    dernière demande, en un mot qui ne nomme ni la clé ni le jardin, jusqu'à la déconnexion : là où elle a ouvert un jardin,
+    l'appareil la demande de lui-même; là où elle n'a rien ouvert, la phrase secrète vient d'abord, et la clé d'accès est un
+    lien en dessous, avec la raison. Tant que rien n'est connu, un téléphone ou une tablette la demande de lui-même, pas un
+    ordinateur. Une demande retirée (page quittée, jardin ouvert par la phrase) ou finie pendant que la page était hors de
+    vue ne compte pas. Pour une personne invitée qui n'a que sa clé d'accès, celle-ci reste en premier.
   - Changer la phrase, le code ou la clé des données ne les retire pas : la page du jardin en donne la liste, et un
     appareil perdu se retire depuis n'importe quel autre. Celles de la personne invitée partent avec son accès, ou quand
     on l'invite de nouveau.
