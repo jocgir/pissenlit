@@ -225,15 +225,24 @@ body::before {
 }
 a.seed:hover,
 a.seed:focus-visible,
-.seed.gone {
+.seed.gone,
+.seed.back {
   color: var(--sun);
   outline: none;
+}
+a.seed.back:hover,
+a.seed.back:focus-visible {
+  color: #fff;
 }
 a.seed:focus-visible {
   stroke-width: 4;
 }
 a.seed:focus-visible > g {
   stroke-width: 3.4;
+}
+/* Drawn smaller, its lines are as thick as the others'. */
+a.seed.back:focus-visible > g {
+  stroke-width: 4.7;
 }
 @media (max-width: 620px) {
   .hero {
@@ -288,6 +297,9 @@ a.seed:focus-visible > g {
   }
   .small-flower .seed > g {
     stroke-width: 3.4;
+  }
+  .small-flower .seed.back > g {
+    stroke-width: 4.7;
   }
   .compact .row {
     grid-column: 1 / -1;

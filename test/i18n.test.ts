@@ -55,4 +55,9 @@ test('params are replaced, counts pick the right form', () => {
   assert.equal(fr('home.count', { n: 1 }), '1 rêve');
   assert.equal(en('home.count', { n: 2 }), '2 dreams');
   assert.equal(fr('home.flown', { n: 0 }), '');
+  assert.equal(fr('home.flownBack', { n: 1, back: 1 }), "1 s'est envolée et a repoussé.");
+  assert.equal(fr('home.flownBack', { n: 3, back: 1 }), '3 se sont envolées, dont 1 a repoussé.');
+  assert.equal(en('home.flownBack', { n: 5, back: 2 }), '5 have flown away, and 2 have grown back.');
+  assert.equal(uiText('ru')('home.flownBack', { n: 21, back: 2 }), '21 улетело, из них 2 выросли снова.');
+  assert.equal(uiText('ru')('home.flownBack', { n: 1, back: 1 }), '1 улетело и выросло снова.');
 });
