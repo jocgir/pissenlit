@@ -3,6 +3,7 @@
 // about to go there, what is typed is kept in the open garden's memory only (garden/open.ts).
 import type { Dream, DreamInput, ListView } from '../../shared/api.ts';
 import {
+  FIRST,
   aboutSince,
   agoOf,
   isLocked,
@@ -35,6 +36,7 @@ import { filesOf, sendPhotos } from './photo.ts';
 import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
 import { pickerValue, sharePicker, wirePickers } from './share.ts';
 import { create, href, MINE, shareGroups, update } from './store.ts';
+import { syncWhen, whenField, whenValue } from './when.ts';
 import { firstAudience, listSeers, sinceText, today } from './words.ts';
 
 const thisYear = (): number => new Date().getFullYear();
@@ -111,7 +113,7 @@ function write(d: Draft): void {
   }
 }
 /** What the form holds, as the API takes it. */
-function input(isDone: boolean): DreamInput {
+function input(isDone: boolean, first?: string): DreamInput {
   const audience = audienceValue(),
     // The garden is shared as a whole, and what comes out of it is private.
     apart = $('#audience').hidden;
@@ -123,7 +125,10 @@ function input(isDone: boolean): DreamInput {
     url: val('#url').trim() || null,
     ...(apart ? {} : { audience, shares: audience === 'some' ? withJournals($('#some'), pickerValue($('#some'))) : [] }),
     ...(isDone
-      ? { doneOn: val('#doneOn'), thanks: val('#thanks').trim() || null, memory: val('#memory').trim() || null }
+      ? // Several times: each is changed on the dream's page.
+        first
+        ? { doneOn: whenValue('doneOn'), thanks: val('#thanks').trim() || null, memory: val('#memory').trim() || null }
+        : {}
       : { status: val('#status') as Status, due: val('#due').trim() || null, dueOn: dueValue() }),
   };
 }
@@ -158,6 +163,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // As it was when it was begun: only what is changed here is sent.
     e: Partial<Dream> = (secret && kept?.base) || d || {},
     done = e.status === 'done',
+    one = done && e.times!.length === 1 ? e.times![0] : undefined,
     inCategory = d ? placeIn(o.list.categories, d) : (o.list.categories.find(c => c.id === category)?.id ?? 'travel'),
     audience = d ? (e.own?.audience ?? 'private') : firstAudience(o.list),
     back = d ? href(MINE, 'd', d.id) : href(MINE);
@@ -168,9 +174,11 @@ export async function viewForm(id: string | null, category: string | null): Prom
   ${sinceFields(e.since ?? UNKNOWN)}
   ${
     done
-      ? `<label class="f" for="doneOn">${h('done.on')}</label><input type="date" id="doneOn" max="${today()}" value="${esc(e.doneOn)}" required>
-  <label class="f" for="thanks">${h('done.thanks')}</label><input type="text" id="thanks" maxlength="${LIMITS.thanks}" value="${esc(e.thanks)}" placeholder="${h('done.thanksHint')}">
-  <label class="f" for="memory">${h('done.memory')}</label><textarea id="memory" rows="4" maxlength="${LIMITS.memory}">${esc(e.memory)}</textarea>`
+      ? one
+        ? `${whenField('doneOn', one.on)}
+  <label class="f" for="thanks">${h('done.thanks')}</label><input type="text" id="thanks" maxlength="${LIMITS.thanks}" value="${esc(one.thanks)}" placeholder="${h('done.thanksHint')}">
+  <label class="f" for="memory">${h('done.memory')}</label><textarea id="memory" rows="4" maxlength="${LIMITS.memory}">${esc(one.memory)}</textarea>`
+        : `<p class="hint mt">${h('time.onPage')}</p>`
       : `<label class="f" for="status">${h('form.status')}</label><select id="status">${STATUSES.filter(s => s !== 'done')
           .map(s => `<option value="${s}" ${s === e.status ? 'selected' : ''}>${h(`status.${s}`)}</option>`)
           .join('')}</select>
@@ -188,6 +196,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     files = $<HTMLInputElement>('#file');
   const sync = (): void => {
     syncSince();
+    if (one) syncWhen('doneOn');
     if (!done) syncDue();
     const into = isLocked(menu.value),
       apart = into || secret;
@@ -207,11 +216,14 @@ export async function viewForm(id: string | null, category: string | null): Prom
   sync();
   bindSince();
   if (!done) bindDue();
-  const before = input(done),
+  const before = input(done, one?.id),
     draft = kept?.fields ?? readDraft(draftKey),
     /** What the form started on when this was begun. */
     first = typeof draft?.first === 'string' ? draft.first : audience;
   if (draft) {
+    // Begun when another time was the one here: its words are not this one's.
+    if (!secret && done && (draft.one ?? FIRST) !== one?.id)
+      for (const k of Object.keys(draft)) if (/^(doneOn|thanks$|memory$)/.test(k)) delete draft[k];
     // From before there were categories of one's own: it names the app's the dream went by, not a choice.
     if (!draft.v && d?.custom && draft.category === d.category) delete draft.category;
     write(draft);
@@ -222,7 +234,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     if (!val('#category')) $<HTMLSelectElement>('#category').value = inCategory;
     sync();
     if (files && kept) put(files, kept.files as File[]);
-    if (JSON.stringify(input(done)) !== JSON.stringify(before)) toast(tx('form.restored'));
+    if (JSON.stringify(input(done, one?.id)) !== JSON.stringify(before)) toast(tx('form.restored'));
   }
   // Whether the draft this browser keeps is of this form: one begun in the garden leaves alone another that waits there.
   let own = !kept;
@@ -237,7 +249,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // « New category… » only asks for one: the menu goes back at once (category.ts).
     if (menu.value === NEW) return;
     sync();
-    const fields = { ...read(), v: '2', first };
+    const fields = { ...read(), v: '2', first, one: one?.id ?? FIRST };
     if (!secret && !isLocked(menu.value) && (own || !readDraft(draftKey))) {
       own = true;
       dropSecret(draftKey);
@@ -285,7 +297,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
   f.onsubmit = ev => {
     ev.preventDefault();
     void busy($<HTMLButtonElement>('.btn:not([type=button])', f), async () => {
-      const now = input(done);
+      const now = input(done, one?.id);
       if (isLocked(now.category) && !mine()) {
         const into = await askInto();
         if (!into) return;
@@ -303,6 +315,8 @@ export async function viewForm(id: string | null, category: string | null): Prom
         const changed = Object.fromEntries(
           Object.entries(now).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(before[k as keyof DreamInput])),
         ) as DreamInput;
+        // Which time those are of, for the one who saves them.
+        if (one && ['doneOn', 'thanks', 'memory'].some(k => k in changed)) changed.first = one.id;
         const to = changed.category;
         if (to && !(await mayMove(d, to))) return;
         const between = secret && isLocked(to);
