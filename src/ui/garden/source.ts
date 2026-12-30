@@ -406,6 +406,7 @@ function fromDream(d: Dream): Next {
       ...d,
       // As it was said: a dream in clear gives a day for a month or a year.
       doneOn: d.times.find(t => t.id === d.first)?.on || null,
+      times: others(d),
       text: d.why ?? '',
       photos: [],
       memoryPhotos: [],

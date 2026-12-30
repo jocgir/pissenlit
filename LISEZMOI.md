@@ -14,8 +14,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre. Supprimer une des siennes déplace d'abord
   ses rêves, corbeille et « À trier » compris. Quelqu'un d'autre n'apprend le nom d'une catégorie que si elle contient un
   rêve qu'il voit.
-- **Accompli** : le jour, grâce à qui, quelques mots et des photos du souvenir.
-- **Les photos** : jusqu'à douze par rêve, et douze pour son souvenir, dans l'ordre choisi, chacune avec un crédit
+- **Accompli**, une fois ou plus, trente au plus : chaque fois a sa date (un jour, un mois, une année, ou il y a environ tant de
+  temps), grâce à qui, quelques mots et ses photos. La plus récente vient en premier, et la tuile dit combien il y en a.
+- **Les photos** : jusqu'à douze par rêve, et douze de plus pour chaque fois qu'il s'est réalisé, dans l'ordre choisi, chacune avec un crédit
   facultatif (auteur, licence, lien). Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
   d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement
   quand il n'y en a aucune. Sur la page d'un rêve, elles se suivent jusqu'à ce qu'on les arrête ou qu'on en

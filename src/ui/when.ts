@@ -21,7 +21,8 @@ export function whenField(id: string, on: string): string {
   const kind = kindOf(on),
     now = today(),
     at = on ? whenAt(on) : now,
-    { n, unit } = agoOf(sinceFrom('about', at.slice(0, 7)), now),
+    // In years, unless it says otherwise.
+    { n, unit } = kind === 'about' ? agoOf(sinceFrom('about', at), now) : { n: 0, unit: 'years' },
     ago = kind === 'about' ? new Intl.NumberFormat(locale(lang()), { maximumFractionDigits: 2, useGrouping: false }).format(n) : '',
     name = new Intl.DateTimeFormat(locale(lang()), { month: 'long', timeZone: 'UTC' }),
     year = (key: string): string =>
