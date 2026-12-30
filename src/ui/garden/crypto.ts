@@ -8,8 +8,9 @@
 //   master key --encrypts--> data key (one per « generation »; ending someone's access makes a new one)
 //   data key --encrypts--> the index, the entries, the photos; a journal, within its entry, is first under
 //     the master key, as is where the entry or the category comes from: it would tell a guest that there are others
-//   invitation code --HKDF-SHA-256--> key --encrypts--> data key; then the guest's passphrase --PBKDF2--> key --encrypts--> data key
-// A guest never holds a master key: a new data key is out of their reach, as are the owner's other locked categories, and the
+//   invitation code (in the link, or typed) --HKDF-SHA-256--> key --encrypts--> data key; then, for the guest, one of these:
+//     their passphrase --PBKDF2--> key, a passkey's secret --HKDF--> key, or their own garden's master key --encrypts--> data key
+// A guest never holds a master key of the garden they are invited to: a new data key is out of their reach, as are the owner's other locked categories, and the
 // owner keeps the same passphrase and code.
 //
 // Encrypted bytes: format (1 byte) · IV (12 bytes, random each time) · AES-GCM's output (with its 16-byte tag). What they are
@@ -50,6 +51,7 @@ export type Place = readonly [
     | 'data'
     | 'invite'
     | 'guest'
+    | 'guest-own'
     | 'index'
     | 'entry'
     | 'journal'
@@ -152,6 +154,12 @@ export const lockWithCode = async (code: string, what: Place, raw: Bytes): Promi
   b64(await seal(await codeKey(code, what), what, raw));
 export const openWithCode = async (code: string, what: Place, sealed: string): Promise<Bytes> =>
   unseal(await codeKey(code, what), what, unb64(sealed));
+/** From an invitation's code, apart from the key it gives: shown to the server to accept, and nothing can be opened with it. */
+export async function codeProof(code: string, garden: string): Promise<string> {
+  const c = readCode(code);
+  if (!c) throw new Unopened();
+  return b64(await hkdf(utf8.encode(c), 'invite-proof:' + garden));
+}
 
 /** What a passkey is asked for (src/ui/garden/passkey.ts): the same for a garden always, so nobody chooses it. */
 export const prfInput = (garden: string): Bytes => context(['device', garden]);

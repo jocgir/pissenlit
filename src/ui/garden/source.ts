@@ -14,6 +14,7 @@ import {
   catOf,
   decrypt,
   decrypted,
+  type Pic,
   garden,
   holder,
   isOpen,
@@ -25,6 +26,8 @@ import {
   ring,
   said,
   shown,
+  theirs,
+  whoOf,
 } from './open.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden } from './vault.ts';
 
@@ -47,7 +50,7 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
   const photos = (memory: boolean): Dream['photos'] =>
     c.photos
       .filter(p => c.memoryPhotos.includes(p) === memory)
-      .map(p => ({ id: p, url: pictureOf(p), ...(c.credits[p] ?? { author: null, license: null, source: null }) }));
+      .map(p => ({ id: p, url: pictureOf(g, p), ...(c.credits[p] ?? { author: null, license: null, source: null }) }));
   return {
     id,
     title: c.title,
@@ -88,8 +91,9 @@ export function withGarden(list: ListView, settings = false): ListView {
   return { ...list, categories, dreams: more.length ? oldest([...list.dreams, ...more]) : list.dreams };
 }
 /** The garden opened to me, as a list of one category. */
-export function guestList(): ListView {
-  const { g, who } = garden()!;
+export function guestList(id: string): ListView {
+  const g = theirs(id)!,
+    who = whoOf(g);
   return {
     name: who,
     categories: [{ id: GARDEN_ID, name: g.name ?? tx('garden.of', { name: who }), drawing: g.drawing }],
@@ -108,21 +112,27 @@ export function dreamNow(id: string): Dream | null {
   return e ? toDream(e, g!) : null;
 }
 /** The first photo of each dream first, then the others. */
-async function decryptAll(coversOnly: boolean): Promise<boolean> {
-  const all = shown().flatMap(g => [...g.entries.values()].map(e => e.content)),
-    covers = all.map(c => (c.status === 'done' && c.memoryPhotos[0]) || c.photos[0]).filter(Boolean);
-  return decrypt(coversOnly ? covers : [...new Set([...covers, ...all.flatMap(c => c.photos)])], coversOnly);
+async function decryptAll(of: Garden[], coversOnly: boolean): Promise<boolean> {
+  const all = of.flatMap(g => [...g.entries.values()].map(e => [g, e.content] as const)),
+    covers = all.flatMap(([g, c]): Pic[] => {
+      const id = (c.status === 'done' && c.memoryPhotos[0]) || c.photos[0];
+      return id ? [[g, id]] : [];
+    });
+  if (coversOnly) return decrypt(covers, true);
+  const first = new Set(covers.map(([g, id]) => `${g.id}/${id}`));
+  return decrypt([...covers, ...all.flatMap(([g, c]) => c.photos.filter(p => !first.has(`${g.id}/${p}`)).map((p): Pic => [g, p]))]);
 }
-/** Calls `draw` as the photos of the open garden open: those that stand for its dreams, then all of them. */
-export async function asTheyOpen(draw: () => void): Promise<void> {
+/** Calls `draw` as the photos of my open garden (`of`: or of this one) open: those that stand for its dreams, then all of them. */
+export async function asTheyOpen(draw: () => void, of?: Garden): Promise<void> {
   const g = garden()?.g;
   if (!g) return;
   for (const covers of [true, false]) {
-    const ids = shown().flatMap(x => [...x.entries.values()].flatMap(e => e.content.photos)),
-      before = ids.filter(p => decrypted([p])).length;
-    await decryptAll(covers);
-    if (garden()?.g !== g) return;
-    if (ids.filter(p => decrypted([p])).length > before) draw();
+    const all = of ? [of] : shown(),
+      shots = all.flatMap(x => [...x.entries.values()].flatMap(e => e.content.photos.map((p): Pic => [x, p]))),
+      before = shots.filter(p => decrypted([p])).length;
+    await decryptAll(all, covers);
+    if (garden()?.g !== g || (of && !isOpen(of))) return;
+    if (shots.filter(p => decrypted([p])).length > before) draw();
   }
 }
 /** The entries deleted lately, for the bin. */
@@ -138,7 +148,8 @@ export const binned = (): Deleted[] =>
 async function doing<T>(g: Garden | undefined, fn: (g: Garden) => Promise<T>): Promise<T> {
   let r: T;
   try {
-    if (!mine()) throw new Unopened();
+    // One opened to me is only read.
+    if (!mine() || g?.owner === false) throw new Unopened();
     // Its category is open, and it is no longer there: deleted for long, or its category turned off elsewhere.
     if (!g) throw new Changed(null);
     r = await during(() => fn(g));
@@ -276,7 +287,7 @@ export async function setPhoto(id: string, kind: PhotoKind, b: Blob): Promise<Dr
       return { what: c, shots: [...shots, { is: bytes, memory }] };
     });
     const added = e.content.photos.filter(p => !before.includes(p));
-    if (added.length === 1) keepPicture(added[0], b);
+    if (added.length === 1) keepPicture(g, added[0], b);
     return toDream(e, g);
   });
 }
@@ -409,7 +420,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         // This browser kept its photos: asked for again, they are no longer there.
         for (const url of urls.values()) void fetch(url, { credentials: 'same-origin', cache: 'reload' }).catch(() => {});
         if (!isOpen(g)) throw new Unopened();
-        for (const [n, s] of shots.entries()) keepPicture(made.content.photos[n], new Blob([s.is as Uint8Array<ArrayBuffer>]));
+        for (const [n, s] of shots.entries()) keepPicture(g, made.content.photos[n], new Blob([s.is as Uint8Array<ArrayBuffer>]));
         return toDream(made, g);
       }
       // Changed on another device since it was read: what was made goes to the garden's bin, and it is done again.
@@ -445,7 +456,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
       }
     }
     if (!isOpen(to)) throw new Unopened();
-    for (const [n, s] of shots.entries()) keepPicture(made.content.photos[n], s.is as Bytes);
+    for (const [n, s] of shots.entries()) keepPicture(to, made.content.photos[n], s.is as Bytes);
     return toDream(made, to);
   });
 

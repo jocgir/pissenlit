@@ -1,0 +1,104 @@
+{
+  "from": "The library qrcode 8 for Python, level M, bytes, mask given: rows of 0 and 1, one per line.",
+  "whole": {
+    "text": "https",
+    "mask": 0,
+    "rows": [
+      "111111100011101111111",
+      "100000101010101000001",
+      "101110100110101011101",
+      "101110100001101011101",
+      "101110101000101011101",
+      "100000100100101000001",
+      "111111101010101111111",
+      "000000000101100000000",
+      "101010100111000010010",
+      "001011000110001000001",
+      "111011101010100010111",
+      "111111011110001000010",
+      "110111111100101011000",
+      "000000001001010100011",
+      "111111100001011100111",
+      "100000100101110110000",
+      "101110101001011101011",
+      "101110100010001101010",
+      "101110101000100010101",
+      "100000100110001010010",
+      "111111101010101011011"
+    ]
+  },
+  "codes": [
+    {
+      "text": "https",
+      "mask": 0,
+      "size": 21,
+      "sha256": "c8ea1fc8dc95ba655d46496c9a9b42de21b51274417fd9dbf6041416c5262cd0"
+    },
+    {
+      "text": "https://exempl",
+      "mask": 1,
+      "size": 21,
+      "sha256": "fb41cdc46cc11ee67b7290e6f324154cefc55ce34546bfa513ea70673ddfb8ea"
+    },
+    {
+      "text": "https://exemple.test",
+      "mask": 2,
+      "size": 25,
+      "sha256": "28b248664d588b16f94592ce9040702223904894ab9ff2aa105b5b299f4d0b14"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp",
+      "mask": 3,
+      "size": 29,
+      "sha256": "a07af29683b2bd78095b3e5da2e8a865dfbdbd196845321c584139ccd0f1c919"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJ",
+      "mask": 4,
+      "size": 33,
+      "sha256": "6230c8cd559cc8fb0f4af57a9432e3a909aa16cd803cc78368fc6e9f131b5257"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https:/",
+      "mask": 5,
+      "size": 37,
+      "sha256": "2b7f64e323d197ade953e6eb8717d4f6e7461d4868eca2a721002c05ddfc896a"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exempl",
+      "mask": 6,
+      "size": 37,
+      "sha256": "659f61b1282212cc9d1d8c63d13d1a9d2d3d3b4d53eeedf931b9e0b091e56faf"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exemple.test/#i=AbCdEf",
+      "mask": 7,
+      "size": 41,
+      "sha256": "350dfcbe038436dd11e39d1c21c4e1b89a96eaa48e66609c6997ca15897e31a8"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exemple.test/#i=AbCdEfGhIjKlMnOp.012345678",
+      "mask": 0,
+      "size": 45,
+      "sha256": "06a1a5bb473ca4b79e5209c96fa6a4f9c38f7f4dccfc5e106f56a933b0a406af"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://ex",
+      "mask": 1,
+      "size": 49,
+      "sha256": "0295370c9b3b4f74c7ba29b846ab0797c550b70ee56810706fd6cfa4b95e2395"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exemple.test/#i=AbCdEfGhIjKlMnOp",
+      "mask": 2,
+      "size": 53,
+      "sha256": "c9a935857d7aae099cfbcc4a6b253f4c20d106101d8e4c7879746e0252020c45"
+    },
+    {
+      "text": "https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/https://exemple.test/#i=AbCdEfGhIjKlMnOp.0123456789ABCDEFGHJKMNPQRSTV/htt",
+      "mask": 3,
+      "size": 57,
+      "sha256": "7e6c5594c7cd34877ad903b658ad83e5ba866a503623ea45739e904e9ae5d47f"
+    }
+  ]
+}

@@ -92,12 +92,25 @@ is sent.
   how many locked categories someone has, and who their guests are. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
   changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
   a later one: nothing is written over it until its owner accepts it.
-- **One other person** of the owner's groups may read each one, with a passphrase of their own. The page offers the owner's
-  partner, as the groups' organizers declared them; anyone else is chosen apart, after a clear question, and the server refuses
-  them unless the request says that it is on purpose. A couple that changes later neither gives nor ends an access. The owner gives them a code by
-  another way than Pissenlit: it opens the data key once, and the server never sees it. They find it beside the lists shared
-  with them. The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at
-  once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
+- **One other person** may read each one. The page offers the owner's partner by name, as the groups' organizers declared
+  them; that access also ends when they are no longer in a group together. It names nobody else of the groups: anyone else is
+  invited by an e-mail address, read again before going on, needs no group, and reads until the owner ends it. Only an account
+  that has confirmed that address can accept. A couple that changes later neither gives nor ends an access.
+  - The owner gives them a link, or shows its QR code, by another way than Pissenlit: « Send the link » opens the owner's own
+    mail or messages. It holds a code that opens the data key once, for seven days. It is after the address's `#`, so the
+    server never sees it, and the page takes it out of the address before asking anything
+    ([src/ui/invite.ts](src/ui/invite.ts)). The browser may have noted the address by itself: used once, it is worth nothing.
+    While someone signs in, it is kept encrypted for an hour at most, under a key that the browser does not give out. The code
+    can also be typed. The server wants a proof of that code before it lets anyone accept.
+  - The server holds the invited address in clear until the invitation is accepted, withdrawn or expired (then erased at the
+    next visit to a garden, by anyone); the database's own backups keep it longer. It never looks the address up, so no answer
+    tells whether it has an account. The name the owner gives their guest is encrypted, for the owner alone. The guest sees the
+    owner's name; the owner is not told which account accepted.
+  - Their own garden opens what is shared with them, if they have one: the data key goes under their master key. Else Face
+    ID is enough, or a passphrase. A lost key needs another invitation, and costs the owner nothing.
+  - The owner is told that they accepted, never how, nor whether they have a garden. The server, and who administers it, can tell.
+  - The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at once,
+    then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.
 - **It closes** after fifteen minutes without a gesture, on screen or not (5, 30, 60, or only when the app is closed, by

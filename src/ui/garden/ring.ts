@@ -2,6 +2,7 @@
 // master key opens the others, each a garden with its own keys, its own entries and its own guest, or none (vault.ts). The
 // server says that there are others only to someone who has opened the root, and never to a guest. Nothing here touches the page.
 import { Unopened } from './crypto.ts';
+import type { GardenGuest } from '../../../shared/garden.ts';
 import type { About, Garden, Seen } from './vault.ts';
 
 /** What the owner alone keeps of them, encrypted by the root's master key. */
@@ -12,6 +13,8 @@ interface Own {
   at?: number;
   /** The root only holds the keys: it was unlocked as a category. */
   apart?: boolean;
+  /** Whom each was opened to by an address, in the owner's own words, by its id: the server does not say who it is. */
+  names?: Record<string, string>;
 }
 export const ROOT = 'garden';
 /** One turned off, which can still be brought back. */
@@ -128,10 +131,9 @@ export class Ring {
     this.broken = broken;
     this.#own = own;
     this.#was = v.own;
-    this.who = new Map([
-      [this.root.id, v.guest?.state === 'open' ? v.guest.name : ''],
-      ...v.others.map(o => [o.id, o.guest?.state === 'open' ? o.guest.name : ''] as [string, string]),
-    ]);
+    this.who = new Map(
+      [{ id: this.root.id, guest: v.guest }, ...v.others].map(o => [o.id, o.guest?.state === 'open' ? this.nameOf(o.id, o.guest) : '']),
+    );
     this.#note();
   }
   /** Whether the root is one of the categories, and not only what opens the others. One that holds something always is. */
@@ -202,6 +204,21 @@ export class Ring {
   async stand(yes: boolean): Promise<void> {
     if (yes === !this.#own.apart) return;
     return this.#keep(({ apart: _, ...own }) => (yes ? own : { ...own, apart: true }));
+  }
+  /** The guest of a garden, as I call them; « ? » when that was lost. */
+  nameOf(garden: string, u: GardenGuest): string {
+    return u.byMail ? (this.#own.names?.[garden] ?? '?') : u.name;
+  }
+  named(g: Garden): string | null {
+    return this.#own.names?.[g.id] ?? null;
+  }
+  /** Before someone is invited by an address; null: there is nobody any more. */
+  async call(g: Garden, name: string | null): Promise<void> {
+    if (this.named(g) === name) return;
+    return this.#keep(({ names, ...own }) => {
+      const { [g.id]: _, ...others } = names ?? {};
+      return { ...own, names: name === null ? others : { ...others, [g.id]: name.slice(0, 240) } };
+    });
   }
   add(about: About): Promise<Garden> {
     return this.#turn(async () => {

@@ -7,7 +7,7 @@ import type { Draft } from './drafts.ts';
 import { fly } from './dandelion.ts';
 import { askConflict } from './garden/conflict.ts';
 import { keepTyped, typedBase, typedFiles, typedOn } from './garden/extras.ts';
-import { decrypt, garden, holder, whoOf } from './garden/open.ts';
+import { decryptOf, garden, holder, whoOf } from './garden/open.ts';
 import { Changed, dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
@@ -106,7 +106,7 @@ export async function viewDream(p: Place, id: string): Promise<void> {
   if (!inGarden(d)) return void draw(p, d, o.list, o.nav, o.bar);
   const here = location.hash,
     first = photosOf(d)[0];
-  if (first) await decrypt([first.id], true);
+  if (first) await decryptOf(id, [first], true);
   if (here !== location.hash) return;
   d = dreamNow(id) ?? undefined;
   // Closed, or changed, meanwhile.
@@ -125,7 +125,7 @@ export async function viewDream(p: Place, id: string): Promise<void> {
   }
   const credit = photosOf(d).findIndex(x => x.id === typedOn(d).cPhoto);
   if (credit >= 0) $(`#arrange [data-do="credit"][data-i="${credit}"]`)?.click();
-  if (!(await decrypt([...d.photos, ...d.memoryPhotos].map(x => x.id))) && garden() && here === location.hash)
+  if (!(await decryptOf(id, [...d.photos, ...d.memoryPhotos])) && garden() && here === location.hash)
     toast(tx('garden.photoBad'), 5000, true);
 }
 
@@ -170,7 +170,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   show(d, shown(d));
   // Those that were still closed, once they open.
   if (secret && [...d.photos, ...d.memoryPhotos].some(x => !x.url.startsWith('blob:')))
-    void decrypt([...d.photos, ...d.memoryPhotos].map(x => x.id)).then(() => {
+    void decryptOf(d.id, [...d.photos, ...d.memoryPhotos]).then(() => {
       const x = dreamNow(d.id);
       if (!x || !$('#big')?.isConnected || $('main').dataset.of !== mark) return;
       const by = new Map([...x.photos, ...x.memoryPhotos].map(y => [y.id, y.url]));

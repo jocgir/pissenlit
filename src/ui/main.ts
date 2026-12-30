@@ -3,7 +3,10 @@
 //   #as=<member|link> my list as that person sees it · #l=<list> a list shared with me · #s=<token> one behind a secret
 //   link: each alone, or with &c=… or &d=… · #g=<garden> the garden of someone who opened it to me, or with &d=…
 //   #new[&c=<category>] · #edit=<dream> · #import[&url=<page>] « Paste a link »
+//   #i=<garden>.<code> an invitation to someone's garden, at once #invite (invite.ts)
 //   #garden[=<someone's garden>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
+// First: it takes the code of an invitation out of the address.
+import './invite.ts';
 import { sharedHash } from '../../shared/address.ts';
 import { setRouter, redraw } from './nav.ts';
 import { langOf } from 'descaps-common/i18n';
@@ -22,6 +25,7 @@ import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
 import { viewSettings } from './settings.ts';
 import { GARDEN_ID, isLocked } from '../../shared/dream.ts';
+import { viewInvite } from './garden/accept.ts';
 import { viewDoor, viewGarden } from './garden/door.ts';
 import { closedHere, mine, theirs } from './garden/open.ts';
 import { isEntry } from './garden/source.ts';
@@ -66,6 +70,7 @@ function show(): Promise<void> {
   if (h.has('shared')) return viewShared();
   if (h.has('settings')) return viewSettings();
   if (h.has('garden')) return viewGarden(h.get('garden') ?? '');
+  if (h.has('invite')) return viewInvite();
   if (h.has('signin')) return viewSignIn();
   if (h.has('account')) return viewAccount();
   if (manage) return viewManage(manage);

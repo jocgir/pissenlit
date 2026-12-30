@@ -102,14 +102,28 @@ WebCrypto, avant d'être envoyé.
   ([server/garden.ts](server/garden.ts)). Une entrée modifiée, échangée, ramenée à une version plus ancienne ou cachée se
   remarque; un jardin entier ramené en arrière aussi, sur un appareil qui en a vu une version plus récente :
   rien n'est écrit par-dessus avant que son propriétaire l'accepte.
-- **Une autre personne** des groupes du propriétaire peut lire chacune, avec sa propre phrase secrète. La page offre son ou sa
-  partenaire, selon ce que les organisateurs des groupes ont déclaré; toute autre personne se choisit à part, après une question
-  claire, et le serveur la refuse si la demande ne dit pas que c'est voulu. Un couple qui change ensuite ne donne ni ne retire
-  aucun accès. Le propriétaire lui donne
-  un code autrement que par Pissenlit : il ouvre la clé de données une fois, et le serveur ne le voit jamais. Elle le
-  trouve à côté des listes partagées avec elle. Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer
-  l'accès le coupe tout de suite, puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a
-  été lu ou copié.
+- **Une autre personne** peut lire chacune. La page offre par son nom le ou la partenaire du propriétaire, selon ce que les
+  organisateurs des groupes ont déclaré; cet accès finit aussi quand les deux ne sont plus dans un même groupe. Elle ne nomme
+  personne d'autre des groupes : toute autre personne s'invite par une adresse courriel, relue avant de continuer, sans groupe
+  en commun, et lit jusqu'à ce que le propriétaire y mette fin. Seul un compte qui a confirmé cette adresse peut accepter. Un
+  couple qui change ensuite ne donne ni ne retire aucun accès.
+  - Le propriétaire lui donne un lien, ou lui montre son code QR, autrement que par Pissenlit : « Envoyer le lien » ouvre son
+    propre courriel ou ses messages. Le lien contient un code qui ouvre la clé de données une fois, pendant sept jours. Il est
+    après le `#` de l'adresse : le serveur ne le voit jamais, et la page le retire de l'adresse avant de demander quoi que ce
+    soit ([src/ui/invite.ts](src/ui/invite.ts)). Le navigateur a pu noter l'adresse de son côté : une fois utilisée, elle ne
+    vaut plus rien. Le temps de se connecter, il est gardé chiffré, une heure au plus, sous une clé que le navigateur ne donne
+    pas. Le code peut aussi être tapé. Le serveur veut une preuve de ce code avant de laisser quelqu'un accepter.
+  - Le serveur a l'adresse invitée en clair jusqu'à ce que l'invitation soit acceptée, retirée ou expirée (elle est alors
+    effacée à la prochaine visite d'un jardin, par n'importe qui); les sauvegardes de la base la gardent plus longtemps. Il ne
+    la cherche jamais parmi les comptes : aucune réponse ne dit si elle en a un. Le nom que le propriétaire donne à la personne
+    invitée est chiffré, pour lui seul. Elle voit le nom du propriétaire; lui n'apprend pas quel compte a accepté.
+  - Si la personne a son propre jardin, il ouvre aussi ce qu'on partage avec elle : la clé de données est chiffrée par sa clé
+    maîtresse. Sinon, Face ID suffit, ou une phrase secrète. Une clé perdue demande une nouvelle invitation, et le
+    propriétaire ne perd rien.
+  - Le propriétaire apprend qu'elle a accepté, jamais comment, ni si elle a un jardin. Le serveur, et la personne qui
+    l'administre, peuvent le savoir.
+  - Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer l'accès le coupe tout de suite,
+    puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a été lu ou copié.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce
   qui manque.

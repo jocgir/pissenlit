@@ -53,7 +53,7 @@ export async function see(p: Place): Promise<ListView> {
   if (p.kind === 'garden') {
     await fresh();
     if (!theirs(p.id)) throw closedError();
-    return garden.guestList();
+    return garden.guestList(p.id);
   }
   if (p.kind !== 'mine') return load(p);
   const [list] = await Promise.all([load(p), fresh()]);
