@@ -2,7 +2,6 @@
 // kept if it moves. With the button and the keyboard alike; never by itself in a locked category.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
 import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
 import { cdp, page, PNG, skip, startChrome, stopChrome, visit } from './chrome.mjs';
@@ -15,7 +14,8 @@ import { newCode } from '../src/ui/garden/crypto.ts';
 import { createGarden } from '../src/ui/garden/vault.ts';
 
 const PASS = 'quatre canards sous la pluie';
-let app, site, web, at, dream;
+const at = 'https://images.exemple.com';
+let app, site, dream;
 /** What the made-up site was asked for, and what holds its answers. */
 const asked = [];
 let free = null;
@@ -44,16 +44,13 @@ const moves = async (id, kind = 'photos') => (await find(id))[kind].map(p => p.u
 before(async () => {
   if (skip) return;
   await buildUi();
-  app = await startApp(['jules'], '');
+  app = await startApp(['jules'], '', async q => {
+    const { pathname } = new URL(q.url);
+    asked.push(pathname);
+    if (pathname === '/lent.gif') await new Promise(ok => (free = ok));
+    return new Response(SITE[pathname] ?? null, { status: SITE[pathname] ? 200 : 404 });
+  });
   site = app.base.replace('127.0.0.1', 'localhost');
-  web = createServer(async (q, r) => {
-    asked.push(q.url);
-    if (q.url === '/lent.gif') await new Promise(ok => (free = ok));
-    const b = SITE[q.url];
-    r.writeHead(b ? 200 : 404, { 'content-type': 'image/gif' }).end(b);
-  }).listen(0, '127.0.0.1');
-  await new Promise(r => web.once('listening', r));
-  at = `http://127.0.0.1:${web.address().port}`;
   await call('GET', '/list');
   await createGarden({ call, bytes: (p, b, t) => send(b ? 'PUT' : 'GET', p, b, t) }, { get: () => 0, set: () => {} }, PASS, newCode());
   await startChrome(site, 't-jules');
@@ -69,8 +66,6 @@ before(async () => {
 after(async () => {
   await stopChrome();
   free?.();
-  web?.closeAllConnections();
-  web?.close();
   app?.stop();
 });
 beforeEach(async () => {

@@ -30,7 +30,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   Photos app. « Paste a photo » does it on a phone or a tablet, read on the tap alone.
 - **A GIF copied from a site and pasted keeps moving**: browsers copy a still picture of it, so the server asks the site for the
   original, kept only if it moves; otherwise, or if the form is sent or the page left first, the picture pasted is. When only an address was copied, the
-  image there is taken. In a locked category, no site is asked without a yes, since the server then knows which image it is.
+  image there is taken. The server reads the web by one path (`server/web.ts`), for photos and pages alike: https and public names only, each
+  redirect checked again, time and size bounded, nothing of the person sent. In a locked category, no site is asked without a yes, since the server then knows which image it is.
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
 - **Sharing**, read only: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
