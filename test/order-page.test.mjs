@@ -60,6 +60,8 @@ beforeEach(async () => {
 const middle = on =>
   page(
     `if (!window.beat) { const b = document.body.appendChild(document.createElement('i')); b.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px'; let n = 0; window.beat = () => { b.style.background = n++ % 2 ? '#000' : '#fff'; requestAnimationFrame(beat); }; beat(); }
+    // Those still sliding to their place are not there yet.
+    await until(() => !document.getAnimations().some(a => a.id === 'order'));
     const r = (${on}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }`,
   );
 const center = on => page(`(${on}).scrollIntoView({ block: 'center' }); await wait(80)`);
@@ -168,33 +170,6 @@ test('left alone: a finger that moves at once scrolls, or does nothing; neither 
   assert.ok(other);
 });
 
-test('a second finger, Escape, or a long press without a move put it back', { skip }, async () => {
-  const was = await photos();
-  const at = await carry(photo(0), photo(3));
-  await touch('touchStart', at, { x: at.x, y: at.y - 60 });
-  assert.deepEqual([await shown(), await quiet()], [was, [0, '']]);
-  await touch('touchEnd');
-  await carry(photo(0), photo(3));
-  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  assert.deepEqual([await shown(), await quiet()], [was, [0, '']]);
-  await touch('touchEnd');
-  await carry(photo(1), a => a);
-  await touch('touchEnd');
-  assert.deepEqual([await shown(), await saved(), await quiet()], [was, was, [0, '']]);
-});
-
-test('with a mouse, at once; the menu and the drag of images are not in the way', { skip }, async () => {
-  const was = await photos();
-  const [a, b] = [await middle(photo(0)), await middle(photo(4))];
-  await page("window.native = 0; document.addEventListener('dragstart', () => native++)");
-  await mouse('mousePressed', a);
-  await glide(p => mouse('mouseMoved', p), a, b);
-  await mouse('mouseReleased', b, 0);
-  await page('await settled()');
-  assert.deepEqual(await saved(), moved(was, 0, 4));
-  assert.equal(await page('return native'), 0);
-});
-
 test('an order that is refused: the former one comes back, and it is said', { skip }, async () => {
   const was = await photos();
   await page(
@@ -227,12 +202,6 @@ test('categories: a line goes to its place, and is not ticked by the finger that
   await touch('touchEnd');
   await page('await settled()');
   assert.deepEqual([await lines(), await places()], [moved(was, 2, 5), moved(was, 2, 5)]);
-  const [a, b] = [await middle(line(5)), await middle(line(3))];
-  await mouse('mousePressed', a);
-  await glide(p => mouse('mouseMoved', p), a, b);
-  await mouse('mouseReleased', b, 0);
-  await page('await settled()');
-  assert.deepEqual(await places(), moved(moved(was, 2, 5), 5, 3));
   assert.equal(await page("return document.querySelectorAll('.cats :checked').length"), ticked);
   // A tap still ticks.
   const box = await middle(`${line(3)}.querySelector('.chk span')`);
@@ -337,4 +306,47 @@ test('it fits in every language, on a phone and an iPad', { skip }, async () => 
       assert.ok(await page(fits), `categories ${lang} ${w}`);
     }
   }
+});
+
+test('with a mouse, at once: a photo, then a category; neither a click nor the drag of images is in the way', { skip }, async () => {
+  const drag = async (on, to) => {
+    const [a, b] = [await middle(on), await middle(to)];
+    await mouse('mousePressed', a);
+    await glide(p => mouse('mouseMoved', p), a, b);
+    await mouse('mouseReleased', b, 0);
+    await page('await settled()');
+  };
+  const was = await photos();
+  await page("window.native = 0; document.addEventListener('dragstart', () => native++)");
+  await drag(photo(0), photo(4));
+  assert.deepEqual(await saved(), moved(was, 0, 4));
+  assert.equal(await page('return native'), 0);
+  await visit(`${site}/?${Math.random()}#settings`, '.cats li');
+  await center(line(4));
+  const cats = await lines(),
+    ticked = await page("return document.querySelectorAll('.cats :checked').length");
+  await drag(line(5), line(3));
+  assert.deepEqual([await lines(), await places()], [moved(cats, 5, 3), moved(cats, 5, 3)]);
+  assert.equal(await page("return document.querySelectorAll('.cats :checked').length"), ticked);
+});
+
+// Last: after a second finger, the touches sent this way no longer reach the pages opened next (they still reach this one).
+test('Escape, a second finger, or a long press without a move put it back', { skip }, async () => {
+  const was = await photos();
+  await carry(photo(0), photo(3));
+  await cdp('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  assert.deepEqual([await shown(), await quiet()], [was, [0, '']]);
+  await touch('touchEnd');
+  await carry(photo(1), a => a);
+  await touch('touchEnd');
+  assert.deepEqual([await shown(), await quiet()], [was, [0, '']]);
+  const at = await carry(photo(0), photo(3));
+  await touch('touchStart', at, { x: at.x, y: at.y - 60 });
+  assert.deepEqual([await shown(), await quiet()], [was, [0, '']]);
+  await touch('touchEnd');
+  // The page still answers.
+  await carry(photo(0), photo(1));
+  await touch('touchEnd');
+  await page('await settled()');
+  assert.deepEqual(await saved(), moved(was, 0, 1));
 });
