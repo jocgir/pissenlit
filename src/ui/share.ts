@@ -85,7 +85,8 @@ export async function viewShare(): Promise<void> {
   if ($('#with')) {
     // One save at a time, in order: the last one sent is what is on screen.
     let saving = Promise.resolve(),
-      refused = false;
+      refused = false,
+      last = 0;
     let listed = o.list.dreams;
     const root = $('#with'),
       sync = (): void => syncJournals(root, groups, peopleValue(root));
@@ -93,7 +94,8 @@ export async function viewShare(): Promise<void> {
     const save = (): void => {
       sync();
       const shares = withJournals(root, peopleValue(root)),
-        sent = journalsNow(root);
+        sent = journalsNow(root),
+        turn = ++last;
       saving = saving.then(() =>
         busy(null, async () => {
           // Chosen on a page that is no longer what is on screen.
@@ -128,15 +130,19 @@ export async function viewShare(): Promise<void> {
           )
             drawPeople(now.own!.shares);
           sync();
-          // A guest who accepted, or left, while this page was open: drawn again, unless something else was chosen since.
+          // A guest who accepted, or left, while this page was open: drawn again, but never over something chosen since, being
+          // chosen or typed: it would show what is not so. The next change then does it.
           const guests = now.own!.shares.filter(s => s.kind === 'guest'),
             was = groups.flatMap(g => g.members);
           if (
-            shares.length === peopleValue(root).length &&
-            (shares.some(s => s.kind === 'guest' && !guests.some(g => g.id === s.id)) ||
-              guests.some(g => !was.some(m => m.id === g.id && m.name === g.name && m.waiting === g.waiting)))
-          )
-            return void (await redraw());
+            shares.some(s => s.kind === 'guest' && !guests.some(g => g.id === s.id)) ||
+            guests.some(g => !was.some(m => m.id === g.id && m.name === g.name && m.waiting === g.waiting))
+          ) {
+            // Asked first: nothing is waited for between this check and the page drawn again.
+            await shareGroups().catch(() => null);
+            if (turn === last && root.isConnected && !$('dialog[open]') && !$<HTMLInputElement>('[data-typed]', root).value)
+              return redraw();
+          }
           if ($('#invited')) drawGuests(groups);
           if ($('#follow')) $('#follow [data-to]').textContent = followTo(now);
         }),

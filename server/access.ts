@@ -215,6 +215,8 @@ export async function chosenShares(env: Env, me: Account, dreamId: string, raw: 
         : [{ ...x, id }];
     }),
     groups = await targetsOfMine(env, me, new Map(asked.map(x => [x.id, x.kind])));
+  // « As it is » was said of another journal than the one they read now, which may have more notes opened.
+  if (read.some(x => x.journal === 'keep' && became.has(x.id) && !read.some(y => y.id === became.get(x.id)))) fail(409, 'share.changed');
   return asked.flatMap(({ kind, id, journal }) =>
     groups.has(id) ? [{ dream_id: dreamId, kind: written(kind), target: id, group_id: groups.get(id)!, journal }] : [],
   );

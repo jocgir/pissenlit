@@ -303,6 +303,43 @@ test('become one guest, a page read before still names both: nothing is lost by 
   assert.deepEqual([await sees('lea'), kept(), app.sql('DB', 'SELECT * FROM dream_shares')], [[], '[]', []]);
 });
 
+test('become one guest, a page read before opens no more of the journal, and closes none', async () => {
+  const { g } = await together(),
+    d = await plant(),
+    twice = await invite(),
+    both = [guest(g, { journal: { notes: [] } }), guest(twice, { journal: { notes: [] } })];
+  await ok('jules', 'PUT', '/dreams/' + d.id, { audience: 'some', shares: both });
+  await ok('jules', 'POST', `/dreams/${d.id}/notes`, { text: 'À la première', readers: [g.id] });
+  await accept('lea');
+  const reads = () => app.sql('DB', 'SELECT target FROM dream_note_readers').map(r => r.target);
+  assert.deepEqual(reads(), [g.id]);
+  // Said of the second place, which read nothing: not taken for the first.
+  await no(409, 'share.changed', 'jules', 'PUT', '/dreams/' + d.id, { audience: 'some', shares: [guest(twice, { journal: 'keep' })] });
+  await no(409, 'share.changed', 'jules', 'PUT', '/list', { shares: [guest(twice, { journal: 'keep' })] });
+  await ok('jules', 'PUT', '/dreams/' + d.id, {
+    audience: 'some',
+    shares: [guest(g, { journal: 'keep' }), guest(twice, { journal: 'keep' })],
+  });
+  assert.deepEqual(reads(), [g.id]);
+  // A note for the second place is for whoever it became.
+  await ok('jules', 'POST', `/dreams/${d.id}/notes`, { text: 'À la seconde', readers: [twice.id, g.id] });
+  assert.deepEqual(reads(), [g.id, g.id]);
+  const own = (await ok('jules', 'GET', '/list')).dreams.find(x => x.id === d.id).own,
+    note = own.notes[0].id;
+  await ok('jules', 'PUT', `/dreams/${d.id}/notes/${note}`, { alone: false, readers: [twice.id] });
+  assert.deepEqual(reads(), [g.id, g.id]);
+  // Of the journal closed from that page, nothing is left.
+  await ok('jules', 'PUT', '/dreams/' + d.id, { audience: 'some', shares: [guest(twice)] });
+  assert.deepEqual(reads(), []);
+  // In several dreams at once: refused, the page reads again.
+  const { updated } = (await ok('jules', 'GET', '/list')).dreams.find(x => x.id === d.id).own;
+  await no(409, 'share.changed', 'jules', 'PUT', '/list/audience', {
+    sets: [{ audience: 'some', shares: [guest(twice)], dreams: [{ id: d.id, updated }] }],
+  });
+  // Accepted once.
+  await no(404, 'guest.notFound', 'lea', 'POST', '/invitations/' + encodeURIComponent(twice.id));
+});
+
 test('refused by one account, an address that is now of another still asks that one', async () => {
   const g = await invite();
   await ok('jules', 'PUT', '/list', { shares: [guest(g)] });

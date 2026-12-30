@@ -1,6 +1,7 @@
 // The dreams and their list: reading them (one's own, a list shared with me, a secret link), and changing one's own.
 import type { Deleted, Dream, EraseInput, JournalNote, ListView, Note, ShareView, SharedList, Step } from '../shared/api.ts';
 import {
+  GUEST,
   AUDIENCES,
   CATEGORIES,
   GARDEN_ID,
@@ -38,7 +39,7 @@ import {
   shareViews,
   visible,
 } from './access.ts';
-import { guestLists, sweepGuests } from './guests.ts';
+import { becameOf, guestLists, sweepGuests } from './guests.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
@@ -465,18 +466,22 @@ export async function binView(env: Env, req: Request): Promise<Response> {
 }
 
 /** Who reads a note, as its owner was told: nobody when the request says nothing of it. */
-function readersIn(b: Body): string[] {
+async function readersIn(env: Env, me: Account, b: Body): Promise<string[]> {
   if (b.alone === true || b.readers === undefined) return [];
-  return Array.isArray(b.readers) && b.readers.length <= LIMITS.shares && b.readers.every(x => typeof x === 'string')
-    ? b.readers
-    : fail(400, 'dream.bad');
+  const readers: string[] =
+    Array.isArray(b.readers) && b.readers.length <= LIMITS.shares && b.readers.every(x => typeof x === 'string')
+      ? b.readers
+      : fail(400, 'dream.bad');
+  if (!readers.some(x => x.startsWith(GUEST))) return readers;
+  const became = await becameOf(env, me.id);
+  return [...new Set(readers.map(x => became.get(x) ?? x))];
 }
 /** POST /api/dreams/:id/notes { text, alone?, readers? } */
 export async function addNote(env: Env, req: Request, id: string, b: Body, lang: Lang): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
   const text = clip(b.text, LIMITS.note) || fail(400, 'dream.bad'),
-    readers = readersIn(b),
+    readers = await readersIn(env, me, b),
     note = rid();
   const [r] = await env.DB.batch([
     env.DB.prepare(`INSERT INTO dream_notes (id, dream_id, text, created, alone) SELECT ?,?,?,?,?
@@ -498,7 +503,7 @@ export async function saveNote(env: Env, req: Request, id: string, note: string,
   const me = await needAccount(env, req);
   await mine(env, me, id);
   if (typeof b.alone !== 'boolean') fail(400, 'dream.bad');
-  const readers = readersIn(b),
+  const readers = await readersIn(env, me, b),
     its = 'SELECT id FROM dream_notes WHERE id=? AND dream_id=?';
   await env.DB.batch([
     env.DB.prepare('UPDATE dream_notes SET alone=? WHERE id=? AND dream_id=?').bind(b.alone ? 1 : 0, note, id),

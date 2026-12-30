@@ -188,6 +188,19 @@ test('accepted while the page stays open: said at the next change', { skip }, as
   await page("window.confirm = () => true; q('[data-end]').click(); await until(() => !q('#guests'))");
 });
 
+test('accepted, and taken away before the change under way is saved: what is on screen is what is saved', { skip }, async () => {
+  const g = await invited();
+  await at('share', '#guests');
+  await call('lea', 'POST', '/invitations/' + encodeURIComponent(g.id));
+  // The first save waits: meanwhile Léa is taken away, and the number chosen stays the same.
+  await page(`const real = window.fetch; let go; const held = new Promise(r => { go = r; });
+    window.fetch = async (u, o) => { if (o?.method === 'PUT') await held; return real(u, o); };
+    q('#with [data-journal], #with input[type=checkbox]').click(); await wait(50);
+    if (q('dialog[open]')) { q('dialog[open] .btn').click(); await wait(50); }
+    q('#with .pick [data-id]').click(); pick('#with', 'fanny'); await wait(50); go(); await until(() => /enregistr/.test(q('#toast').innerText)); await wait(600); window.fetch = real`);
+  assert.deepEqual([await page("return chosen('#with')"), (await shares()).map(s => s.name)], [['m-fanny'], ['Fanny']]);
+});
+
 test('with nothing to see any more, the one invited can still leave', { skip }, async () => {
   const g = await invited();
   await call('lea', 'POST', '/invitations/' + encodeURIComponent(g.id));
