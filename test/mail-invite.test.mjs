@@ -99,7 +99,14 @@ test('what I am told of my guest: accepted or not, and neither their address nor
   const code = await g.invite({ again: true });
   await accepts(L, code);
   assert.deepEqual(await guest(), { ...waiting, state: 'open' });
-  assert.ok(!/lea/i.test(JSON.stringify(await readGardens(J))));
+  // Nothing more is there, whatever it is called. « lea » alone would now and then be spelled by a random id or key.
+  const all = await readGardens(J),
+    keys = o => Object.keys(o).sort();
+  assert.deepEqual(keys(all), ['mine', 'off', 'others']);
+  assert.deepEqual([all.off, all.others, all.mine.devices], [[], [], []]);
+  assert.deepEqual(keys(all.mine), ['dataKey', 'devices', 'gen', 'guest', 'id', 'keysRev', 'pass', 'recovery', 'rev']);
+  assert.deepEqual(keys(all.mine.pass), ['iterations', 'salt', 'wrap']);
+  assert.ok(!/lea@|exemple\.test|acc-lea/i.test(JSON.stringify(all)));
 });
 
 test('only an account that has confirmed the address accepts, even with the link', async () => {
