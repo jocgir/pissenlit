@@ -741,10 +741,10 @@ async function someone(env: Env, me: Account, address: unknown): Promise<Invited
  * (`again`: a link lost, a passphrase forgotten), whoever they are: they had been invited already.
  */
 export async function invite(env: Env, req: Request, id: string, b: Body): Promise<Response> {
+  const { me, g } = await opened(env, req, id);
   // A page from before invited anyone of the groups, and gave no proof.
   if (b.other !== undefined || b.proof === undefined) fail(409, 'garden.oldPage');
-  const { me, g } = await opened(env, req, id),
-    x = only(b, ['member', 'email', 'again', 'gen', 'invite', 'proof', 'token']);
+  const x = only(b, ['member', 'email', 'again', 'gen', 'invite', 'proof', 'token']);
   if ([x.member, x.email, x.again].filter(y => y !== undefined).length !== 1 || (x.again !== undefined && x.again !== true)) bad();
   const who = x.member !== undefined ? await partner(env, me, x.member) : x.email !== undefined ? await someone(env, me, x.email) : null,
     gen = count(x.gen),

@@ -52,7 +52,7 @@ before(async () => {
       ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW),
       ('m-max','PG','Max','max@exemple.test',NULL,0,1,0,$NOW), ('m-zoe','PG','Zoé','zoe@exemple.test',NULL,0,1,0,$NOW),
       ('m-sam','AUTRE','Sam','sam@exemple.test',NULL,1,1,0,$NOW);
-    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny'), ('m-jules','m-max'), ('m-jules','m-zoe');`,
+    INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny');`,
   );
 });
 after(() => app?.stop());
@@ -84,6 +84,15 @@ async function send(who, method, path, body, token) {
   const e = JSON.parse(Buffer.from(bytes).toString());
   throw Object.assign(new Error(e.error), { code: e.code, status: r.status });
 }
+/** An invitation to someone the groups say is Jules's partner, one at a time. */
+const inviteAs = async (g, member) => {
+  app.sql('PL', `UPDATE partners SET partner_id='${member}' WHERE member_id='m-jules'`);
+  try {
+    return await g.invite({ member });
+  } finally {
+    app.sql('PL', "UPDATE partners SET partner_id='m-fanny' WHERE member_id='m-jules'");
+  }
+};
 const wire = who => ({
   call: async (method, path, body, token) =>
     JSON.parse(Buffer.from(await send(who, method, path, body === undefined ? undefined : JSON.stringify(body), token)).toString()),
@@ -455,7 +464,7 @@ test('another passphrase; a forgotten one replaced with the recovery code; anoth
 test('one other person: invited with a code, then their own passphrase; they read, and only read', async () => {
   const g = await open();
   app.sql('PL', "UPDATE members SET email=NULL WHERE id='m-zoe'");
-  await refused('garden.noAddress', g.invite({ member: 'm-zoe' }));
+  await refused('garden.noAddress', inviteAs(g, 'm-zoe'));
   await refused('share.bad', g.invite({ member: 'm-sam' }));
   await refused('garden.bad', g.invite({ member: 'm-jules' }));
   const first = await g.invite({ member: 'm-fanny' });
@@ -465,7 +474,7 @@ test('one other person: invited with a code, then their own passphrase; they rea
   await refused('garden.notFound', F.call('GET', `/garden/${id}/entries`));
   await assert.rejects(acceptInvite(F, device(), v, newCode(), FANNY), Unopened);
   assert.deepEqual((await readGardens(wire('max'))).others, []);
-  await refused('garden.guestTaken', g.invite({ member: 'm-max' }));
+  await refused('garden.guestTaken', inviteAs(g, 'm-max'));
   // Invited again: the first code is of no use.
   const again = await g.invite({ member: 'm-fanny' });
   await assert.rejects(acceptInvite(F, device(), (await readGardens(F)).others[0], first, FANNY), Unopened);
@@ -593,7 +602,7 @@ test('the end of an access: at once, then a new key; stopped halfway, the garden
 
 test('two devices ending the same access never mix their keys', async () => {
   const g = await open(),
-    invited = await g.invite({ member: 'm-max' });
+    invited = await inviteAs(g, 'm-max');
   const M = wire('max');
   await acceptInvite(M, device(), (await readGardens(M)).others[0], invited, FANNY);
   const h = await open(),
@@ -834,7 +843,7 @@ test('the end of an access asked late does not touch the guest invited since', a
     from = g.gen;
   await g.endAccess();
   const M = wire('max'),
-    given = await g.invite({ member: 'm-max' });
+    given = await inviteAs(g, 'm-max');
   await acceptInvite(M, device(), (await readGardens(M)).others[0], given, FANNY);
   await late.endAccess(() => {}, from);
   assert.equal((await readGardens(J)).mine.guest.state, 'open');
@@ -1321,7 +1330,7 @@ test('each has its own guest, who is told nothing of the others', async () => {
   const before = JSON.stringify((await readGardens(F)).others.map(o => o.id));
   const codeA = await a.invite({ member: 'm-fanny' }),
     v = (await readGardens(F)).others.find(o => o.id === a.id);
-  assert.deepEqual(Object.keys(v).sort(), ['devices', 'gen', 'id', 'invite', 'mine', 'name', 'pass']);
+  assert.deepEqual(Object.keys(v).sort(), ['byMail', 'devices', 'gen', 'id', 'invite', 'mine', 'name', 'pass']);
   const f = await acceptInvite(F, device(), v, codeA, FANNY);
   assert.deepEqual([titles(f), f.name], [['Siffler comme elles'], 'Mes marmottes']);
   // All that Fanny can ask for, and nothing of it says that there is anything else.
@@ -1337,7 +1346,7 @@ test('each has its own guest, who is told nothing of the others', async () => {
   // The same answer for one that never was.
   await refused('garden.notFound', F.call('GET', `/garden/${newId()}/entries`));
   // Someone else for the other one, at the same time.
-  const codeB = await b.invite({ member: 'm-max' }),
+  const codeB = await inviteAs(b, 'm-max'),
     m = await acceptInvite(
       M,
       device(),
