@@ -9,7 +9,7 @@
 import { GARDEN, isGardenId, type GardenView, type PassSlot } from '../../../shared/garden.ts';
 import type { Drawing } from '../../../shared/dream.ts';
 import { mark, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
-import { same, shotsOf, type Shot } from './content.ts';
+import { ageless, same, shotsOf, type Shot } from './content.ts';
 import type { Ring } from './ring.ts';
 import { masterOf, openEntries, type Entry, type Garden, type Index, type Secret } from './vault.ts';
 
@@ -220,7 +220,10 @@ export async function restoreBackup(
     const whole = e.content.origin ?? `${b.origin}/${e.id}/${e.version}/${b.mark(e.id)}`,
       own = b.origin === g.id ? g.entries.get(e.id) : undefined;
     // A version's number is not enough: an older garden went on from there with other words.
-    if ((own?.version === e.version && same(own.content, e.content)) || origins.has(whole)) kept++;
+    // Only its years were worked out again since: it is the same one.
+    const [is, was] = own ? [ageless(own.content), ageless(e.content)] : [],
+      kin = !!is && same(is, was!) && (own!.version === e.version || is.since.kind === 'age' || is.dueOn?.kind === 'age');
+    if (kin || origins.has(whole)) kept++;
     else {
       const photos: Shot[] = [],
         missing: string[] = [];

@@ -94,6 +94,11 @@ export function clean(x: Partial<Content>): Content {
     ...(x.moved ? { moved: text(x.moved) } : {}),
   };
 }
+/** Without the years worked out from an age: they follow the date of birth, and are nobody's words. */
+export function ageless(c: Content): Content {
+  const bare = <T extends Since | Due | null>(x: T): T => (x?.kind === 'age' ? { ...x, at: null } : x);
+  return { ...c, since: bare(c.since), dueOn: bare(c.dueOn) };
+}
 export const same = (a: Content, b: Content): boolean =>
   JSON.stringify({ ...clean(a), updated: '' }) === JSON.stringify({ ...clean(b), updated: '' });
 /** An entry's photos, to save it again with them. */

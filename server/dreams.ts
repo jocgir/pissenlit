@@ -14,6 +14,7 @@ import {
   sinceRank,
   STATUSES,
   UNKNOWN,
+  yearOfAge,
   type Audience,
   type Since,
   type Status,
@@ -36,6 +37,7 @@ import {
   shareViews,
   visible,
 } from './access.ts';
+import { birthDate, saveYears, withYears } from './ages.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import { addPhoto, creditPhoto, isKind, orderPhotos, photoResponse, photosOf, removePhoto, webPhoto, type Photos } from './photos.ts';
 import { readPage } from './page.ts';
@@ -43,7 +45,8 @@ import type { Body, DreamRow, Env, ListRow } from './types.ts';
 
 const YEAR = 31_536_000;
 
-const sinceOf = (d: DreamRow): Since => (d.since_known ? sinceFrom(d.since_kind, d.since_at) : UNKNOWN);
+const sinceOf = (d: DreamRow): Since =>
+  !d.since_known ? UNKNOWN : d.since_age ? { kind: 'age', at: d.since_at, age: d.since_age } : sinceFrom(d.since_kind, d.since_at);
 /** A dream as anyone who sees it gets it: never its audience, or that others see it. Its journal is added apart (seen). */
 function view(d: DreamRow, categories: Own[], photos?: Photos): Dream {
   const c = categories.find(x => x.id === d.custom);
@@ -57,7 +60,7 @@ function view(d: DreamRow, categories: Own[], photos?: Photos): Dream {
     url: d.url,
     status: d.status,
     due: d.due,
-    dueOn: readDue({ kind: d.due_kind, at: d.due_at }),
+    dueOn: readDue({ kind: d.due_kind, at: d.due_at, age: d.due_age }),
     doneOn: d.done_on,
     thanks: d.thanks,
     memory: d.memory,
@@ -122,7 +125,9 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
     garden = await env.DB.prepare('SELECT 1 FROM dream_gardens WHERE owner=? AND deleted IS NULL').bind(me.id).first();
   return json({
     name: list.name,
-    dreams: oldest(rows.results).map(d => ownView(d, categories, photos.get(d.id), shares.get(d.id), notes.get(d.id))),
+    dreams: oldest(await withYears(env, req, me.id, rows.results)).map(d =>
+      ownView(d, categories, photos.get(d.id), shares.get(d.id), notes.get(d.id)),
+    ),
     categories: all,
     own: {
       shares: shares.get('') ?? [],
@@ -240,20 +245,25 @@ function steps(raw: unknown): string {
   );
 }
 /** The columns a request changes, checked. */
-async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow>> {
+async function columns(env: Env, req: Request, me: Account, b: Body): Promise<Partial<DreamRow>> {
   const c: Partial<DreamRow> = {};
   if (b.title !== undefined) c.title = clip(b.title, LIMITS.title) || fail(400, 'dream.titleRequired');
   if (b.category !== undefined) Object.assign(c, await place(env, me.id, b.category));
   if (b.since !== undefined) {
     const s = readSince(b.since) || fail(400, 'dream.badSince');
+    // The year is worked out here, whatever the page says it is.
+    if (s.kind === 'age') s.at = yearOfAge(await birthDate(env, req), s.age!);
     c.since_known = s.kind === 'unknown' ? 0 : 1;
-    c.since_kind = s.kind === 'unknown' ? 'year' : s.kind;
+    c.since_kind = s.kind === 'unknown' ? 'year' : s.kind === 'age' ? 'childhood' : s.kind;
+    c.since_age = s.age ?? null;
     c.since_at = sinceAt(s);
   }
   for (const k of ['why', 'due', 'thanks', 'memory'] as const) if (b[k] !== undefined) c[k] = clip(b[k], LIMITS[k]);
   if (b.dueOn !== undefined) {
     const on = b.dueOn === null ? null : readDue(b.dueOn) || fail(400, 'dream.bad');
+    if (on?.kind === 'age') on.at = yearOfAge(await birthDate(env, req), on.age);
     c.due_kind = on?.kind ?? null;
+    c.due_age = on?.age ?? null;
     c.due_at = on?.at ?? null;
   }
   if (b.url !== undefined) c.url = clip(b.url, LIMITS.url) && (safeUrl(b.url) || fail(400, 'link.badUrl'));
@@ -287,7 +297,7 @@ export async function createDream(env: Env, req: Request, b: Body, lang: Lang): 
   const id = rid(),
     at = now(),
     // Private unless it is said otherwise, whatever `follow` says: that one is for the form. The table's own default is another one, from before.
-    c = { audience: 'private', ...(await columns(env, me, b)), id, owner: me.id, created: at, updated: at };
+    c = { audience: 'private', ...(await columns(env, req, me, b)), id, owner: me.id, created: at, updated: at };
   if (b.created !== undefined) c.created = pastTime(b.created, at);
   const shares = b.shares === undefined ? [] : await chosenShares(env, me, id, b.shares),
     notes = journal(b.notes, at);
@@ -321,7 +331,9 @@ export async function updateDream(env: Env, req: Request, id: string, b: Body, l
   // is no wish to leave. Today's page says `custom: null` for one.
   const { category, ...rest } = b,
     stays = is.custom && category === is.category && b.custom !== null;
-  const c = { ...(await columns(env, me, stays ? rest : b)), updated: now() };
+  const c = { ...(await columns(env, req, me, stays ? rest : b)), updated: now() };
+  // A page from before the ages has no choice for one, and says « not specified » without being asked: the age stays.
+  if (is.due_age && b.dueOn === null && !b.ages) for (const k of ['due_kind', 'due_at', 'due_age'] as const) delete c[k];
   const stmts = [
     env.DB.prepare(
       `UPDATE dreams SET ${Object.keys(c)
@@ -376,6 +388,7 @@ export async function restoreDream(env: Env, req: Request, id: string, lang: Lan
   const me = await needAccount(env, req);
   await mine(env, me, id, true);
   await env.DB.prepare('UPDATE dreams SET deleted=NULL WHERE id=?').bind(id).run();
+  await saveYears(env, me.id, await birthDate(env, req));
   return answer(env, me, id, lang);
 }
 /** GET /api/bin */

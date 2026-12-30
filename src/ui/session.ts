@@ -6,6 +6,7 @@ import type { HeaderEndOptions } from 'descaps-common/ui/header-end';
 import { signOut } from 'descaps-common/ui/signin';
 import type { SessionView } from '../../shared/api.ts';
 import { api } from './api.ts';
+import { setBirth } from './birth.ts';
 import { app, esc } from './dom.ts';
 import { dropDrafts } from './drafts.ts';
 import { closeGarden, forgetDrafts } from './garden/open.ts';
@@ -47,6 +48,7 @@ export async function getSession(): Promise<SessionView | 'down' | 'away'> {
   // Signed in: without a lang cookie, the language chosen on the account (on another device) wins over the browser's.
   if (s.signedIn && choose(s.lang) !== lang()) await useLang(choose(s.lang));
   session = s;
+  setBirth(s.signedIn ? s.birthDate : undefined);
   // An old account without a confirmed address: first, add one (the account page says why).
   if (s.signedIn && s.needsEmail && !/^#(account|signin)\b/.test(location.hash)) {
     location.hash = 'account';
@@ -59,6 +61,7 @@ export const known = (): SessionView | null => session;
 /** Forgets the session read: the next getSession() asks again (after signing in or out, or a change on the account). */
 export const forget = (): void => {
   session = null;
+  setBirth(undefined);
   forgetList();
 };
 

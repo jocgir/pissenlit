@@ -6,10 +6,11 @@ import type { CategoryView, Deleted, Dream, DreamInput, EraseInput, ListView, St
 import { GARDEN_ID, isLocked, LIMITS, sinceRank, type Drawing, type PhotoKind } from '../../../shared/dream.ts';
 import { clip, safeUrl } from '../../../shared/text.ts';
 import { api, upload } from '../api.ts';
+import { aged } from '../birth.ts';
 import { dropDraft } from '../drafts.ts';
 import { tx } from '../lang.ts';
 import { today } from '../words.ts';
-import { clean, shotsOf, type Content, type Credit, type Shot } from './content.ts';
+import { ageless, clean, shotsOf, type Content, type Credit, type Shot } from './content.ts';
 import { b64, newId, Unopened, type Bytes } from './crypto.ts';
 import { during } from './lock.ts';
 import {
@@ -59,12 +60,12 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
     // The app's own that it would go by: never shown.
     category: 'joy',
     custom: { id: catOf(g), drawing: g.drawing },
-    since: c.since,
+    since: g.owner ? aged(c.since) : c.since,
     why: c.text || null,
     url: c.url,
     status: c.status,
     due: c.due,
-    dueOn: c.dueOn,
+    dueOn: g.owner ? aged(c.dueOn) : c.dueOn,
     doneOn: c.doneOn,
     thanks: c.thanks,
     memory: c.memory,
@@ -210,10 +211,12 @@ function patched(c: Content, b: DreamInput): Content {
   }
   return clean(n);
 }
+/** What a field says, but for the year worked out from an age: it follows the date of birth, and is nobody's change. */
+const saidIn = (x: unknown): string => J(x && (x as { kind?: string }).kind === 'age' ? { ...x, at: null } : x);
 /** Whether another device changed the very fields that `b` changes, since `base` was read. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (['title', 'since', 'why', 'url', 'due', 'dueOn', 'thanks', 'memory', 'status', 'doneOn', 'steps'] as const).some(
-    k => b[k] !== undefined && J(is[k]) !== J(base[k]) && J(is[k]) !== J(b[k]),
+    k => b[k] !== undefined && saidIn(is[k]) !== saidIn(base[k]) && saidIn(is[k]) !== saidIn(b[k]),
   );
 
 type Next = { what: Content; shots: Shot[] };
@@ -236,6 +239,29 @@ async function change(g: Garden, id: string, make: (e: Entry) => Next): Promise<
   }
 }
 const edit = (id: string, make: (e: Entry) => Next): Promise<Dream> => doing(holder(id), async g => toDream(await change(g, id, make), g));
+
+let following = false;
+/**
+ * The date of birth has changed since: the years are written again in the entries that say an age, for whom they are open to and
+ * for a backup. My own page works them out as it shows them. What does not go through is done at the next visit.
+ */
+export async function followBirth(): Promise<void> {
+  if (following || !ring()) return;
+  following = true;
+  try {
+    for (const g of ring()!.every)
+      for (const { id, content: c } of [...g.entries.values()])
+        if (J([aged(c.since), aged(c.dueOn)]) !== J([c.since, c.dueOn]))
+          await edit(id, e => ({
+            what: { ...e.content, since: aged(e.content.since), dueOn: aged(e.content.dueOn) },
+            shots: shotsOf(e.content),
+          }));
+  } catch {
+    // Closed meanwhile, or no answer.
+  } finally {
+    following = false;
+  }
+}
 
 /**
  * The last one that could not be made, or not be seen made, the garden closing meanwhile: tried again as it was, it is there
@@ -383,7 +409,7 @@ async function comeIn(g: Garden, what: Content, shots: Shot[]): Promise<Entry> {
   if (!made) throw new Unopened();
   return made;
 }
-const words = (c: Content): string => J({ ...clean({ ...c, photos: [], memoryPhotos: [], credits: {} }), updated: '' });
+const words = (c: Content): string => J({ ...clean({ ...ageless(c), photos: [], memoryPhotos: [], credits: {} }), updated: '' });
 
 /**
  * A dream goes into the garden: encrypted and saved, then read again from the server and compared, words and photos; only then

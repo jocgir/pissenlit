@@ -57,6 +57,7 @@ export async function see(p: Place): Promise<ListView> {
   }
   if (p.kind !== 'mine') return load(p);
   const [list] = await Promise.all([load(p), fresh()]);
+  void garden.followBirth();
   return garden.withGarden(list);
 }
 /** My groups, to share with; asked once per visit. */

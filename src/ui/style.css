@@ -751,6 +751,9 @@ dialog[data-over] {
   padding: 12px 16px;
   font-weight: 600;
 }
+#saysAge {
+  margin-bottom: 16px;
+}
 .link {
   border: 0;
   background: none;

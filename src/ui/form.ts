@@ -7,6 +7,7 @@ import {
   agoOf,
   isLocked,
   LIMITS,
+  MAX_AGE,
   placeIn,
   readAgo,
   readNumber,
@@ -17,10 +18,11 @@ import {
   type Since,
   type Status,
 } from '../../shared/dream.ts';
+import { birth } from './birth.ts';
 import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropDraft, keepDraft, readDraft, type Draft } from './drafts.ts';
 import { bindNew, categoryOptions, NEW } from './category.ts';
-import { bindDue, dueFields, dueValue, readyToType, syncDue, UNITS, written } from './due.ts';
+import { ageField, askBirth, bindDue, dueFields, dueValue, myAge, ofAge, readyToType, syncDue, typedAge, UNITS, written } from './due.ts';
 import { discard } from './inbox.ts';
 import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import { askConflict } from './garden/conflict.ts';
@@ -41,26 +43,31 @@ const thisYear = (): number => new Date().getFullYear();
 const checked = (name: string): string => $<HTMLInputElement>(`[name=${name}]:checked`)?.value ?? '';
 const on = (x: boolean): string => (x ? 'checked' : '');
 
-/** « Since when? »: not specified, a year, about so many years, childhood, or a day. */
+/** « Since when? »: not specified, a year, about so many years, an age, or a day; childhood, only where it is said already. */
 export function sinceFields(s: Since): string {
   const y = thisYear(),
     // « About » starts empty, or with what the dream says, and that is kept as long as it is not changed: an older one keeps
     // its year alone.
     { n, unit } = s.kind === 'about' ? agoOf(s, today()) : { n: null, unit: 'years' },
     ago = n === null ? '' : written(n),
-    kinds = [
-      ['unknown', 'form.unknown'],
-      ['year', 'form.year'],
-      ['about', 'form.about'],
-      ['childhood', 'form.childhood'],
-      ['day', 'form.day'],
-    ] as const;
+    kinds = (
+      [
+        ['unknown', 'form.unknown'],
+        ['year', 'form.year'],
+        ['about', 'form.about'],
+        ['childhood', 'form.childhood'],
+        ['age', 'form.sinceAge'],
+        ['day', 'form.day'],
+      ] as const
+    ).filter(([k]) => (k !== 'childhood' && k !== 'age') || s.kind === k || (k === 'age' && birth()));
   return `<fieldset class="plain"><legend>${h('form.since')}</legend><div class="row radios">${kinds.map(([k, t]) => `<label class="chk"><input type="radio" name="since" id="s-${k}" value="${k}" ${on(s.kind === k)}><span>${h(t)}</span></label>`).join('')}</div>
   <div data-since="year"><input type="number" id="sYear" aria-label="${h('form.year')}" inputmode="numeric" min="1900" max="${y}" value="${s.kind === 'year' ? s.at : y}"></div>
   <div data-since="about" class="row" data-was="${esc(JSON.stringify(s))}"><input type="text" id="sAgo" class="ago" aria-label="${h('form.howLong')}" inputmode="decimal" autocomplete="off" maxlength="6" value="${ago}" data-was="${ago}"><select id="sUnit" class="unit" aria-label="${h('form.unit')}" data-was="${unit}">${UNITS.map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}></option>`).join('')}</select></div>
+  <div data-since="age">${ageField('sAge', s.age)}</div>
   <div data-since="day"><input type="date" id="sDay" aria-label="${h('form.date')}" min="1900-01-01" max="${today()}" value="${s.kind === 'day' ? s.at : today()}"></div>
-  <p class="hint" id="sSay" aria-live="polite"></p></fieldset>`;
+  <p class="hint" id="sSay" aria-live="polite"></p>${askBirth()}</fieldset>`;
 }
+const typedSince = (): number | null => typedAge('#sAge', 1, birth() ? myAge() : MAX_AGE);
 /** The months of « about », or null when what is typed makes no sense. */
 const typedAgo = (): number | null => readAgo(val('#sAgo'), val('#sUnit') as AgoUnit);
 export function sinceValue(): Since {
@@ -68,6 +75,11 @@ export function sinceValue(): Since {
   if (kind === 'unknown' || kind === 'childhood') return { kind, at: null };
   if (kind === 'day') return { kind, at: val('#sDay') || today() };
   if (kind === 'year') return { kind, at: String(Number(val('#sYear')) || thisYear()) };
+  if (kind === 'age') {
+    const was = JSON.parse($('[data-since=about]').dataset.was!) as Since,
+      age = typedSince();
+    return age === null || was.age === age ? was : ofAge(age);
+  }
   const same = ['#sAgo', '#sUnit'].every(q => val(q) === $(q).dataset.was),
     months = typedAgo();
   // Not a number: the form does not go (syncSince), and nothing is lost meanwhile.
@@ -82,13 +94,18 @@ export function syncSince(): void {
     for (const i of $$<HTMLInputElement>('input, select', e)) i.disabled = e.hidden;
   }
   const n = readNumber(val('#sAgo')) || 2,
-    bad = kind === 'about' && typedAgo() === null ? tx('form.badAgo') : '';
+    bad = kind === 'about' && typedAgo() === null ? tx('form.badAgo') : '',
+    badAge = kind === 'age' && typedSince() === null ? tx('form.badAge', { max: birth() ? myAge() : MAX_AGE }) : '';
   for (const o of $$<HTMLOptionElement>('#sUnit option')) o.textContent = tx(o.value === 'years' ? 'form.years' : 'form.months', { n });
   $<HTMLInputElement>('#sAgo').setCustomValidity(bad);
-  $('#sSay').textContent = bad || sinceText(sinceValue());
+  $<HTMLInputElement>('#sAge').setCustomValidity(badAge);
+  $('#sSay').textContent = bad || badAge || sinceText(sinceValue());
 }
 
-export const bindSince = (): void => readyToType($('#s-about'), $<HTMLInputElement>('#sAgo'));
+export function bindSince(): void {
+  readyToType($('#s-about'), $<HTMLInputElement>('#sAgo'));
+  if ($('#s-age')) readyToType($('#s-age'), $<HTMLInputElement>('#sAge'));
+}
 
 const radio = (v: Audience, checked: Audience, title: string, hint: string): string =>
   `<label class="chk"><input type="radio" name="audience" id="a-${v}" value="${v}" ${on(checked === v)}><span>${title}<small>${hint}</small></span></label>`;
@@ -109,6 +126,12 @@ function write(d: Draft): void {
     if (typeof v === 'boolean') e.checked = v;
     else if (typeof v === 'string' && e.type !== 'file') e.value = v;
   }
+  // The choice it was on is no longer offered (childhood; an age, the date of birth erased): what the form started on.
+  for (const name of ['since', 'when']) {
+    const all = $$<HTMLInputElement>(`[name=${name}]`),
+      first = all.find(e => e.defaultChecked);
+    if (first && !all.some(e => e.checked)) first.checked = true;
+  }
 }
 /** What the form holds, as the API takes it. */
 function input(isDone: boolean): DreamInput {
@@ -124,7 +147,7 @@ function input(isDone: boolean): DreamInput {
     ...(apart ? {} : { audience, shares: audience === 'some' ? withJournals($('#some'), pickerValue($('#some'))) : [] }),
     ...(isDone
       ? { doneOn: val('#doneOn'), thanks: val('#thanks').trim() || null, memory: val('#memory').trim() || null }
-      : { status: val('#status') as Status, due: val('#due').trim() || null, dueOn: dueValue() }),
+      : { status: val('#status') as Status, due: val('#due').trim() || null, dueOn: dueValue(), ages: true }),
   };
 }
 

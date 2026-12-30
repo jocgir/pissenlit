@@ -9,7 +9,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 ## What it does
 
 - **Dreams**, in fifteen categories (each may be hidden, or all the empty ones at once, on the device in hand): since when (not
-  specified, a year, about so many years or months, childhood, an exact day), why, a link, for when (a year, in about so many years or months, a season, a month, a day, or a few words of one's own), small steps.
+  specified, a year, about so many years or months, an age, an exact day), why, a link, for when (a year, in about so many years or months, a season, a month, before an age, a day, or a few words of one's own), small steps.
 - **Categories of one's own**, twenty at most: a name and one of the app's drawings, then the photos of its dreams. The app's
   can be renamed, for one's own list only, and all put in order. Removing one of one's own first moves its dreams, those to
   sort and in the bin included. Someone else learns a category's name only if it holds a dream they see.
@@ -22,6 +22,12 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **For when**: a time gone by stays written as it was, never « late »; « in about 2 years » becomes with time « in about a
   year », then « soon ». A season follows the hemisphere of the device it is chosen on, told by its time zone, and its months are shown. A
   list is sorted from the oldest dream, or from the soonest deadline.
+- **Ages**: « since the age of 8, about 40 years ago », « before I am 50 (2030) », offered to whoever gave a date of birth in
+  « My account ». That date stays on the account: it is sent to its owner only, and never kept here. What a dream holds, and
+  what others read, is the age typed and the year worked out, which tell the year of birth: the page of the secret link says
+  so. The date changed, the years follow, at once or at the owner's next visit; erased, the ages stay as typed, without a
+  year. In a locked category the browser works it out, and all of it is encrypted. « Since childhood » is no longer offered,
+  and stays where it is said.
 - **From one dream to the next**: two buttons, or a finger that slides anywhere but on the photos, in the order of the list one
   came from (a category, a search, the whole list). It stops at both ends, and « back » returns to that list, where it was left. A locked
   category's dreams follow one another only among themselves.
