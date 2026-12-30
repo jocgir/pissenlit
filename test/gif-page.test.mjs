@@ -1,5 +1,6 @@
 // GIFs that move, in a Chrome without a window: sent as they are and really moving on the page, large and on the tiles (what is
-// drawn is looked at several times); still wherever nothing is to move; what is asked of one too heavy; and in a locked category.
+// drawn is looked at several times); still wherever nothing is to move; what is asked of one too heavy where the browser cannot make it lighter
+// (film.test.mjs: where it can); and in a locked category.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
@@ -176,7 +177,8 @@ test('too heavy: the others go first, then one is asked; yes keeps a still one, 
   for (const yes of [true, false]) {
     const d = await plant(yes ? 'Lourd' : 'Refusé');
     await visit(`${site}/?${yes}#d=${d.id}`, '#photo');
-    const said = await page(`window.said = []; window.confirm = m => { said.push([m, q('#toast').textContent]); return ${yes}; };
+    const said =
+      await page(`window.VideoEncoder = undefined; window.said = []; window.confirm = m => { said.push([m, q('#toast').textContent]); return ${yes}; };
       ${choose('#photo', ['a.gif', 'image/gif', b64(HEAVY)], ['b.png', 'image/png', b64(PNG)], ['c.gif', 'image/gif', b64(gif())])}
       await until(() => document.querySelectorAll('[data-show]').length === ${yes ? 3 : 2}); await settled(); return [...said, q('#toast').textContent]`);
     assert.equal(said.length, 2);
@@ -247,7 +249,7 @@ test('the question, in every language', { skip }, async () => {
     await visit(`${site}/?${lang}#d=${d.id}`, '#photo');
     said.add(
       await page(
-        `let m; window.confirm = x => { m = x; return false; }; ${choose('#photo', ['a.gif', 'image/gif', b64(gif({ size: [5000, 9] }))])} return until(() => m)`,
+        `let m; window.VideoEncoder = undefined; window.confirm = x => { m = x; return false; }; ${choose('#photo', ['a.gif', 'image/gif', b64(gif({ size: [5000, 9] }))])} return until(() => m)`,
       ),
     );
   }

@@ -7,7 +7,7 @@ import { device, isIpad } from './device.ts';
 import { addressIn } from '../../shared/address.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { imageType, readGif } from '../../shared/image.ts';
-import { isHeic, readable } from './photo.ts';
+import { isHeic, mayLighten, readable } from './photo.ts';
 
 interface Zone {
   /** The button's input: it may be drawn again, so it is looked for each time. */
@@ -140,7 +140,8 @@ async function moving(src: string): Promise<{ gif: File } | { say: MessageKey | 
   const b = await original(src);
   if (b && (await kindOf(b)) === 'image/gif') {
     const g = readGif(new Uint8Array(await b.arrayBuffer()));
-    if (g && g.frames > 1) return g.fits ? { gif: new File([b], 'photo.gif', { type: 'image/gif' }) } : { say: 'paste.gifHeavy' };
+    if (g && g.frames > 1)
+      return g.fits || mayLighten(b.size) ? { gif: new File([b], 'photo.gif', { type: 'image/gif' }) } : { say: 'paste.gifHeavy' };
     // One frame, as it is on its site: nothing is missing.
     if (g) return { say: null };
   }

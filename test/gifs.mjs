@@ -45,3 +45,99 @@ export function gif({ frames = 4, w = 40, h = 30, size = [w, h], secrets = false
   if (secrets) b.push(...text(COMMENT));
   return new Uint8Array(b);
 }
+
+/** Codes as real encoders make them, with a table that grows to 12 bits and starts again. */
+function lzw(indexes, least) {
+  const out = [],
+    wipe = 1 << least;
+  let bits = 0,
+    held = 0,
+    size = least + 1,
+    next = wipe + 2,
+    table = new Map();
+  const code = c => {
+    bits |= c << held;
+    held += size;
+    while (held >= 8) {
+      out.push(bits & 255);
+      bits >>>= 8;
+      held -= 8;
+    }
+  };
+  code(wipe);
+  let at = indexes[0];
+  for (let i = 1; i < indexes.length; i++) {
+    const key = at * 4096 + indexes[i];
+    if (table.has(key)) {
+      at = table.get(key);
+      continue;
+    }
+    code(at);
+    if (next < 4096) {
+      table.set(key, next++);
+      if (next > 1 << size && size < 12) size++;
+    } else {
+      code(wipe);
+      table = new Map();
+      next = wipe + 2;
+      size = least + 1;
+    }
+    at = indexes[i];
+  }
+  code(at);
+  code(wipe + 1);
+  if (held) out.push(bits & 255);
+  return [least, ...pieces(out)];
+}
+const ROWS = h => [[0, 8], [4, 8], [2, 4], [1, 2]].flatMap(([a, by]) => Array.from({ length: Math.ceil((h - a) / by) }, (_, i) => a + i * by)); // biome-ignore format: one line
+/**
+ * One made frame by frame, on a screen of w by h: { x, y, w, h, at(x, y) → colour 0 to 255, after (what becomes of it), clear (the
+ * colour not drawn), rows (interlaced), own (its own colours), time }.
+ */
+export function gifOf(w, h, frames) {
+  const colours = turn => Array.from({ length: 256 }, (_, i) => [(i * 7 + turn) & 255, (i * 13 + turn * 2) & 255, 255 - i]).flat(),
+    b = [
+      Buffer.from([
+        ...text('GIF89a'),
+        ...u16(w),
+        ...u16(h),
+        0xf7,
+        0,
+        0,
+        ...colours(0),
+        0x21,
+        0xff,
+        11,
+        ...text('NETSCAPE2.0'),
+        3,
+        1,
+        0,
+        0,
+        0,
+      ]),
+    ];
+  frames.forEach((f, n) => {
+    const { x = 0, y = 0, w: fw = w, h: fh = h, after = 0, clear = -1, rows = false, own = false, time = 10 } = f,
+      order = rows ? ROWS(fh) : Array.from({ length: fh }, (_, i) => i),
+      indexes = order.flatMap(r => Array.from({ length: fw }, (_, c) => f.at(c, r, n) & 255));
+    b.push(
+      Buffer.from([0x21, 0xf9, 4, (after << 2) | (clear >= 0 ? 1 : 0), ...u16(time), Math.max(0, clear), 0]),
+      Buffer.from([0x2c, ...u16(x), ...u16(y), ...u16(fw), ...u16(fh), (own ? 0x87 : 0) | (rows ? 0x40 : 0), ...(own ? colours(90) : [])]),
+      Buffer.from(lzw(indexes, 8)),
+    );
+  });
+  return Buffer.concat([...b, Buffer.from([0x3b])]);
+}
+/** A number that looks like chance, the same each time. */
+const chance = (x, y, n) => {
+  let v = Math.imul(x + 1, 0x27d4eb2d) ^ Math.imul(y + 1, 0x165667b1) ^ Math.imul(n + 1, 0x9e3779b1);
+  v = Math.imul(v ^ (v >>> 15), 0x85ebca6b);
+  return (v ^ (v >>> 13)) >>> 0;
+};
+/** Too heavy to be kept: a grain that no GIF packs, over a colour that changes; `frames` of 320 by 240. */
+export const heavy = (frames = 24, w = 320, h = 240) =>
+  gifOf(
+    w,
+    h,
+    Array.from({ length: frames }, (_, n) => ({ at: (x, y) => 20 + ((n * 40) % 160) + (chance(x, y, n) % 64) })),
+  );

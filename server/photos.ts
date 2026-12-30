@@ -7,10 +7,13 @@
 import type { Photo } from '../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../shared/dream.ts';
 import { imageType, readGif } from '../shared/image.ts';
+import { readMovie, trimmed } from '../shared/movie.ts';
 import { clip, fail, rid, safeUrl } from './util.ts';
 import { readWeb } from './web.ts';
 import type { Body, DreamRow, Env } from './types.ts';
 
+/** A photo with a short video after it (shared/movie.ts): a JPEG for whoever reads only that. */
+const FILM = 'image/jpeg; video=mp4';
 export const isKind = (x: unknown): x is PhotoKind => x === 'dream' || x === 'memory';
 
 export type Photos = Record<PhotoKind, Photo[]>;
@@ -33,7 +36,7 @@ export async function photosOf(env: Env, where: string, binds: string[], base = 
     if (!of.has(dream_id)) of.set(dream_id, { dream: [], memory: [] });
     of.get(dream_id)![kind].push({
       id,
-      url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}${type === 'image/gif' ? '?gif' : ''}`,
+      url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}${type === 'image/gif' ? '?gif' : type === FILM ? '?film' : ''}`,
       ...credit,
     });
   }
@@ -47,11 +50,15 @@ const COUNT = '(SELECT COUNT(*) FROM dream_images WHERE dream_id=?1 AND kind=?2)
 export async function addPhoto(env: Env, d: Pick<DreamRow, 'id' | 'owner'>, kind: PhotoKind, bytes: Uint8Array): Promise<void> {
   if (!bytes.length) fail(400, 'photo.badType');
   if (bytes.length > LIMITS.photoBytes) fail(413, 'photo.tooBig');
-  const type = imageType(bytes) || fail(415, 'photo.badType');
+  let type = imageType(bytes) || fail(415, 'photo.badType');
   if (type === 'image/gif') {
     const gif = readGif(bytes) || fail(415, 'photo.badType');
     if (!gif.fits) fail(413, 'photo.tooBig');
     bytes = gif.bytes;
+  }
+  if (type === 'image/jpeg') {
+    if (readMovie(bytes)) type = FILM;
+    else bytes = trimmed(bytes);
   }
   const n = bytes.length;
   const added = await env.DB.prepare(`INSERT INTO dream_images (id, dream_id, kind, pos, type, bytes, data)

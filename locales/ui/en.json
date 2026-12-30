@@ -264,6 +264,7 @@
   "photos.sending": "Sending photo {n} of {total}…",
   "photos.added": "{n, plural, one {# photo added} other {# photos added}}",
   "photos.failed": "{n, plural, one {# photo was not added} other {# photos were not added}}: {why}",
+  "photos.lightening": "Making the animation lighter…",
   "photos.gifHeavy": "{n, plural, one {This GIF is too heavy to keep moving (1 MB at most). Keep a still image instead?} other {# GIFs are too heavy to keep moving (1 MB at most). Keep still images instead?}}",
   "drop.hint": "You can also drop or paste photos here.",
   "drop.here": "Drop your photos here",

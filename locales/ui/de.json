@@ -264,6 +264,7 @@
   "photos.sending": "Foto {n} von {total} wird gesendet…",
   "photos.added": "{n, plural, one {# Foto hinzugefügt} other {# Fotos hinzugefügt}}",
   "photos.failed": "{n, plural, one {# Foto wurde nicht hinzugefügt} other {# Fotos wurden nicht hinzugefügt}}: {why}",
+  "photos.lightening": "Die Animation wird verkleinert…",
   "photos.gifHeavy": "{n, plural, one {Dieses GIF ist zu groß, um animiert zu bleiben (höchstens 1 MB). Stattdessen ein Standbild behalten?} other {# GIFs sind zu groß, um animiert zu bleiben (höchstens 1 MB). Stattdessen Standbilder behalten?}}",
   "drop.hint": "Du kannst Fotos auch hierher ziehen oder einfügen.",
   "drop.here": "Fotos hier ablegen",

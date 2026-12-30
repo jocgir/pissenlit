@@ -99,7 +99,6 @@ test('otherwise the picture pasted is, and why is said when it may have moved', 
   for (const [path, said] of [
     ['/une-image.gif', null],
     ['/photo.png', null],
-    ['/lourd.gif', /trop lourde/],
     ['/vignette.gif', /propre site/],
     ['/absent.gif', /propre site/],
   ]) {
@@ -111,6 +110,18 @@ test('otherwise the picture pasted is, and why is said when it may have moved', 
     if (said) assert.match(r[0], said, path);
     else assert.doesNotMatch(r[0], /propre site|trop lourde|original/, path);
   }
+});
+
+test('too heavy: kept, to be made lighter as it is sent; where the browser cannot, the picture pasted, and why', { skip }, async () => {
+  await visit(`${site}/#new`, '[data-paste]');
+  const last = n =>
+    `await until(() => q('#file').files.length === ${n}); return [q('#toast').textContent, [...q('#file').files].at(-1).type]`;
+  const able = await page(`${tap(at + '/lourd.gif')} ${last(1)}`);
+  assert.equal(able[1], 'image/gif');
+  assert.doesNotMatch(able[0], /trop lourde/);
+  const not = await page(`window.VideoEncoder = undefined; ${tap(at + '/lourd.gif')} ${last(2)}`);
+  assert.equal(not[1], 'image/png');
+  assert.match(not[0], /trop lourde/);
 });
 
 test('the picture is there at once when the form is sent, or the page left, before the site answers', { skip }, async () => {
@@ -167,7 +178,7 @@ test('the picture itself in what was copied: no site is asked', { skip }, async 
 test('on « it came true »: said in the dialog; and the memory moves', { skip }, async () => {
   await visit(`${site}/#d=${dream.id}`, '#done');
   const said =
-    await page(`q('#done').click(); await until(() => q('dialog [data-paste]')); ${tap(at + '/lourd.gif', 'dialog')} await until(() => q('dialog [data-said]')); const t = q('dialog [data-said]').textContent;
+    await page(`window.VideoEncoder = undefined; q('#done').click(); await until(() => q('dialog [data-paste]')); ${tap(at + '/lourd.gif', 'dialog')} await until(() => q('dialog [data-said]')); const t = q('dialog [data-said]').textContent;
     ${tap(at + '/anime.gif', 'dialog')} await until(() => q('#dPhoto').files.length === 2); q('dialog .btn:not([type=button])').click(); await until(() => q('#undone') && !q('dialog')); await settled(); return t`);
   assert.match(said, /trop lourde/);
   assert.deepEqual(await moves(dream.id, 'memoryPhotos'), [false, true]);

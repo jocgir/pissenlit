@@ -38,6 +38,8 @@ async function bounded(r: Response, max: number, cut: boolean, signal: AbortSign
   }
   if (!r.body) return new Uint8Array();
   const reader = r.body.getReader(),
+    /** Of the size it says, when it does: a large one is then never there twice. */
+    room = new Uint8Array(cut ? 0 : Number(r.headers.get('content-length') || 0)),
     parts: Uint8Array[] = [],
     late = new Promise<never>((_, no) => signal.addEventListener('abort', () => no(new Error('too slow')), { once: true }));
   // Without a reader left waiting, it is no error.
@@ -48,7 +50,12 @@ async function bounded(r: Response, max: number, cut: boolean, signal: AbortSign
       signal.throwIfAborted();
       const { done, value } = await Promise.race([reader.read(), late]);
       if (done) break;
-      parts.push(value);
+      if (size + value.length <= room.length) room.set(value, size);
+      else {
+        // It says less than it holds, or nothing: from here on, in pieces.
+        if (size && !parts.length) parts.push(room.subarray(0, size));
+        parts.push(value);
+      }
       size += value.length;
     }
   } finally {
@@ -56,6 +63,7 @@ async function bounded(r: Response, max: number, cut: boolean, signal: AbortSign
     void reader.cancel().catch(() => {});
   }
   if (size > max && !cut) return null;
+  if (!parts.length) return room.subarray(0, size);
   const all = new Uint8Array(Math.min(size, max));
   let at = 0;
   for (const p of parts) {

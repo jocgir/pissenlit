@@ -1,12 +1,13 @@
 // Photos, made lighter in the page before they are sent, one by one: each is saved or refused on its own. Drawn again,
 // they also lose where they were taken (EXIF). A GIF that moves is not drawn again, which would stop it: it only loses what it
-// says besides its pictures. An animated PNG or WebP is, and stays on its first frame.
+// says besides its pictures; too heavy for that, it becomes a short video (lighter.ts). An animated PNG or WebP is, and stays on its first frame.
 import type { Dream } from '../../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../../shared/dream.ts';
 import { imageType, readGif } from '../../shared/image.ts';
-import { toast } from './dom.ts';
+import { readMovie } from '../../shared/movie.ts';
+import { $, toast } from './dom.ts';
 import { during } from './garden/lock.ts';
-import { tx } from './lang.ts';
+import { h, tx } from './lang.ts';
 import { setPhoto } from './store.ts';
 
 /** From the finest to the lightest: the longest side, and the JPEG quality. */
@@ -55,15 +56,73 @@ export async function shrink(file: Blob): Promise<Blob> {
   return best;
 }
 
+/** Whether a GIF too heavy to be kept may be made lighter here: not in every browser. */
+export const mayLighten = (bytes: number): boolean => typeof VideoEncoder !== 'undefined' && bytes <= LIMITS.heavyBytes;
+/** Back on the page: what the browser does for it may have been taken away in the background. */
+const shown = (): Promise<void> =>
+  new Promise(r => {
+    const on = (): void => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', on);
+      r();
+    };
+    document.addEventListener('visibilitychange', on);
+    on();
+  });
+/** Made lighter, saying how far it is, over everything; Heavy when it cannot be, or is given up. */
+async function lightened(gif: Uint8Array): Promise<Blob> {
+  if (!mayLighten(gif.length)) throw new Heavy();
+  const stop = new AbortController(),
+    g = document.createElement('dialog');
+  g.innerHTML = `<p role="status">${h('photos.lightening')}</p><progress max="1" value="0" aria-label="${h('photos.lightening')}"></progress><div class="row mt"><button type="button" class="btn ghost">${h('common.cancel')}</button></div>`;
+  $('button', g).onclick = () => stop.abort();
+  g.oncancel = e => {
+    e.preventDefault();
+    stop.abort();
+  };
+  document.body.append(g);
+  // Not for what takes no time.
+  const late = setTimeout(() => g.showModal(), 300);
+  let away = document.hidden;
+  const left = (): void => {
+    away ||= document.hidden;
+  };
+  document.addEventListener('visibilitychange', left);
+  try {
+    const { lighter } = await import('./lighter.ts');
+    const go = async (): Promise<Blob> =>
+      new Blob([await lighter(gif, stop.signal, done => ($<HTMLProgressElement>('progress', g).value = done))], { type: 'image/jpeg' });
+    try {
+      return await go();
+    } catch (e) {
+      if (!away || stop.signal.aborted) throw e;
+      await shown();
+      return await go();
+    }
+  } catch (e) {
+    console.info('gif:', (e as Error).message);
+    throw new Heavy();
+  } finally {
+    clearTimeout(late);
+    document.removeEventListener('visibilitychange', left);
+    g.close();
+    g.remove();
+  }
+}
+
 /** A GIF that moves, too heavy to be kept so. */
 class Heavy extends Error {}
-/** What is sent of an image: a GIF that moves as it is, or else a lighter photo. */
+/** What is sent of an image: a GIF that moves as it is, or as a short video; or else a lighter photo. */
 async function ready(f: Blob): Promise<Blob> {
-  // Only a GIF is read whole.
-  if (imageType(new Uint8Array(await f.slice(0, 16).arrayBuffer())) !== 'image/gif') return shrink(f);
+  const type = imageType(new Uint8Array(await f.slice(0, 16).arrayBuffer()));
+  // One already made so: it goes as it is.
+  if (type === 'image/jpeg' && f.size <= LIMITS.photoBytes && readMovie(new Uint8Array(await f.arrayBuffer()))) return f;
+  // Only a GIF is read whole, however heavy.
+  if (type !== 'image/gif') return shrink(f);
+  if (f.size > LIMITS.heavyBytes) throw new Heavy();
   const gif = readGif(new Uint8Array(await f.arrayBuffer()));
   if (!gif || gif.frames < 2) return shrink(f);
-  if (!gif.fits) throw new Heavy();
+  if (!gif.fits) return lightened(gif.bytes);
   return new Blob([gif.bytes], { type: 'image/gif' });
 }
 const stillInstead = (n: number): boolean => confirm(tx('photos.gifHeavy', { n }));
