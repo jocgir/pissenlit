@@ -316,6 +316,26 @@ test('the code typed, or the link pasted: folded, and no password manager keeps 
   );
 });
 
+test('the code to type comes with its way, whose words are those of the pages it goes through', { skip }, async () => {
+  await as('jules');
+  await visit(`${site}/#garden&step=guest`, '#gOpen');
+  const [code, way] = await page(`window.confirm = () => true; ${enter(PASS)} await tap('[data-partner]'); await until(() => q('.gcode'));
+    const folded = q('#gWhere').checkVisibility(); q('details:has(.gcode) summary').click(); await wait(30);
+    if (folded || !q('#gWhere').checkVisibility()) throw new Error('not with the code'); q('#gWhere').scrollIntoView({ block: 'end' });
+    return [q('.gcode').textContent, q('#gWhere').textContent]`);
+  await isSound('the way');
+  if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/code-a-taper.png`, (await cdp('Page.captureScreenshot')).data, 'base64');
+  const names = [...way.matchAll(/[“«]\s?(.+?)\s?[”»]/g)].map(m => m[1]);
+  assert.equal(names.length, 3, way);
+  // Followed to the letter, from her own list.
+  await as('fanny');
+  await visit(site, '.top a');
+  await page(`const named = (s, t) => until(() => [...document.querySelectorAll(s)].find(e => e.checkVisibility() && e.textContent.includes(t)));
+    const [shared, see, typed] = ${JSON.stringify(names)};
+    (await named('nav a', shared)).click(); (await named('main a', see)).click(); (await named('summary', typed)).click();
+    type('#gCode', ${JSON.stringify(code)}); q('#gTyped .btn').click(); await until(() => q('#gWays'))`);
+});
+
 test('with a garden: it is opened, and opens both; hers holds nothing of his', { skip }, async () => {
   await herGarden();
   await visit((await invite()).link, '#gOpen');

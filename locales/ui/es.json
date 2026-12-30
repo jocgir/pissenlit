@@ -683,6 +683,7 @@
   "garden.linkCopy": "Copiar el enlace",
   "garden.invitePrivate": "Este enlace abre el jardín: dáselo solo a {name}, en un mensaje privado.",
   "garden.inviteTypedFor": "Dar mejor un código para escribir",
+  "garden.inviteTypedWhere": "Con la sesión iniciada en su cuenta de Pissenlit, esta persona abre «{shared}», toca «{see}» y luego «{typed}». El código también se puede pegar.",
   "garden.menuGuest": "Una sola persona, que puede leer sin cambiar nada.",
   "garden.menuDevice": "Sin escribir tu frase secreta, en los dispositivos que elijas.",
   "garden.menuPass": "Cambiarla.",
