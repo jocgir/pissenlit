@@ -316,6 +316,35 @@ test('the code typed, or the link pasted: folded, and no password manager keeps 
   );
 });
 
+test('the code to type comes with its way, in every language: followed to the letter, it leads to the invitation', { skip }, async () => {
+  try {
+    for (const lang of LANGS) {
+      await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+      await as('jules');
+      await visit(`${site}/#garden&step=guest`, '#gOpen');
+      const [code, way, folded] = await page(`window.confirm = () => true; ${enter(PASS)}
+        await tap(':is([data-partner], #gInviteAgain)'); await until(() => q('.gcode')); const folded = !q('#gWhere').checkVisibility();
+        q('details:has(.gcode) summary').click(); await until(() => q('#gWhere').checkVisibility()); q('#gWhere').scrollIntoView({ block: 'center' });
+        return [q('.gcode').textContent, q('#gWhere').textContent, folded]`);
+      assert.ok(folded, 'with the code only');
+      await isSound(`the way, ${lang}`);
+      if (process.env.SHOTS && lang === 'fr')
+        writeFileSync(`${process.env.SHOTS}/code-a-taper.png`, (await cdp('Page.captureScreenshot')).data, 'base64');
+      const names = [...way.matchAll(/[„“«「‘]\s?(.+?)\s?[“”»」’]/g)].map(m => m[1]);
+      assert.equal(names.length, 3, way);
+      // From her own list.
+      await as('fanny');
+      await visit(site, 'nav a');
+      await page(`const named = (s, t) => until(() => [...document.querySelectorAll(s)].find(e => e.checkVisibility() && e.textContent.includes(t)));
+        const [shared, see, typed] = ${JSON.stringify(names)};
+        (await named('nav a', shared)).click(); (await named('main a', see)).click(); (await named('summary', typed)).click();
+        type('#gCode', ${JSON.stringify(code)}); q('#gTyped .btn').click(); await until(() => q('#gWays'))`);
+    }
+  } finally {
+    await cdp('Network.deleteCookies', { name: 'lang', url: site });
+  }
+});
+
 test('with a garden: it is opened, and opens both; hers holds nothing of his', { skip }, async () => {
   await herGarden();
   await visit((await invite()).link, '#gOpen');

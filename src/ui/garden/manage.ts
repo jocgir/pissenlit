@@ -706,7 +706,9 @@ const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, who: Whom
         : `<a class="btn" id="gShare" href="${esc(mail)}">${h('garden.linkShare')}</a>`
     }<button type="button" class="btn ghost" id="gLink">${h('garden.linkCopy')}</button></div><p class="notice mt">${h('garden.invitePrivate', { name })}</p>${email ? `<p class="mt">${h('garden.mailOnly', { email })}</p>` : ''}<p class="hint">${h(byMail ? 'garden.lastsEnd' : 'garden.lastsGroup')}</p>${
       // One sent to an address is told of by its link only: there is nowhere to type a code.
-      byMail ? '' : `<details class="quiet mt"><summary>${h('garden.inviteTypedFor')}</summary>${codeBox(code)}</details>`
+      byMail
+        ? ''
+        : `<details class="quiet mt"><summary>${h('garden.inviteTypedFor')}</summary>${codeBox(code)}<p class="hint" id="gWhere">${h('garden.inviteTypedWhere', { shared: tx('nav.shared'), see: tx('garden.invitation'), typed: tx('garden.inviteTyped') })}</p></details>`
     }<div class="row mt"><button type="button" class="btn ghost" id="gGiven">${h('garden.inviteDone')}</button></div>`;
     if (!byMail) wireCode(code);
     $('#gLink').onclick = () => void copy(link);
