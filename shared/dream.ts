@@ -109,7 +109,7 @@ export const LIMITS = {
   /** Photos of a dream, and as many of each time it came true. */
   photos: 12,
   /** An image read from another site for the page, which then shrinks it. */
-  webPhotoBytes: 12_000_000,
+  webPhotoBytes: 20_000_000,
   /** What the page aims for when it shrinks a photo… */
   photoTarget: 300_000,
   /** …and the most the server takes, for one from the web, kept as it is. */
@@ -118,6 +118,18 @@ export const LIMITS = {
   gifSide: 1600,
   gifFrames: 500,
   gifPixels: 40_000_000,
+  /** A GIF too heavy to be kept, that the page makes a short video of (src/ui/lighter.ts): its bytes, its screen's pixels, its frames,
+   * and all their pixels, drawn one at a time. */
+  heavyBytes: 30_000_000,
+  heavyScreen: 4_000_000,
+  heavyFrames: 3000,
+  heavyPixels: 1_000_000_000,
+  /** That video, with its photo: what is aimed for, the longest side then, and the most the server takes. */
+  movieTarget: 600_000,
+  moviePlenty: 720,
+  movieSide: 1280,
+  movieFrames: 3000,
+  movieSeconds: 120,
   /** All of an account's photos together, about two hundred… */
   accountBytes: 60_000_000,
   /** …and everyone's: the database is Pigeon's too, and stops at 500 MB. */

@@ -7,10 +7,13 @@
 import type { Photo } from '../shared/api.ts';
 import { LIMITS, type PhotoKind } from '../shared/dream.ts';
 import { imageType, readGif } from '../shared/image.ts';
+import { readMovie, trimmed } from '../shared/movie.ts';
 import { clip, fail, rid, safeUrl } from './util.ts';
 import { readWeb } from './web.ts';
 import type { Body, DreamRow, Env } from './types.ts';
 
+/** A photo with a short video after it (shared/movie.ts): a JPEG for whoever reads only that. */
+const FILM = 'image/jpeg; video=mp4';
 export const isKind = (x: unknown): x is PhotoKind => x === 'dream' || x === 'memory';
 
 /** `times`: those of the times but the first, by the time's id. */
@@ -36,7 +39,7 @@ export async function photosOf(env: Env, where: string, binds: string[], base = 
     const all = of.get(dream_id)!;
     (time ? (all.times[time] ??= []) : all[kind]).push({
       id,
-      url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}${type === 'image/gif' ? '?gif' : ''}`,
+      url: `${base}/dreams/${encodeURIComponent(dream_id)}/photos/${encodeURIComponent(id)}${type === 'image/gif' ? '?gif' : type === FILM ? '?film' : ''}`,
       ...credit,
     });
   }
@@ -61,11 +64,15 @@ export async function addPhoto(
 ): Promise<void> {
   if (!bytes.length) fail(400, 'photo.badType');
   if (bytes.length > LIMITS.photoBytes) fail(413, 'photo.tooBig');
-  const type = imageType(bytes) || fail(415, 'photo.badType');
+  let type = imageType(bytes) || fail(415, 'photo.badType');
   if (type === 'image/gif') {
     const gif = readGif(bytes) || fail(415, 'photo.badType');
     if (!gif.fits) fail(413, 'photo.tooBig');
     bytes = gif.bytes;
+  }
+  if (type === 'image/jpeg') {
+    if (readMovie(bytes)) type = FILM;
+    else bytes = trimmed(bytes);
   }
   const n = bytes.length;
   const added = await env.DB.prepare(`INSERT INTO dream_images (id, dream_id, kind, time, pos, type, bytes, data)
@@ -134,6 +141,6 @@ export async function photoResponse(env: Env, dream: string, id: string, seconds
 }
 /** A photo's bytes from the web, or null: no answer, more than `max`, or not a photo. */
 export async function webPhoto(raw: unknown, max: number = LIMITS.photoBytes): Promise<Uint8Array | null> {
-  const got = await readWeb(raw, { accept: 'image/*', max, ms: 10_000 });
+  const got = await readWeb(raw, { accept: 'image/*', max, ms: 10_000, like: b => !!imageType(b) });
   return got && imageType(got.bytes) ? got.bytes : null;
 }

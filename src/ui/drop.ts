@@ -7,7 +7,7 @@ import { device, isIpad } from './device.ts';
 import { addressIn } from '../../shared/address.ts';
 import { h, tx, type MessageKey } from './lang.ts';
 import { imageType, readGif } from '../../shared/image.ts';
-import { isHeic, readable } from './photo.ts';
+import { isHeic, mayLighten, readable } from './photo.ts';
 
 interface Zone {
   /** The button's input: it may be drawn again, so it is looked for each time. */
@@ -112,8 +112,8 @@ function take(el: HTMLElement, z: Zone, d: DataTransfer, pasted = false): boolea
  * is asked for there, through the server, and taken only if it moves. The picture pasted is never lost: it goes in the
  * original's place whatever happens, and at once when the form is sent or the page left before the answer.
  */
-/** How long the answer is waited for: the server gives up on a site after ten seconds. */
-const WAIT = 12_000;
+/** How long the answer is waited for: the server gives up on a site after ten seconds, then a heavy GIF has to come here. */
+const WAIT = 30_000;
 /** Search engines show a small still picture of their own: that one is what was copied, and no other site is guessed. */
 const THUMB = /^https?:\/\/(encrypted-tbn\d*\.gstatic\.com|[^/]+\.mm\.bing\.net|(external-content|proxy)\.duckduckgo\.com)\//i;
 const saysGif = (src: string): boolean => /\.gif(v|$|[?#&/])|[=/]gif\b/i.test(src);
@@ -146,7 +146,8 @@ async function moving(src: string): Promise<{ gif: File } | { say: MessageKey | 
   const b = await original(src);
   if (b && (await kindOf(b)) === 'image/gif') {
     const g = readGif(new Uint8Array(await b.arrayBuffer()));
-    if (g && g.frames > 1) return g.fits ? { gif: new File([b], 'photo.gif', { type: 'image/gif' }) } : { say: 'paste.gifHeavy' };
+    if (g && g.frames > 1)
+      return g.fits || mayLighten(b.size) ? { gif: new File([b], 'photo.gif', { type: 'image/gif' }) } : { say: 'paste.gifHeavy' };
     // One frame, as it is on its site: nothing is missing.
     if (g) return { say: null };
   }

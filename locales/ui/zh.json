@@ -301,6 +301,7 @@
   "photos.sending": "正在发送第 {n} 张，共 {total} 张…",
   "photos.added": "{n, plural, other {已添加 # 张照片}}",
   "photos.failed": "{n, plural, other {# 张照片未能添加}}：{why}",
+  "photos.lightening": "正在缩小动画…",
   "photos.gifHeavy": "{n, plural, other {# 个 GIF 太大，无法保持动画（最多 1 MB）。改为保存静态图片吗？}}",
   "drop.hint": "您也可以将照片拖放或粘贴到这里。",
   "drop.here": "将照片放到这里",
