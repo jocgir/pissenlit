@@ -1,11 +1,12 @@
 // The category tiles, and the cards of the dreams with several photos, take turns changing their photo, one at a time and in a steady flow: a tile picked at
 // random turns like a die to another of its photos, then another one, at a pace that follows how many are on screen.
-// Nothing moves while the reader is busy (scrolling, a tile pointed at or with the keyboard focus,
-// the page in the background), nor with « reduce motion » or the data saver. The next photo is loaded while the current
-// one turns, and a tile changes only once its own can be drawn, so nothing flashes.
+// Nothing moves while the reader is busy (scrolling, a tile pointed at or with the keyboard focus, the page in the
+// background), nor with « reduce motion » or the data saver, nor when the settings stop them (pace.ts). The next photo is
+// loaded while the current one turns, and a tile changes only once its own can be drawn, so nothing flashes.
 import { $, $$ } from './dom.ts';
+import { pace, slower } from './pace.ts';
 
-// What to adjust to make the tiles livelier or calmer; the times are in milliseconds.
+// What to adjust to make the tiles livelier or calmer, at the « normal » pace; the times are in milliseconds.
 /** How often each tile changes, on average: with so many on screen, one starts every PER_TILE / n… */
 export const PER_TILE = 30_000;
 /** …but never more often than this… */
@@ -21,9 +22,9 @@ export const SETTLE = 1000;
 /** How far the eye is from the die, in sides of it: nearer, the turn looks deeper. */
 const EYE = 3;
 
-/** From one start to the next, with so many tiles on screen; `random` is from 0 to 1. */
+/** From one start to the next, with so many tiles on screen, at the pace chosen; never before a turn is over. `random` is from 0 to 1. */
 export const gapOf = (n: number, random = Math.random()): number =>
-  Math.max(DURATION, Math.min(MAX_GAP, Math.max(MIN_GAP, PER_TILE / n)) * (1 + VARIATION * (2 * random - 1)));
+  Math.max(DURATION, slower() * Math.min(MAX_GAP, Math.max(MIN_GAP, PER_TILE / n)) * (1 + VARIATION * (2 * random - 1)));
 
 /** Whether two tiles, by their place in a grid of so many columns, are side by side or one above the other. */
 const touching = (a: number, b: number, columns: number): boolean =>
@@ -71,8 +72,10 @@ export const reducedMotion = (): MediaQueryList => matchMedia('(prefers-reduced-
 /** Not in every browser. */
 const connection = () => (navigator as Navigator & { connection?: Partial<EventTarget> & { saveData?: boolean } }).connection;
 
-/** The reader asked for less motion, or for less data. Read each time: either may change while the page is open. */
-export const still = (): boolean => reducedMotion().matches || !!connection()?.saveData;
+/** The device asks for less motion, or for less data. Read each time: either may change while the page is open. */
+export const calm = (): boolean => reducedMotion().matches || !!connection()?.saveData;
+/** Nothing moves by itself: the device asks for it, or the reader. */
+export const still = (): boolean => calm() || pace() === 'stopped';
 
 export const offline = (): boolean => !navigator.onLine;
 
@@ -308,7 +311,8 @@ export function rotateTiles(host: HTMLElement, lists: string[][], first: (string
   // In the capture phase: anything else that scrolls counts too, and its scrolling does not bubble.
   document.addEventListener('scroll', onScroll, { capture: true, passive: true, signal });
   document.addEventListener('visibilitychange', step, { signal });
-  for (const type of ['online', 'offline']) addEventListener(type, step, { signal });
+  // 'storage': the pace, chosen in another tab.
+  for (const type of ['online', 'offline', 'storage']) addEventListener(type, step, { signal });
   for (const type of ['pointerover', 'pointerleave']) host.addEventListener(type, onPoint, { signal });
   for (const type of ['focusin', 'focusout']) host.addEventListener(type, step, { signal });
   reducedMotion().addEventListener('change', step, { signal });
