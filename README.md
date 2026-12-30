@@ -90,12 +90,19 @@ is sent.
   how many locked categories someone has, and who their guests are. It refuses anything that does not look encrypted ([server/garden.ts](server/garden.ts)). An entry
   changed, swapped, put back to an older version or hidden is noticed; so is a whole garden put back, on a device that saw
   a later one: nothing is written over it until its owner accepts it.
-- **One other person** of the owner's groups may read each one, with a passphrase of their own. The page offers the owner's
+- **One other person** of the owner's groups may read each one. The page offers the owner's
   partner, as the groups' organizers declared them; anyone else is chosen apart, after a clear question, and the server refuses
-  them unless the request says that it is on purpose. A couple that changes later neither gives nor ends an access. The owner gives them a code by
-  another way than Pissenlit: it opens the data key once, and the server never sees it. They find it beside the lists shared
-  with them. The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at
-  once, then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
+  them unless the request says that it is on purpose. A couple that changes later neither gives nor ends an access. The owner gives them a
+  link, or shows its QR code, by another way than Pissenlit: it holds a code that opens the data key once, for seven days.
+  It is after the address's `#`, so the server never sees it, and the page takes it out of the address before asking
+  anything ([src/ui/invite.ts](src/ui/invite.ts)). The browser may have noted the address by itself: used once, it is worth
+  nothing. While someone signs in, it is kept encrypted for an hour at most, under a key that the browser does not give out.
+  The code can also be typed.
+  - Their own garden opens what is shared with them, if they have one: the data key goes under their master key. Else Face
+    ID is enough, or a passphrase. A lost key needs another invitation, and costs the owner nothing.
+  - The owner is told that they accepted, never how, nor whether they have a garden. The server, and who administers it, can tell.
+  - The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at once,
+    then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.
 - **It closes** after fifteen minutes without a gesture, on screen or not (5, 30, 60, or only when the app is closed, by
