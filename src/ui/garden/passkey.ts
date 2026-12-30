@@ -54,15 +54,32 @@ const failed = (e: unknown): never => {
 };
 /** In some password manager's copies: said only when the passkey itself says so (« backup eligible » and « backup state »). */
 const isSynced = (data: ArrayBuffer): boolean => (new Uint8Array(data)[32] & 0x18) === 0x18;
-/** The secret, only from an answer for which the person was verified. */
-function secretOf(c: PublicKeyCredential, data: ArrayBuffer): Bytes | null {
-  const verified = !!(new Uint8Array(data)[32] & 4),
-    first = c.getClientExtensionResults().prf?.results?.first;
-  if (!verified || !first) return null;
-  const from = first instanceof ArrayBuffer ? new Uint8Array(first) : new Uint8Array(first.buffer, first.byteOffset, first.byteLength),
-    secret = from.slice();
+/**
+ * The bytes of a secret, copied, and wiped where they were. A password manager's extension may give them as a plain list of
+ * numbers, whatever the standard says: taken only when it is exactly 32 bytes, never filled in nor cut.
+ */
+function bytesOf(given: unknown): Bytes | null {
+  let from: Uint8Array;
+  if (Array.isArray(given)) {
+    const whole =
+      given.length === 32 && Array.from({ length: 32 }, (_, i) => given[i]).every(n => Number.isInteger(n) && n >= 0 && n <= 255);
+    from = Uint8Array.from(whole ? given : []);
+    // One that cannot be written to is still the secret.
+    try {
+      given.fill(0);
+    } catch {}
+  } else if (ArrayBuffer.isView(given)) from = new Uint8Array(given.buffer, given.byteOffset, given.byteLength);
+  // Not `instanceof`: an extension's comes from a window of its own.
+  else if (Object.prototype.toString.call(given) === '[object ArrayBuffer]') from = new Uint8Array(given as ArrayBuffer);
+  else return null;
+  const secret = from.slice() as Bytes;
   from.fill(0);
   return secret.length === 32 ? secret : null;
+}
+/** The secret, only from an answer for which the person was verified. */
+function secretOf(c: PublicKeyCredential, data: ArrayBuffer): Bytes | null {
+  const verified = !!(new Uint8Array(data)[32] & 4);
+  return verified ? bytesOf(c.getClientExtensionResults().prf?.results?.first) : null;
 }
 
 /**

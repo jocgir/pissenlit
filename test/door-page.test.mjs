@@ -279,9 +279,63 @@ test('the door in every language, light and dark, on a phone: whole, and its lin
   }
 });
 
+/** The device's answers, each secret given in another shape: `how` makes it from its bytes. */
+const shaped = (how, on = 'get') => `{ const real = navigator.credentials.${on}.bind(navigator.credentials);
+  navigator.credentials.${on} = async o => { const c = await real(o), was = c.getClientExtensionResults(), bytes = [...new Uint8Array(was.prf.results.first)];
+    const first = (${how})(bytes); window.given = first; c.getClientExtensionResults = () => ({ prf: { ...was.prf, results: { first } } }); return c; }; }`;
+
+test('a secret given as a list of numbers, or from another window: it opens, and nothing of it is left there', { skip }, async () => {
+  for (const how of [
+    'b => b',
+    'b => Object.freeze(b)',
+    'b => new DataView(Uint8Array.from([9, ...b, 9]).buffer, 1, 32)',
+    "b => { const f = document.body.appendChild(document.createElement('iframe')).contentWindow; return f.Uint8Array.from(b).buffer; }",
+  ]) {
+    await visit(`${site}/#settings`, '#cats');
+    await keep(null);
+    assert.deepEqual(await touchTile(`${DOOR} ${shaped(how)} q('#gKey').click(); ${OPEN}`), [1, 'yes'], how);
+    if (how === 'b => b') assert.deepEqual(await page('return given'), Array(32).fill(0));
+  }
+});
+
+test('a list that is not 32 bytes is no secret: neither filled in, nor cut, nor read as something else', { skip }, async () => {
+  for (const how of [
+    'b => b.slice(1)',
+    'b => [...b, 0]',
+    'b => [256, ...b.slice(1)]',
+    'b => [-1, ...b.slice(1)]',
+    'b => [1.5, ...b.slice(1)]',
+    'b => b.map(String)',
+    'b => { delete b[3]; return b; }',
+    'b => ({ ...b, length: 32 })',
+    "b => 'x'.repeat(32)",
+    'b => Uint8Array.from(b.slice(1)).buffer',
+  ]) {
+    await visit(`${site}/#settings`, '#cats');
+    await keep(null);
+    const r = await touchTile(
+      `${DOOR} ${shaped(how)} q('#gKey').click(); await until(() => q('#toast').textContent && !q('#gKey').disabled); ${LOOK}`,
+    );
+    assert.deepEqual([r.kept, r.open], ['cannot', false], how);
+  }
+});
+
+test('a passkey made where the secret comes as a list: turned on at once, and it opens', { skip }, async () => {
+  const hers = await createGarden(wireOf('fanny'), none, PASS, newCode());
+  await as('fanny');
+  await visit(`${site}/#garden&step=device-add`, '#gOpen');
+  await page(`${shaped('b => b', 'create')} ${byHand} await until(() => q('#gPresent')); type('#gNow', ${JSON.stringify(PASS)}); q('#gPresent .btn').click();
+    await until(() => q('#gDeviceName')); q('#gDevice .btn').click(); await until(() => q('[data-device]'))`);
+  assert.equal(await page('return asks'), 0, 'no second question');
+  assert.deepEqual(await touchTile(OPEN), [1, 'yes']);
+  assert.equal((await readGardens(wireOf('fanny'))).mine.id, hers.id);
+});
+
 // The last one: it takes the device's passkey elsewhere.
 test('a browser that has the passkey, but not its secret: asked once at most, then never again by itself', { skip }, async () => {
-  const [key] = (await cdp('WebAuthn.getCredentials', { authenticatorId: face })).credentials.filter(c => !/Jules/.test(c.userName ?? ''));
+  const [slot] = (await readGardens(wireOf('jules'))).mine.devices,
+    all = (await cdp('WebAuthn.getCredentials', { authenticatorId: face })).credentials,
+    key = all.find(c => Buffer.from(c.credentialId, 'base64').toString('base64url') === slot.id);
   await cdp('WebAuthn.removeVirtualAuthenticator', { authenticatorId: face });
   face = await authenticator(false);
   const { credentialId, isResidentCredential, rpId, privateKey, userHandle, signCount } = key;
