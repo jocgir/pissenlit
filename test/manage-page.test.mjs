@@ -9,6 +9,7 @@ import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 import { TOKEN_HEADER } from '../shared/garden.ts';
+import { makeBackup } from '../src/ui/garden/backup.ts';
 import { newCode } from '../src/ui/garden/crypto.ts';
 import { Ring } from '../src/ui/garden/ring.ts';
 import { createGarden, guestKey, openInvite, openMine, openTheirs, readGardens } from '../src/ui/garden/vault.ts';
@@ -564,6 +565,99 @@ test('what was typed on a first step is forgotten after 15 minutes, even in a ga
   await shot('30-oublie-apres-15-minutes');
   await page(`localStorage.removeItem('pissenlit-garden-delay')`);
   assert.ok(await opens({ passphrase: PASS }));
+});
+
+test('a copy being put back when the garden closes: what the door says is true, and doing it again completes it, once', {
+  skip,
+}, async () => {
+  const PHOTO = new Uint8Array(3000).map((_, i) => i * 7),
+    WHOLE = ['Compter les hérissons', 'Danser sous la pluie', 'Siffler'];
+  await g.save(null, 0, content('Compter les hérissons'), [PHOTO]);
+  const all = await Ring.open(g);
+  await (await all.add({ name: 'Mes loutres' })).save(null, 0, content('Siffler'), []);
+  const file = Buffer.from(await (await makeBackup(all, (await readGardens(J)).mine)).arrayBuffer()).toString('base64');
+  /** Another garden, of today; `own`: with something in it, which stays as it is. */
+  const anew = async own => {
+    await cdp('Page.navigate', { url: 'about:blank' });
+    app.sql('DB', 'PRAGMA foreign_keys=ON; DELETE FROM dream_garden_keys; DELETE FROM dream_garden_guests; DELETE FROM dream_gardens;');
+    app.sql('PL', 'DELETE FROM throttle');
+    const other = await createGarden(J, none, NEXT, newCode());
+    if (own) await other.save(null, 0, content('Planter un tilleul'), []);
+  };
+  /** What there is, as another device reads it: every entry and photo opens. */
+  const there = async () => {
+    const r = await Ring.open(await openMine(J, none, (await readGardens(J)).mine, { passphrase: NEXT })),
+      titles = [];
+    assert.equal(r.broken, 0);
+    for (const x of r.every) {
+      await x.load();
+      for (const e of x.entries.values()) {
+        titles.push(e.content.title);
+        const has = e.content.title === WHOLE[0];
+        assert.equal(e.content.photos?.length ?? 0, has ? 1 : 0);
+        if (has) assert.deepEqual(Buffer.from(await x.photo(e.content.photos[0])), Buffer.from(PHOTO));
+      }
+    }
+    return { titles: titles.sort(), named: r.every.map(x => x.name).filter(Boolean) };
+  };
+  const put = `await until(() => q('#gRestore')); { const d = new DataTransfer(); d.items.add(new File([Uint8Array.from(atob('${file}'), c => c.charCodeAt(0))], 'copie.bin')); q('#gCopyFile').files = d.files; } type('#gSecret', ${JSON.stringify(PASS)}); q('#gRestore .btn').click(); `;
+  const again = `${enter(NEXT)} q('#toast').textContent = ''; ${put} await until(() => q('.choices')); ${saying} return q('#toast').textContent`;
+  let cut = 0,
+    partly = 0;
+  // Each write in turn: made, its answer lost, or never sent; then no network. Past the last one, nothing fails.
+  for (const lost of [true, false])
+    for (let n = 1, whole = false; !whole; n++) {
+      const what = `write ${n}, ${lost ? 'answer lost' : 'not sent'}`,
+        // The second time around, in a garden that is not empty: the copy's root becomes a category of its own.
+        own = !lost;
+      assert.ok(n < 20, 'it ends');
+      await anew(own);
+      await manage('garden&step=restore', NEXT);
+      const r =
+        await page(`const real = window.fetch; let writes = 0, down = false, go, on; const gate = new Promise(r => (go = r)), reached = new Promise(r => (on = r));
+        window.fetch = async (u, o) => { if (down) throw new TypeError('offline'); if (!o?.method || o.method === 'GET') return real(u, o); const nth = ++writes; if (nth === 1) { on(); await gate; }
+          if (nth !== ${n}) return real(u, o); if (${lost}) await real(u, o); down = true; throw new TypeError('offline'); };
+        ${put} await reached; ${lateStay} const open = !!q('[data-shut]'); go(); await until(() => q('#gMid') && !q('[data-shut]')); await settled(); const failure = down && !q('#gPass'), first = q('#gMid').textContent;
+        window.fetch = real; location.hash = ''; await until(() => q('.tiles')); location.hash = 'garden&step=restore'; await until(() => q('#gPass')); const at = q('#gMid')?.textContent ?? null; Date.now = clock0;
+        return { open, down, failure, first, at, toast: q('#toast').textContent }`);
+      assert.equal(r.open, true, what);
+      const now = await there(),
+        mine = own ? ['Planter un tilleul'] : [],
+        full = [...WHOLE, ...mine].sort();
+      assert.ok(!own || now.titles.includes(mine[0]), what);
+      assert.equal(new Set(now.titles).size, now.titles.length, `${what}: twice`);
+      whole = !r.down;
+      if (whole) {
+        assert.match(r.first, /^3 entrées sont revenues\./, what);
+        assert.equal(r.at, null, 'said once');
+        assert.deepEqual(now.titles, full, what);
+      } else {
+        cut++;
+        if (now.titles.length > mine.length && now.titles.length < full.length) partly++;
+        assert.equal(r.failure, true, what);
+        assert.match(r.first, /interrompue : elle n'est peut-être pas complète/, what);
+        assert.equal(r.at, r.first, what);
+      }
+      const back = await page(`location.hash = ''; await until(() => q('.tiles')); location.hash = 'garden&step=restore'; ${again}`),
+        had = now.titles.length - mine.length;
+      assert.match(
+        back,
+        had === 3 ? /^Rien ne manquait\./ : had === 2 ? /^1 entrée est revenue\./ : new RegExp(`^${3 - had} entrées sont revenues`),
+        what,
+      );
+      assert.deepEqual(await there(), { titles: full, named: ['Mes loutres'] }, what);
+    }
+  assert.ok(cut >= 8 && partly >= 4, `${cut} ${partly}`);
+  // By the padlock, halfway: the same word, and nothing about the copy's own secret.
+  await anew(false);
+  await manage('garden&step=restore', NEXT);
+  const shut =
+    await page(`const toasts = []; new MutationObserver(() => toasts.push(q('#toast').textContent)).observe(q('#toast'), { childList: true, characterData: true, subtree: true });
+    hold('/photos'); ${put} await asked('/photos'); q('[data-shut]').click(); await until(() => q('#gMid') && q('#gPass')); free('/photos'); await settled(); await wait(300); return { said: q('#gMid').textContent, toasts: toasts.filter(Boolean) }`);
+  assert.match(shut.said, /interrompue/);
+  assert.deepEqual(shut.toasts, []);
+  await page(again);
+  assert.deepEqual(await there(), { titles: WHOLE, named: ['Mes loutres'] });
 });
 
 test('no answer from the server: it may be changed, and how to know is said; nothing sent, nothing changed', { skip }, async () => {

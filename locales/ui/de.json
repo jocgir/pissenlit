@@ -662,7 +662,7 @@
   "garden.restoreWhich": "Die Angabe vom Tag, an dem die Kopie erstellt wurde; sie kann von der heutigen abweichen.",
   "garden.midNothing": "Der Garten hat sich vor dem Ende geschlossen: Nichts wurde geändert. Öffne ihn, um neu zu beginnen.",
   "garden.midSent": "Der Garten hat sich geschlossen, aber was du bestätigt hast, wird noch beendet. Lass diese Seite offen: Das Ergebnis erscheint hier.",
-  "garden.midRestore": "Der Garten hat sich geschlossen, während die Kopie zurückgeholt wurde: Sie ist vielleicht nicht vollständig. Öffne ihn und beginne neu; was schon zurück ist, wird nicht verdoppelt.",
+  "garden.midRestore": "Das Zurückholen der Kopie wurde unterbrochen: Sie ist vielleicht nicht vollständig. Öffne den Garten und beginne neu; was schon zurück ist, wird nicht verdoppelt.",
   "garden.midDevice": "Wir wissen nicht, ob das Gerät aktiviert wurde. Öffne den Garten und sieh in der Geräteliste unter „Verwalten“ nach.",
   "garden.lostPass": "Wir haben keine Antwort erhalten: Die Passphrase wurde vielleicht geändert. Um das herauszufinden, schließe den Garten und öffne ihn mit der neuen; öffnet sie ihn nicht, gilt noch die alte.",
   "garden.lostCode": "Wir haben keine Antwort erhalten: Der neue Code hat den alten vielleicht ersetzt. Bewahre beide auf und hol dir einen weiteren Code, sobald die Verbindung wieder da ist.",

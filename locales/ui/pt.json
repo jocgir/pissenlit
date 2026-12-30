@@ -662,7 +662,7 @@
   "garden.restoreWhich": "A do dia em que a cópia foi feita, que pode não ser a de hoje.",
   "garden.midNothing": "O jardim se fechou antes do final: nada foi mudado. Abra-o para recomeçar.",
   "garden.midSent": "O jardim se fechou, mas o que você confirmou está terminando. Deixe esta página aberta: o resultado aparecerá aqui.",
-  "garden.midRestore": "O jardim se fechou enquanto a cópia era restaurada: talvez ela não esteja completa. Abra-o e recomece; o que já voltou não será duplicado.",
+  "garden.midRestore": "A restauração da cópia foi interrompida: talvez ela não esteja completa. Abra o jardim e recomece; o que já voltou não será duplicado.",
   "garden.midDevice": "Não sabemos se o aparelho foi ativado. Abra o jardim e veja a lista de aparelhos em “Gerenciar”.",
   "garden.lostPass": "Não recebemos resposta: a frase secreta pode ter sido mudada. Para saber, feche o jardim e abra-o com a nova; se ela não abrir, a antiga ainda é a certa.",
   "garden.lostCode": "Não recebemos resposta: o novo código pode ter substituído o antigo. Guarde os dois e obtenha outro código quando a conexão voltar.",

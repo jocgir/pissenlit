@@ -34,7 +34,7 @@ import {
 } from './vault.ts';
 import { APART, askCode, askDoor, codeBox, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
-import { attempt, catOf, garden, mine, nameOf, opened, ring, setGuest, whoOf } from './open.ts';
+import { attempt, catOf, garden, mine, nameOf, opened, ring, said, setGuest, whoOf } from './open.ts';
 import { askPresent, at, card, type Choice, commit, drawStep, focusIn, menu, page, stepOf, titled, tried, underWay } from './steps.ts';
 import { seen, wire } from './wire.ts';
 
@@ -590,11 +590,14 @@ function drawRestore(): void {
         const b = await openBackupWith(file, typed).catch(e => {
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
+        if (mine() !== g) return;
         // From here on, some of it may be back.
         if (u) u.says = tx('garden.midRestore');
-        const r = await restoreAll(all, b, say);
-        // Closed meanwhile: the door says that it may not be whole.
-        if (mine() !== g) return;
+        const r = await restoreAll(all, b, say).catch(e => {
+          // Closed meanwhile: the door says that it may not be whole. Else, it is not about the secret of the copy.
+          if (mine() === g) throw said(e, 'garden.closed');
+        });
+        if (!r || mine() !== g) return;
         const what =
           tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : '');
         // Said by the door too, should the garden close as soon as this ends.

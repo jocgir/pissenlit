@@ -662,7 +662,7 @@
   "garden.restoreWhich": "The one from the day the copy was made, which may not be today's.",
   "garden.midNothing": "The garden closed before the end: nothing was changed. Open it to start again.",
   "garden.midSent": "The garden closed, but what you confirmed is being finished. Keep this page open: the result will show here.",
-  "garden.midRestore": "The garden closed while the copy was being put back: it may not be complete. Open it and start again; what is already back will not be doubled.",
+  "garden.midRestore": "Putting the copy back was interrupted: it may not be complete. Open the garden and start again; what is already back will not be doubled.",
   "garden.midDevice": "We do not know whether the device was turned on. Open the garden, then look at the list of devices in “Manage”.",
   "garden.lostPass": "We got no answer: the passphrase may have been changed. To find out, close the garden and open it with the new one; if that does not open it, the old one is still right.",
   "garden.lostCode": "We got no answer: the new code may have replaced the old one. Keep both, then get another code once the connection is back.",
