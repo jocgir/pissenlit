@@ -9,7 +9,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 ## Ce qu'elle fait
 
 - **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années ou de mois,
-  l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes.
+  l'enfance, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, un jour, ou quelques mots à soi), de petites étapes.
 - **Des catégories à soi**, vingt au plus : un nom et un des dessins de l'app, puis les photos de ses rêves. Celles de l'app
   peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre par glisser-déposer, dans les
   réglages. Supprimer une des siennes déplace d'abord
@@ -23,6 +23,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement
   quand il n'y en a aucune. Sur la page d'un rêve, elles se suivent jusqu'à ce qu'on les arrête ou qu'on en
   choisisse une. Les réglages rendent les deux plus rapides, plus lentes ou immobiles, sur cet appareil.
+- **Pour quand** : une période déjà passée reste écrite telle quelle, jamais « en retard »; « dans environ 2 ans » devient avec
+  le temps « dans environ un an », puis « bientôt ». Une saison suit l'hémisphère de l'appareil où elle est choisie, d'après son fuseau
+  horaire, et ses mois sont montrés. Une liste se trie du plus ancien rêve, ou de l'échéance la plus proche.
 - **D'un rêve à l'autre** : deux boutons, ou un doigt qui glisse ailleurs que sur les photos, dans l'ordre de la liste d'où l'on
   vient (une catégorie, une recherche, toute la liste). La suite s'arrête aux deux bouts, et « Retour » ramène à cette liste, là où on l'a
   quittée. Les rêves d'une catégorie verrouillée ne se suivent qu'entre eux.

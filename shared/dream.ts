@@ -182,10 +182,15 @@ export function readAgo(text: string, unit: AgoUnit): number | null {
   const months = readNumber(text) * (unit === 'years' ? 12 : 1);
   return months > 0 && months <= MAX_YEARS * 12 ? Math.max(1, Math.round(months)) : null;
 }
+/** The month (YYYY-MM) so many months after a day or a month; before it when negative. */
+function monthFrom(day: string, months: number): string {
+  const m = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 + months;
+  return `${Math.floor(m / 12)}-${String((m % 12) + 1).padStart(2, '0')}`;
+}
 /** So many months before a day (YYYY-MM-DD): a start, so that the time goes on. */
 export function aboutSince(months: number, day: string): Since {
-  const m = Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)) - 1 - months;
-  return { kind: 'about', at: String(Math.floor(m / 12)), month: (m % 12) + 1 };
+  const [at, month] = monthFrom(day, -months).split('-');
+  return { kind: 'about', at, month: Number(month) };
 }
 /** The months from then to a day; null when the month it started is not known. */
 function monthsSince(s: Since, to: string): number | null {
@@ -195,7 +200,10 @@ function monthsSince(s: Since, to: string): number | null {
 /** An « about » as it is typed, on that day: months under a year, or when years would not say it. */
 export function agoOf(s: Since, day: string): { n: number; unit: AgoUnit } {
   const m = monthsSince(s, day);
-  if (m === null) return { n: Math.max(1, yearsSince(s, day) ?? 1), unit: 'years' };
+  return m === null ? { n: Math.max(1, yearsSince(s, day) ?? 1), unit: 'years' } : typed(m);
+}
+/** So many months, as they are typed. */
+function typed(m: number): { n: number; unit: AgoUnit } {
   if (m < 12 || (m < 24 && m % 3)) return { n: Math.max(1, m), unit: 'months' };
   return { n: m % 3 ? Math.round((m / 12) * 10) / 10 : m / 12, unit: 'years' };
 }
@@ -205,7 +213,10 @@ export function agoOf(s: Since, day: string): { n: number; unit: AgoUnit } {
  */
 export function aboutLong(s: Since, day: string): { n: number; unit: AgoUnit | 'half' } | null {
   const m = monthsSince(s, day);
-  if (m === null) return null;
+  return m === null ? null : spoken(m);
+}
+/** So many months, as they are said. */
+function spoken(m: number): { n: number; unit: AgoUnit | 'half' } {
   if (m < 12) return { n: m, unit: 'months' };
   if (m >= 60) return { n: Math.round(m / 12), unit: 'years' };
   const halves = Math.round(m / 6);
@@ -221,6 +232,76 @@ export function yearsSince(s: Since, to: string): number | null {
 
 /** What sorts the oldest dreams first: childhood before any year, not specified after them all. */
 export const sinceRank = (s: Since): string => (s.kind === 'unknown' ? '9999' : (sinceAt(s) ?? ''));
+
+/** The first month of each season, north of the equator; south of it, six months later. */
+const SEASON_STARTS = { spring: 3, summer: 6, autumn: 9, winter: 12 } as const;
+export type Season = keyof typeof SEASON_STARTS;
+export const SEASONS = Object.keys(SEASON_STARTS) as Season[];
+export const isSeason = (x: unknown): x is Season => (SEASONS as unknown[]).includes(x);
+const startOf = (s: Season, south: boolean): number => (south ? ((SEASON_STARTS[s] + 5) % 12) + 1 : SEASON_STARTS[s]);
+
+/**
+ * For when: a year (« 2028 »), about so long from now (the month it leads to, « 2028-06 »: time goes by, and less is left), a
+ * month, a season (its first month, which says of which hemisphere), or a day. Null when not specified. Apart from `due`, the
+ * free words, so that a page from before it, which knows only those, never touches it.
+ */
+export interface Due {
+  kind: 'year' | 'about' | 'month' | Season | 'day';
+  at: string;
+}
+/** What a request, or an entry of the garden, says of « for when », or null when it makes no sense. */
+export function readDue(x: unknown): Due | null {
+  const { kind, at } = (x ?? {}) as Partial<Record<keyof Due, unknown>>;
+  if (typeof at !== 'string' || !/^(19|20|21)/.test(at)) return null;
+  if (kind === 'day') return isDay(at) ? { kind, at } : null;
+  if (kind === 'year') return /^\d{4}$/.test(at) ? { kind, at } : null;
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(at)) return null;
+  if (kind === 'about' || kind === 'month') return { kind, at };
+  if (!isSeason(kind)) return null;
+  const month = Number(at.slice(5));
+  return month === startOf(kind, false) || month === startOf(kind, true) ? { kind, at } : null;
+}
+export const aboutDue = (months: number, day: string): Due => ({ kind: 'about', at: monthFrom(day, months) });
+/** The season that starts in that year. */
+export const seasonDue = (kind: Season, year: string, south: boolean): Due => ({
+  kind,
+  at: `${year}-${String(startOf(kind, south)).padStart(2, '0')}`,
+});
+/** Whether a season is one of the south; null when it is not a season. */
+export const isSouthern = (d: Due): boolean | null => (isSeason(d.kind) ? Number(d.at.slice(5)) !== startOf(d.kind, false) : null);
+/** The next season to start after a day. */
+export function nextSeason(day: string, south: boolean): Due {
+  const year = Number(day.slice(0, 4));
+  return [year, year + 1]
+    .flatMap(y => SEASONS.map(s => seasonDue(s, String(y), south)))
+    .filter(d => d.at > day.slice(0, 7))
+    .sort((a, b) => a.at.localeCompare(b.at))[0];
+}
+/** The last month of a season. */
+export const seasonEnd = (d: Due): string => monthFrom(d.at, 2);
+/** The months left of an « about », none once it is gone by. */
+const monthsLeft = (d: Due, day: string): number =>
+  Math.max(0, (Number(d.at.slice(0, 4)) - Number(day.slice(0, 4))) * 12 + Number(d.at.slice(5)) - Number(day.slice(5, 7)));
+/** An « about » as it is typed, and as it is said, on that day. */
+export const aheadOf = (d: Due, day: string): { n: number; unit: AgoUnit } => typed(monthsLeft(d, day));
+export const aboutAhead = (d: Due, day: string): { n: number; unit: AgoUnit | 'half' } => spoken(monthsLeft(d, day));
+/** The last day it may be, for sorting; an « about » gone by is still « soon ». */
+function dueEnd(d: Due, day: string): string {
+  if (d.kind === 'day') return d.at;
+  if (d.kind === 'year') return `${d.at}-12-31`;
+  if (d.kind === 'about') return `${monthFrom(day, monthsLeft(d, day))}-31`;
+  return `${d.kind === 'month' ? d.at : seasonEnd(d)}-31`;
+}
+/**
+ * What sorts the soonest first. A time gone by is not late, and is not put forward: it comes after those to come; then those
+ * with only a few words, those with nothing, and those that came true.
+ */
+export function dueRank(d: { dueOn: Due | null; due: string | null; status: Status }, day: string): string {
+  if (d.status === 'done') return '4';
+  if (!d.dueOn) return d.due ? '2' : '3';
+  const end = dueEnd(d.dueOn, day);
+  return (end < day ? '1' : '0') + end;
+}
 
 /** Words, in French and in English, that say a category: for a page's title and address, without accents. */
 const HINTS: [Category, RegExp][] = [
