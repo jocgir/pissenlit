@@ -38,7 +38,13 @@ const nameOf = (groups: ShareGroup[], t: ShareTarget): string => {
   return '';
 };
 const said = (c: JournalInput | undefined): string =>
-  tx(!c ? 'journal.off' : c === 'keep' ? 'journal.on' : c.notes.length ? 'journal.all' : 'journal.askNew');
+  !c
+    ? tx('journal.off')
+    : c === 'keep'
+      ? tx('journal.on')
+      : c.notes.length
+        ? tx('journal.all', { n: c.notes.length })
+        : tx('journal.askNew');
 
 /** Draws the boxes for what the picker holds now. */
 export function syncJournals(root: ParentNode, groups: ShareGroup[], targets: ShareTarget[]): void {
@@ -64,10 +70,14 @@ export function savedJournals(root: ParentNode, sent: string, shares: ShareView[
 }
 export const journalsNow = (root: ParentNode): string => state(root).value;
 
-/** A draft brought back: what it says is kept as it is must still be so on the server. */
+/** A draft brought back: what it keeps as it is must still be so on the server; turned on there meanwhile, it stays as it is there. */
 export function checkJournals(root: ParentNode, shares: ShareView[]): void {
   const is = choicesOf(shares);
-  state(root).value = JSON.stringify(Object.fromEntries(Object.entries(read(root)).filter(([id, c]) => c !== 'keep' || is[id])));
+  state(root).value = JSON.stringify(
+    Object.fromEntries(
+      Object.entries(read(root)).flatMap(([id, c]): [string, JournalInput][] => (is[id] ? [[id, 'keep']] : c === 'keep' ? [] : [[id, c]])),
+    ),
+  );
 }
 
 /** Asks, when a box is ticked, what of the notes already written goes with it; `changed` comes once it is settled. */
@@ -132,6 +142,11 @@ export function readers(d: Dream, list: ListView): ShareView[] {
     all = own.inbox || own.audience === 'private' ? [] : own.audience === 'some' ? own.shares : (list.own?.shares ?? []);
   return all.filter(s => s.journal);
 }
+/** Whether a note is read by someone this list does not know of: the shares changed elsewhere since it was read. */
+export const outdated = (d: Dream, list: ListView): boolean => {
+  const known = readers(d, list).map(s => s.id);
+  return !!d.own?.notes.some(n => n.readers?.some(id => !known.includes(id)));
+};
 /** Who will read a note written now. Plain text. */
 export const willRead = (to: ShareView[], alone: boolean): string => (alone ? tx('note.you') : tx('note.will', { names: namesOf(to) }));
 /** Who reads this note, and the button that changes it. */

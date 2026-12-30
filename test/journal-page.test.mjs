@@ -128,6 +128,17 @@ test('a page left open opens a note to those it named only, not to someone added
   );
   const n = (await call('jules', 'GET', '/list')).dreams[0].own.notes.find(x => x.text === 'Pour Fanny');
   assert.deepEqual(n.readers, ['m-fanny']);
+  // Read elsewhere by someone this page did not know of: it says so as soon as it hears of it.
+  await call('jules', 'PUT', `/dreams/${dream.id}/notes/${n.id}`, { alone: false, readers: ['PG'] });
+  await visit(`${site}/?i#d=${dream.id}`, '#noteTo');
+  const all = (await call('jules', 'GET', '/list')).own.shares.map(s => ({ kind: s.kind, id: s.id }));
+  await call('jules', 'PUT', '/list', { shares: all });
+  await visit(`${site}/?j#d=${dream.id}`, '#addNote');
+  await call('jules', 'PUT', '/list', { shares: all.map(s => ({ ...s, journal: { notes: [n.id] } })) });
+  const said =
+    await page(`const before = q('.note').textContent.includes('Tremblay'); q('#addStep input').value = 'Une étape'; q('#addStep button').click();
+    await until(() => [...document.querySelectorAll('.note small')].some(e => e.textContent.includes('Tremblay'))); return before`);
+  assert.equal(said, false);
   await call('jules', 'DELETE', `/dreams/${dream.id}/notes/${n.id}`);
 });
 

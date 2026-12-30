@@ -1,7 +1,7 @@
 // A dream's page: its picture, since when, its steps; for its owner, the journal, who sees it, and the day it comes true.
 import type { Dream, DreamInput, ListView, Photo } from '../../shared/api.ts';
 import { placeIn, type PhotoKind } from '../../shared/dream.ts';
-import { $, $$, app, busy, esc, toast, val } from './dom.ts';
+import { $, $$, app, busy, esc, oops, toast, val } from './dom.ts';
 import { dropHint, pastePhoto, put, takePhotos } from './drop.ts';
 import type { Draft } from './drafts.ts';
 import { fly } from './dandelion.ts';
@@ -12,13 +12,13 @@ import { Changed, dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
-import { noteReaders, readers, willRead } from './journal.ts';
+import { noteReaders, outdated, readers, willRead } from './journal.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { arrange, gallery } from './gallery.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
-import { addNote, changeSteps, href, keepNote, MINE, removeNote, update, type Place } from './store.ts';
+import { addNote, changeSteps, forgetList, href, keepNote, MINE, removeNote, see, update, type Place } from './store.ts';
 import { bindSteps, skip, steps as ways } from './trail.ts';
 import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
@@ -216,7 +216,16 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   if (!own) return;
   /** Draws the page again with the dream as the server has it now, unless it was left meanwhile; what is being typed stays. */
   function again(x: Dream): void {
-    if (location.hash === here) keeping(() => draw(p, x, list, nav, bar));
+    if (location.hash !== here) return;
+    keeping(() => draw(p, x, list, nav, bar));
+    if (secret || !outdated(x, list)) return;
+    // Read once more: the page must not say « only you » of a note that someone reads.
+    const mark = $('main').dataset.of;
+    forgetList();
+    void see(p).then(l => {
+      const now = l.dreams.find(y => y.id === x.id);
+      if (now && location.hash === here && $('main').dataset.of === mark) keeping(() => draw(p, now, l, nav, bar));
+    }, oops);
   }
   /** After a change of order, a credit, a photo removed: only the photos are drawn again, not what is being typed. */
   function arranged(x: Dream): void {
