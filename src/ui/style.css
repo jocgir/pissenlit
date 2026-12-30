@@ -1871,8 +1871,14 @@ main > p .lock {
   margin-inline-end: 5px;
   vertical-align: -2px;
 }
+#apart {
+  overflow-wrap: anywhere;
+}
 #apart:not(:empty) {
   margin-bottom: 18px;
+}
+#results + #apart:not(:empty) {
+  margin-top: 18px;
 }
 .veil :is(#app, #toast, dialog) {
   visibility: hidden;

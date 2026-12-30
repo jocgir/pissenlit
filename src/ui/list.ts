@@ -6,7 +6,7 @@ import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
 import { countSeeds, dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
-import { asGuests, gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
+import { asGuests, gardenLinks, gardenNotes, guestGardens, guestNotes } from './garden/extras.ts';
 import { mine, ofCat, onClose, theirs } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden, together } from './garden/source.ts';
 import { bindInbox, inbox } from './inbox.ts';
@@ -292,7 +292,14 @@ export async function viewList(p: Place): Promise<void> {
       return;
     }
   }
-  const o = await open(p, async x => (await Promise.all([see(x), aboutGarden(x)]))[0]);
+  let about: Promise<void> | undefined;
+  const o = await open(p, async x => {
+    const list = see(x);
+    if (!asSomeone(x)) return list;
+    about = aboutGarden(x);
+    // Closed, there is only a line to add: the list hardly waits for it.
+    return (await Promise.all([list, mine() ? about : Promise.race([about, list.then(() => new Promise(r => setTimeout(r, 300)))])]))[0];
+  });
   if (!o) return;
   const { list, bar, nav, who } = o,
     ds = together(list),
@@ -320,7 +327,18 @@ export async function viewList(p: Place): Promise<void> {
   const host = $('#results');
   drawResults(host, list, p);
   bindInbox(list);
-  if (asSomeone(p)) asGuests($('#apart'), p, who, list);
+  if (asSomeone(p)) {
+    const apart = $('#apart');
+    asGuests(apart, p, who, list);
+    if (!mine() && !apart.firstChild)
+      void about?.then(() => {
+        // Another page, or the garden opened since.
+        if (!apart.isConnected || mine()) return;
+        // Come late, it is said after the list: nothing that is being read moves.
+        host.after(apart);
+        asGuests(apart, p, who, list);
+      });
+  }
   if (p.kind === 'mine' && mine())
     void asTheyOpen(() =>
       inPlace(host, () => {
@@ -365,7 +383,7 @@ export async function viewCategory(at: Place, c: string): Promise<void> {
   else pageTitle(name);
   app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${guest ? '#shared' : href(p)}">‹ ${h(guest ? 'shared.title' : 'home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1><div class="row">${g && !seen ? gardenLinks(g) : ''}${
     p.kind === 'mine' ? `<a class="btn" href="#new&c=${encodeURIComponent(c)}">${h('home.addDream')}</a>` : ''
-  }</div></div>${secret && !seen ? '<div id="gNotes"></div>' : ''}${secret && seen ? `<p class="soft">${LOCKED()}${h('view.lockedWhere', { name: o.who, shared: tx('nav.shared') })}</p>` : ''}<div class="row between" id="order"></div><div id="results"></div></main>${footer()}`;
+  }</div></div>${secret && !seen ? '<div id="gNotes"></div>' : ''}${secret && seen ? `<p class="soft">${LOCKED()}${h('view.lockedWhere', { name: o.who, shared: tx('nav.shared') })}</p>${guestNotes(g!)}` : ''}<div class="row between" id="order"></div><div id="results"></div></main>${footer()}`;
   if (g && !seen) gardenNotes($('#gNotes'), g);
   const host = $('#results');
   const show = (all: Dream[]): void => {

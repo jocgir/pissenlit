@@ -233,7 +233,7 @@ const exact = `window.exact = async (s, photos) => {
 /** What is read of the category and of each of its dreams, as text and to the letter; one is on the category's page. */
 async function reading() {
   const out = await page(`${exact} await until(() => entry('Danser sous la pluie'));
-    return { h1: q('h1').textContent, order: q('#order').innerHTML, list: await exact('#results', 2), title: document.title };`);
+    return { h1: q('h1').textContent, wrong: [...document.querySelectorAll('main [role="alert"]')].map(e => e.innerText), order: q('#order').innerHTML, list: await exact('#results', 2), title: document.title };`);
   out.dreams = {};
   for (const [t, photos] of [
     ['Danser sous la pluie', 1],
@@ -271,6 +271,34 @@ test('the category and its dreams are to the letter what the guest reads on thei
     assert.doesNotMatch(d.is, /SECRET|Journal/i);
   }
   assert.doesNotMatch(mine.list, /Rêve effacé/);
+});
+
+test("what does not open is told as on the guest's page, without a button; a deleted one that does not is not", { skip }, async () => {
+  const both = async () => {
+    const wrong =
+      "await until(() => entry('Danser sous la pluie')); return [[...document.querySelectorAll('main [role=\"alert\"]')].map(e => e.innerText), document.querySelectorAll('main [role=\"alert\"] button').length, document.querySelectorAll('#results li, #results .list > *').length]";
+    await as('jules');
+    await preview('m-fanny');
+    const mine = await page("q('#apart .tile').click(); " + wrong);
+    await as('fanny');
+    await goTo('g=' + G.hers.id, '#gPass');
+    return [mine, await page(enter(HERS) + wrong)];
+  };
+  const change = (id, by) => app.sql('DB', `UPDATE dream_garden_entries SET version=version+${by} WHERE id='${id}'`);
+  change(E.gone, 7);
+  change(E.quiet, 7);
+  try {
+    const [mine, theirs] = await both();
+    assert.deepEqual(mine, theirs);
+    assert.deepEqual([mine[0].length, mine[1]], [1, 0]);
+    assert.match(mine[0][0], /^1 entrée ne s'ouvre pas/);
+    change(E.quiet, -7);
+    const [now, then] = await both();
+    assert.deepEqual([now, then[0]], [then, []]);
+  } finally {
+    app.sql('DB', `UPDATE dream_garden_entries SET version=1 WHERE id='${E.quiet}'`);
+    change(E.gone, -7);
+  }
 });
 
 test('the garden open: theirs, apart from the list, and those they were invited to; of the others, nothing', { skip }, async () => {
@@ -413,7 +441,7 @@ test('nothing open to them is said when it is sure, and only then', { skip }, as
   assert.equal(await apart(), '');
   await preview('m-fanny');
   assert.match(await apart(), /Sous la pluie/);
-  app.sql('PL', "INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny')");
+  app.sql('PL', "INSERT INTO partners (member_id,partner_id) VALUES ('m-jules','m-fanny'), ('m-jules2','m-max2')");
   // The invitation is over.
   app.sql('DB', `UPDATE dream_garden_guests SET expires='2026-01-01T00:00:00.000Z' WHERE garden='${G.wait.id}'`);
   await preview('m-fanny');
@@ -453,4 +481,155 @@ test('on a phone, in every language, light and dark; the keyboard is where the b
   });
   await page("location.hash = 'as=m-fanny'; await until(() => q('#apart .tile img')?.src.startsWith('blob:')); scrollTo(0, 0)");
   await shot('08-sombre');
+});
+
+/** Whether anything of the garden is left anywhere on the page. */
+const clean = async what =>
+  assert.doesNotMatch(
+    await page(`await settled(); return ${all}`),
+    /Sous la pluie|Danser|siffler|Dormir dans|Le grand saut|blob:|garden(:|%3A)/,
+    what,
+  );
+/** Later, for the page: what it read is no longer fresh. */
+const LATER = 'const clock = Date.now; Date.now = () => clock() + 25_000;';
+
+test('closed by its delay, or when signing out, nothing is left; nor by an answer that comes after', { skip }, async () => {
+  const delay = `localStorage.setItem('pissenlit-garden-delay', '5'); dispatchEvent(new StorageEvent('storage', { key: 'pissenlit-garden-delay' }));
+    const real = Date.now; Date.now = () => real() + 6 * 60_000; dispatchEvent(new Event('wheel')); Date.now = real;`;
+  for (const where of ['home', 'category', 'dream']) {
+    await preview('m-fanny');
+    if (where !== 'home') await page("q('#apart .tile').click(); await until(() => entry('Danser sous la pluie'))");
+    if (where === 'dream') await page("entry('Danser sous la pluie').click(); await until(() => q('.dream')); await settled()");
+    await page(`${delay} await until(() => !q('[data-shut]'))`);
+    await clean(where);
+  }
+  // A photo on its way.
+  await goTo('as=m-fanny', '#apart .btn');
+  await page(`hold('/photos/'); q('#apart .btn').click(); await until(() => q('dialog #gPass')); ${enter(PASS)} await until(() => q('#apart .tile')); await asked('/photos/');
+    q('[data-shut]').click(); await until(() => q('#apart .btn')); free('/photos/'); await wait(100)`);
+  await clean('photo');
+  // Who is who, for one person, while another one is looked at; then once closed.
+  for (const then of [
+    "location.hash = 'as=m-autre'; await until(() => q('.seeing') && location.hash === '#as=m-autre')",
+    "q('[data-shut]').click()",
+  ]) {
+    await goTo('as=m-fanny2', '#apart .btn');
+    await page(
+      `hold('/partners'); q('#apart .btn').click(); await until(() => q('dialog #gPass')); ${enter(PASS)} await asked('/partners'); ${then}; await wait(100); free('/partners'); await wait(100)`,
+    );
+    await clean(then);
+  }
+});
+
+test('a place joined since is not denied', { skip }, async () => {
+  await preview('m-fanny2');
+  assert.match(await apart(), /Sous la pluie/);
+  app.sql('PL', "INSERT INTO groups (id,name,created,created_by) VALUES ('PZ','Club',datetime('now'),'acc-jules')");
+  app.sql(
+    'PL',
+    "INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES ('m-jules3','PZ','Jules','jules@exemple.test',NULL,1,1,0,datetime('now')), ('m-fanny3','PZ','Fanny C.','fanny@exemple.test',NULL,0,1,0,datetime('now'))",
+  );
+  await page(
+    `${LATER} location.hash = ''; await until(() => q('.to-who')); await settled(); location.hash = 'as=m-fanny3'; await until(() => q('.seeing')?.innerText.includes('Fanny C.')); await settled()`,
+  );
+  assert.match(await apart(), /ouvertes à Fanny C\. .*Sous la pluie/);
+  // Without an answer, nothing is denied either.
+  await goTo('as=m-fanny3', '#apart .btn');
+  await page(`const f = window.fetch; window.fetch = (u, o) => String(u).endsWith('/partners') ? Promise.reject(new TypeError('cut')) : f(u, o);
+    q('#apart .btn').click(); await until(() => q('dialog #gPass')); ${enter(PASS)} await until(() => q('[data-shut]') && !q('dialog') && q('#results > *') && !q('#apart button')); await settled()`);
+  assert.equal(await apart(), '');
+});
+
+test('the preview does not wait for my own list: the line comes after, and moves nothing', { skip }, async () => {
+  const slow = `const f = window.fetch; let go; const till = new Promise(r => (go = r)); window.fetch = async (u, o) => { if (String(u).endsWith('/api/list')) await till; return f(u, o); };`;
+  await goTo('shared', 'main');
+  const r = await page(`await settled(); ${slow} location.hash = 'as=m-fanny'; await until(() => q('.seeing') && q('#results .tile'));
+    const before = q('#apart').innerHTML, tile = q('#results .tile'), at = tile.getBoundingClientRect().top; tile.focus({ preventScroll: true });
+    go(); await until(() => q('#apart .btn')); return [before, tile.isConnected && tile.getBoundingClientRect().top - at, document.activeElement === tile, scrollY]`);
+  assert.deepEqual(r, ['', 0, true, 0]);
+  // On another page meanwhile, nothing comes.
+  await goTo('shared', 'main');
+  const n = await page(
+    `await settled(); ${slow} location.hash = 'as=m-fanny'; await until(() => q('#results .tile')); location.hash = 'as=link'; await until(() => location.hash === '#as=link' && !q('#apart') && q('main')); go(); await settled(); return document.querySelectorAll('#apart, .notice').length`,
+  );
+  assert.equal(n, 0);
+});
+
+test('hidden on another device, the garden is no longer spoken of once the list is read again', { skip }, async () => {
+  await goTo('as=m-fanny', '#apart .btn');
+  await J.call('PUT', '/list', { hideGarden: true });
+  try {
+    await page(`${LATER} location.hash = 'as=m-max'; await until(() => q('.seeing')?.innerText.includes('Max')); await settled()`);
+    assert.equal(await apart(), '');
+  } finally {
+    await J.call('PUT', '/list', { hideGarden: false });
+  }
+});
+
+test('ended on another device while going from one dream to the next, the dream goes', { skip }, async () => {
+  await preview('m-fanny');
+  await page("q('#apart .tile').click(); (await until(() => entry('Danser sous la pluie'))).click(); await until(() => q('.dream'))");
+  app.sql('DB', `UPDATE dream_garden_guests SET ended='2026-01-01T00:00:00.000Z' WHERE garden='${G.hers.id}'`);
+  try {
+    await page(`${LATER} q('[data-way="1"]').click(); await until(() => q('main .card h1'))`);
+    assert.doesNotMatch(await page('return document.body.innerText'), /siffler|Danser|Sous la pluie/);
+  } finally {
+    app.sql('DB', `UPDATE dream_garden_guests SET ended=NULL WHERE garden='${G.hers.id}'`);
+  }
+});
+
+test('a long name without a space keeps to the page', { skip }, async () => {
+  const name = 'M'.repeat(40);
+  for (const g of [G.wait, G.hers]) {
+    await g.load();
+    await g.describe({ name, drawing: 'sprout' });
+  }
+  await preview('m-fanny');
+  const r =
+    await page(`const w = () => document.documentElement.scrollWidth, home = w(); q('#apart .tile').click(); await until(() => entry('Danser sous la pluie')); const c = w();
+    entry('Danser sous la pluie').click(); await until(() => q('.dream')); return [home, c, w()]`);
+  assert.deepEqual(r, [375, 375, 375]);
+});
+
+test('whom it is open to is changed here: the preview follows at once, and affirms nothing without an answer', { skip }, async () => {
+  /** On the page of one of them that says whom it is open to; the clock stands still, so that nothing is read again for its age. */
+  const at = (name, then) =>
+      page(`window.confirm = () => true; window.still ??= Date.now(); Date.now = () => still;
+    location.hash = ''; const tile = await until(() => [...document.querySelectorAll('#results .tile')].find(e => e.innerText.includes(${JSON.stringify(name)})));
+    location.hash = 'garden=' + new URLSearchParams(tile.hash.slice(1)).get('c') + '&step=guest'; await until(() => q('#gGuest .btn')); ${then}`),
+    see = async () => {
+      await page("location.hash = 'as=m-max'; await until(() => q('.seeing') && q('#apart')); await settled()");
+      return apart();
+    };
+  await preview('m-max');
+  assert.match(await apart(), /Carnet de Max .*1 rêve/);
+  await at('Carnet de Max', "q('#gInviteAgain').click(); await until(() => q('#gGiven'))");
+  assert.match(await see(), /^Verrouillée · Carnet de Max · Max a une invitation/);
+  await at('Carnet de Max', "q('#gEnd').click(); await until(() => q('[data-partner]'))");
+  assert.equal(await see(), "Aucune de vos catégories verrouillées n'est ouverte à Max.");
+  // A first invitation, to the partner that he is.
+  const first = "[...document.querySelectorAll('[data-partner]')].find(b => b.innerText.includes('Max')).click();";
+  await at('À personne', `${first} await until(() => q('#gGiven'))`);
+  assert.match(await see(), /^Verrouillée · À personne · Max a une invitation/);
+  await at('À personne', "q('#gEnd').click(); await until(() => q('[data-partner]'))");
+  assert.match(await see(), /^Aucune/);
+  // Made, but its answer is lost: what follows is read, and when that does not answer either, nothing is said.
+  await at(
+    'À personne',
+    `const f = window.fetch; window.cut = /[/]guest$/; window.fetch = async (u, o) => { const r = await f(u, o); if (!cut?.test(String(u))) return r; window.lost = true; throw new TypeError('cut'); };
+    ${first} await until(() => window.lost); await settled(); cut = /[/]ring$/`,
+  );
+  assert.equal(await see(), '');
+  await page("cut = null; location.hash = ''; await until(() => q('.to-who'))");
+  assert.match(await see(), /^Verrouillée · À personne · Max a une invitation/);
+});
+
+test('signed out by its button, nothing is left', { skip }, async () => {
+  await preview('m-fanny');
+  await page(
+    "q('#apart .tile').click(); await until(() => entry('Danser sous la pluie')); hold('/auth'); q('[data-signout]').click(); await wait(100)",
+  );
+  assert.doesNotMatch(await page(`return ${all}`), /Danser|siffler|blob:/);
+  await page("free('/auth'); await until(() => !q('.seeing'))");
+  await clean('signed out');
 });

@@ -48,7 +48,7 @@ function asTheirs(p: Place & { kind: 'as' }, list: ListView): ListView | null {
 
 /** How long a list read is used again as is: moving from page to page is instant, and another device's changes come soon. */
 const FRESH = 20_000;
-let kept: { path: string; at: number; list: ListView } | null = null;
+let kept: { path: string; at: number; list: ListView; asked: number } | null = null;
 /** The one being read. Forgotten meanwhile, its answer is not kept. */
 let asking: { path: string; at: number; list: Promise<ListView> } | null = null;
 /** How long its answer is waited for by whoever asks for the same; then it is asked again. And how long at most, in ms. */
@@ -87,6 +87,7 @@ export async function load(p: Exclude<Place, { kind: 'garden' }>): Promise<ListV
 }
 /** `wanted`: whether its answer is still to be kept. */
 async function ask(path: string, wanted: () => boolean): Promise<ListView> {
+  const asked = Date.now();
   for (let i = 0; ; i++) {
     const { over } = writes;
     let list: ListView;
@@ -103,7 +104,7 @@ async function ask(path: string, wanted: () => boolean): Promise<ListView> {
     // Something was changed from here meanwhile: this may be from before, and it is not put over what the change gave.
     if (over !== writes.over && i < 3 && wanted()) continue;
     if (list.own) owns = { at: Date.now(), garden: list.own.garden };
-    if (wanted()) kept = { path, at: over === writes.over ? Date.now() : 0, list };
+    if (wanted()) kept = { path, at: over === writes.over ? Date.now() : 0, list, asked };
     return list;
   }
 }
@@ -111,16 +112,18 @@ async function ask(path: string, wanted: () => boolean): Promise<ListView> {
 const SHORTLY = 300_000;
 /**
  * What « See as… » is to know of my garden besides that list. Open: whom each category is open to now. Closed: whether there is
- * one to speak of, which my own list says; asked for as it always is, and only when it was not read lately.
+ * one to speak of, which my own list says; asked for as it always is, when it is no longer fresh. After `see`, whose list it is about.
  */
 export async function aboutGarden(p: Place): Promise<void> {
   if (!asSomeone(p)) return;
   await fresh();
-  if (mine()) await learn(p.id);
-  else if (!owns || Date.now() - owns.at > SHORTLY) await ask('/list', () => false).catch(() => {});
+  if (mine()) {
+    const path = pathOf(p);
+    await learn(p.id, asking?.path === path ? asking.at : kept?.path === path ? kept.asked : Date.now());
+  } else if (!owns || Date.now() - owns.at > FRESH) await ask('/list', () => false).catch(() => {});
 }
 /** Whether I have a garden, closed, that may be spoken of: hidden, nothing says that there is one. */
-export const closedGarden = (): boolean => !mine() && !!owns?.garden && !owns.garden.hidden;
+export const closedGarden = (): boolean => !mine() && !!owns?.garden && !owns.garden.hidden && Date.now() - owns.at <= FRESH;
 /** A list as it was last read, however long ago, to show at once what is then read again (behind); null when there is none. */
 export function already(p: Place): ListView | null {
   if (p.kind === 'garden') {

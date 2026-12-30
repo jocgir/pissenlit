@@ -10,29 +10,41 @@ import type { Garden } from './vault.ts';
 
 /** The places in my groups of those who may be invited by name, person by person: all of each one's. */
 let people: { at: number; ids: string[][] } | null = null;
-const LONG = 300_000;
+/** What says that two places are not the same person's must not be from before this: they may have joined another group since. */
+let due = 0;
 onClose(() => {
   people = null;
+  due = 0;
 });
 /** A guest by name who still has a way in, or an invitation; no longer in my groups, they have no name and see nothing. */
 const named = (u: GardenGuest): boolean => !u.byMail && !!u.name && u.state !== 'ended';
 
-/** Asks who is who when the ids alone do not tell, as the page that opens a category to someone does, and only once mine are open. */
-export async function learn(id: string): Promise<void> {
+/**
+ * Asks who is who when the ids alone do not tell, as the page that opens a category to someone does, and only once mine are open.
+ * `since`: when the list that is shown was asked for; no older answer is good enough.
+ */
+export async function learn(id: string, since: number): Promise<void> {
   const all = ring();
-  if (!all || id.startsWith(GUEST) || (people && Date.now() - people.at < LONG)) return;
+  if (!all || id.startsWith(GUEST)) return;
+  if (all.doubtful) await all.read().catch(() => {});
+  if (ring() !== all) return;
+  due = Math.max(due, since, all.told);
+  if (people && people.at >= due) return;
   if ([...all.guests.values()].every(u => !named(u) || u.member === id)) return;
-  const ids = await api<PartnerView[]>('GET', '/partners').then(
-    l => l.map(p => p.ids),
-    () => null,
-  );
-  if (ring() === all) people = ids && { at: Date.now(), ids };
+  const at = Date.now(),
+    ids = await api<PartnerView[]>('GET', '/partners').then(
+      l => l.map(p => p.ids),
+      () => null,
+    );
+  // Without an answer, what was known to be the same person still is; nothing is denied from it (due).
+  if (ids && ring() === all && (people?.at ?? 0) <= at) people = { at, ids };
 }
 /** Whether two places are the same person's; null when nothing tells. */
 function same(a: string, b: string): boolean | null {
   if (a === b) return true;
   const its = people?.ids.find(l => l.includes(a) || l.includes(b));
-  return its ? its.includes(a) && its.includes(b) : null;
+  if (its?.includes(a) && its.includes(b)) return true;
+  return its && people!.at >= due ? false : null;
 }
 
 export interface SeenBy {
@@ -50,6 +62,10 @@ export function seenBy(id: string): SeenBy | null {
   if (!all) return null;
   const out: SeenBy = { open: [], waiting: [], mail: false, none: !id.startsWith(GUEST) && !all.broken };
   for (const g of all.all) {
+    if (!all.sure(g.id)) {
+      out.none = false;
+      continue;
+    }
     const u = all.guests.get(g.id);
     if (!u || u.state === 'ended') continue;
     if (u.byMail) {

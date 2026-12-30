@@ -199,6 +199,12 @@ async function check(p: Place, id: string, nav: string, bar: string): Promise<vo
   for (; still(); await new Promise(r => setTimeout(r, AGAIN))) {
     const l = already(p),
       d = l?.dreams.find(x => x.id === id);
+    // No longer open to the person whose eyes these are: as on their own page, it goes.
+    if (!l && p.kind === 'as' && p.of && onPage?.d.id === id) {
+      hush();
+      document.title = tx('layout.appName');
+      return void redraw();
+    }
     // Changed from here meanwhile, in a way that the list is to be read again for: the page has the answer.
     if (!l || !onPage || onPage.d.id !== id) return;
     if (!d) {
@@ -265,7 +271,8 @@ export async function viewDream(from: Place, id: string): Promise<void> {
   if (p.kind === 'as') {
     // What is being typed on my own page of it stays there.
     draw(p, d, o.list, o.nav, o.bar);
-    return then();
+    then();
+    return photosBad(d);
   }
   const here = location.hash,
     credited = typedOn(d).cPhoto,
@@ -281,7 +288,12 @@ export async function viewDream(from: Place, id: string): Promise<void> {
   }
   const credit = photosShown(d).findIndex(x => x.id === typedOn(d).cPhoto);
   if (credit >= 0) $$('#arrange [data-do="credit"]')[credit]?.click();
-  if (!(await decryptOf(id, [...d.photos, ...memories(d)])) && garden() && here === location.hash) toast(tx('garden.photoBad'), 5000, true);
+  await photosBad(d, here);
+}
+/** Says when photos of a locked dream do not open, once all were tried. */
+async function photosBad(d: Dream, here = location.hash): Promise<void> {
+  if (!(await decryptOf(d.id, [...d.photos, ...memories(d)])) && garden() && here === location.hash)
+    toast(tx('garden.photoBad'), 5000, true);
 }
 
 /** Its title, since when, why, and what is chosen of it; its owner touches each to change it. */

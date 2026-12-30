@@ -38,6 +38,12 @@ export const manageAt = (g: Garden): string =>
   !g.owner ? '#garden=' + g.id : ring()!.others.length ? '#garden=' + encodeURIComponent(catOf(g)) : '#garden';
 export const gardenLinks = (g: Garden): string => `<a class="btn ghost" href="${manageAt(g)}">${h('garden.manage')}</a>`;
 
+/** What a guest is told of one that does not open whole, as « See as… » shows it to its owner: nothing to press. */
+export const guestNotes = (g: Garden): string =>
+  [g.wrong.index && h('garden.indexBad'), g.lostToGuest && h('garden.lost', { n: g.lostToGuest }), g.wrong.older && h('garden.older')]
+    .filter(Boolean)
+    .map(t => `<div class="notice mt" role="alert">${t}</div>`)
+    .join('');
 export function gardenNotes(host: HTMLElement, g: Garden): void {
   const { lost, index, older } = g.wrong,
     button = (id: string, label: string): string =>
