@@ -92,7 +92,7 @@ export async function insertTime(env: Env, d: DreamRow, b: Body): Promise<void> 
  */
 export const stillSo = (env: Env, d: DreamRow, first: boolean, undone: boolean): D1PreparedStatement =>
   env.DB.prepare(`SELECT CASE WHEN (?3=0 OR EXISTS (SELECT 1 FROM dreams WHERE id=?1 AND first_time IS ?2))
-    AND (?4=0 OR NOT EXISTS (SELECT 1 FROM dream_times WHERE dream_id=?1)) THEN 1 ELSE json('changed ' || ?1) END`).bind(
+    AND (?4=0 OR NOT EXISTS (SELECT 1 FROM dream_times t JOIN dreams d ON d.id=t.dream_id WHERE d.id=?1 AND d.status='done')) THEN 1 ELSE json('changed ' || ?1) END`).bind(
     d.id,
     d.first_time,
     first ? 1 : 0,

@@ -31,7 +31,7 @@ function keeping(redraw: () => void): void {
     alone = $<HTMLInputElement>('#noteAlone')?.checked;
   redraw();
   // Never back to « others read it » behind one's back.
-  if (alone && $('#noteAlone')) $('#noteAlone').click();
+  if (alone && $('#noteAlone') && !$<HTMLInputElement>('#noteAlone').checked) $('#noteAlone').click();
   for (const [id, v] of typed) {
     const e = $<HTMLInputElement>(`#${id} :is(input, textarea)`);
     if (e) e.value = v;
@@ -387,8 +387,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       const t = d.times.find(x => x.id === b.dataset.timeDrop)!;
       if (confirm(tx('time.removeAsk', { when: timeName(t), n: t.photos.length })))
         void busy(b, async () => {
-          const x = await dropTime(d.id, t.id);
-          keeping(() => again(x));
+          again(await dropTime(d.id, t.id));
         });
     };
   // The one that was asked when the garden closed.

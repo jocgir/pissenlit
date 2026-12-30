@@ -220,6 +220,8 @@ function patched(c: Content, b: DreamInput): Content {
 }
 /** Whether `b` says something of the first time a dream came true. */
 const ofFirst = (b: DreamInput): boolean => b.doneOn !== undefined || b.thanks !== undefined || b.memory !== undefined;
+/** Whether `b` names the time it speaks of, and another is now in its place: never written over, even when asked to. */
+const replaced = (is: Dream, b: DreamInput): boolean => ofFirst(b) && b.first !== undefined && b.first !== is.first;
 /** Whether another device changed the very fields that `b` changes, since `base` was read, or put another time in the first's place. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (ofFirst(b) && is.first !== base.first) ||
@@ -270,9 +272,10 @@ export const update = (id: string, b: DreamInput, base?: Dream): Promise<Dream> 
   doing(holder(id), async g =>
     toDream(
       await change(g, id, e => {
-        const several = !!b.status && b.status !== 'done' && !!e.content.times?.length;
+        const is = toDream(e, g),
+          several = !!b.status && b.status !== 'done' && is.status === 'done' && !!e.content.times?.length;
         // Come true again on another device: it is not taken back with all of its times.
-        if (several || (base && clash(toDream(e, g), b, base))) throw new Changed(toDream(e, g));
+        if (several || replaced(is, b) || (base && clash(is, b, base))) throw new Changed(is);
         return { what: patched(e.content, b), shots: shotsOf(e.content) };
       }),
       g,
@@ -495,7 +498,7 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
     for (let i = 1; ; i++) {
       const d = (await inClear()).find(x => x.id === id);
       if (!d) throw new Error(tx('dream.gone'));
-      if (b.first !== undefined && ofFirst(b) && b.first !== d.first) throw new Changed(d);
+      if (replaced(d, b)) throw new Changed(d);
       const from = fromDream(d);
       // Nothing of it may be cut short by what the garden makes sure of.
       const cut = (a: { source: string | null }, c?: Credit): boolean => a.source !== (c?.source ?? null);
@@ -544,7 +547,8 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     const e = from.entries.get(id),
       to = ofCat(b.category!);
     if (!e || !to) throw new Changed(null);
-    if (base && clash(toDream(e, from), b, base)) throw new Changed(toDream(e, from));
+    const is = toDream(e, from);
+    if (replaced(is, b) || (base && clash(is, b, base))) throw new Changed(is);
     const shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
     // Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
@@ -584,7 +588,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
     const e = g.entries.get(id);
     if (!e) throw new Changed(null);
     const was = toDream(e, g);
-    if (base && clash(was, b, base)) throw new Changed(was);
+    if (replaced(was, b) || (base && clash(was, b, base))) throw new Changed(was);
     const // Every field, so that all of it is as the server will keep it.
       c = {
         ...patched(e.content, { ...was, times: undefined, category: undefined, custom: null, ...b }),

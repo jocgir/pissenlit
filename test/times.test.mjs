@@ -255,6 +255,10 @@ test('a new dream may come with all its times, as one out of a locked category d
     ['~2021-03', 'deux', 0],
     ['2020-05-04', 'un', 0],
   ]);
+  // Not done, as one taken back could be: it may still change, and be done again.
+  const { id } = await plant('Repris', { times, status: 'ongoing' });
+  assert.equal((await ok('PUT', '/dreams/' + id, { status: 'planned' })).status, 'planned');
+  assert.equal((await ok('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020' })).times.length, 3);
   await no(400, 'dream.bad', 'POST', '/dreams', { title: 'x', category: 'joy', since: { kind: 'unknown' }, times });
   await no(400, 'dream.bad', 'POST', '/dreams', {
     title: 'x',
