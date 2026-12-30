@@ -2,6 +2,7 @@
 // becomes of it in the address, the browser and the network, and each way to accept. Run: npm test
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
 import './keys.mjs';
 import { startApp } from './server.mjs';
@@ -55,6 +56,7 @@ const faceId = async (options = {}) => {
   });
   return {
     keys: async () => (await cdp('WebAuthn.getCredentials', { authenticatorId })).credentials,
+    set: yes => cdp('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: yes }),
     gone: () => cdp('WebAuthn.removeVirtualAuthenticator', { authenticatorId }),
   };
 };
@@ -239,7 +241,7 @@ test('without a garden: Face ID is enough, under a name that says whose garden i
       await until(() => q('#gKey') && !q('#gKeyBox').hidden); const pass = !!q('#gPass'); q('#gKey').click(); ${READS} return { at, pass, add: !!q('a[href^="#new"]') }`);
     assert.deepEqual(r, { at: `#g=${g.id}`, pass: false, add: false });
     const [key] = await face.keys();
-    assert.match(key.userName, /Jules/);
+    assert.equal(key.userName, 'Pissenlit – Garden · Jules');
     assert.doesNotMatch(key.userName, /\d:\d\d|exemple|Danser/);
     const v = await view();
     assert.deepEqual([v.pass, v.mine, v.devices.length], [null, null, 1]);
@@ -401,5 +403,74 @@ test('on a phone, light and dark, in every language: nothing out of the page', {
   } finally {
     await cdp('Emulation.setEmulatedMedia', { features: [] });
     await cdp('Network.deleteCookies', { name: 'lang', url: site });
+  }
+});
+
+test('the garden’s passkeys, their help and what is said before one is made: whole on a phone, in every language', {
+  skip,
+}, async () => {
+  const shot = async name => {
+    if (!process.env.SHOTS) return;
+    const { data } = await cdp('Page.captureScreenshot');
+    writeFileSync(`${process.env.SHOTS}/${name}.png`, data, 'base64');
+  };
+  const speak = lang => cdp('Network.setCookie', { name: 'lang', value: lang, url: site }),
+    top = "scrollTo(0, q('#gDevices').getBoundingClientRect().top + scrollY - 10); await wait(100);",
+    scale = deviceScaleFactor => cdp('Emulation.setDeviceMetricsOverride', { width: 375, height: 1100, deviceScaleFactor, mobile: false });
+  const paper = value => cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value }] });
+  await paper('light');
+  await as('jules');
+  await speak('fr');
+  if (process.env.SHOTS) await scale(2);
+  let face;
+  try {
+    // One that its password manager copies elsewhere, then one that says nothing of it.
+    for (const synced of [true, false]) {
+      face = await faceId({ defaultBackupEligibility: synced, defaultBackupState: synced });
+      await visit(`${site}/#garden`, '#gOpen');
+      await page(`${enter(PASS)} await until(() => q('#gDevicePass')); ${top}`);
+      if (synced) await shot('1-avant-de-creer');
+      await page(`type('#gDevicePass', ${JSON.stringify(PASS)}); q('#gDevice .btn').click(); await until(() => q('#gDeviceName')); ${top}`);
+      if (synced) await shot('2-nommer');
+      await page(`q('#gDevice .btn').click(); await until(() => document.querySelectorAll('[data-device]').length === ${synced ? 1 : 2})`);
+      const [{ userName }] = await face.keys();
+      assert.match(userName, synced ? /^Pissenlit – Jardin$/ : /^Pissenlit – Jardin, .*\d/, 'the second one has its time');
+      if (synced) await face.gone();
+    }
+    await page(`q('#toast').classList.remove('on'); ${top}`);
+    await shot('3-liste');
+    await page(`q('#gKeyHelp').open = true; q('#gKeyHelp').scrollIntoView({ block: 'center' }); await wait(100)`);
+    await shot('4-aide');
+    await page(`q('[data-shut]').click(); await until(() => q('#gKey')?.checkVisibility()); scrollTo(0, 0); await wait(100)`);
+    await shot('5-ouvrir');
+    // Else it opens by itself, sometimes before the page is looked at.
+    await face.set(false);
+    for (const lang of LANGS) {
+      await speak(lang);
+      await visit(`${site}/?${lang}#garden`, '#gOpen');
+      await page(`${enter(PASS)} await until(() => q('#gKeyHelp')); q('#gKeyHelp').open = true`);
+      await isSound(`the passkeys, ${lang}`);
+    }
+    const { link } = await invite();
+    await as('fanny');
+    for (const lang of LANGS) {
+      await speak(lang);
+      await visit(link.replace('/#', `/?${lang}#`), '#gWithKey');
+      await isSound(`before accepting, ${lang}`);
+      if (lang === 'fr') await shot('6-invitee');
+    }
+    await paper('dark');
+    await speak('fr');
+    await visit(link, '#gWithKey');
+    await shot('6b-invitee-sombre');
+    await as('jules');
+    await visit(`${site}/#garden`, '#gOpen');
+    await page(`${enter(PASS)} await until(() => q('#gKeyHelp')); q('#gKeyHelp').open = true; ${top}`);
+    await shot('3b-liste-sombre');
+  } finally {
+    await cdp('Emulation.setEmulatedMedia', { features: [] });
+    await cdp('Network.deleteCookies', { name: 'lang', url: site });
+    await scale(1);
+    await face?.gone();
   }
 });

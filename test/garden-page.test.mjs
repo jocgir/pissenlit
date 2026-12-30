@@ -689,3 +689,64 @@ test('the page left while the device asks: nothing is turned on, and the garden 
     await face.gone();
   }
 });
+
+test('the garden’s passkey is told from the account’s: said before it is made, and by its name', { skip }, async () => {
+  const face = await faceId();
+  // The first category has a name of its own: no password manager is told of it.
+  await (await now()).describe({ name: 'Danser sous la pluie' });
+  try {
+    const r = await page(`window.made = []; const real = navigator.credentials.create.bind(navigator.credentials);
+      navigator.credentials.create = o => { made.push([o.publicKey.rp.name, o.publicKey.user.name, o.publicKey.user.displayName, o.publicKey.rp.id]); return real(o); };
+      location.hash = 'garden'; await until(() => q('#gDevicePass')); const before = q('#gDevices').innerText, link = q('#gDevices a').getAttribute('href');
+      ${turnOn()} return { before, link, made, suggested, help: q('#gKeyHelp').textContent, list: q('#gDevices').innerText }`);
+    assert.match(r.before, /“Pissenlit – Garden”.*new item.*DesCaps/s);
+    assert.equal(r.link, '#account');
+    assert.deepEqual(r.made, [['Pissenlit – Garden', 'Pissenlit – Garden', 'Pissenlit – Garden', 'localhost']]);
+    assert.match(r.suggested, /^Made on /, 'where it was made, not the only place it is for');
+    assert.match(r.help, /localhost.*“Pissenlit – Garden”.*“Pissenlit” or “My garden”.*descaps\.ca/s);
+    assert.doesNotMatch(r.list, /Synced/, 'not known: nothing is said');
+  } finally {
+    await (await now()).describe({ name: null });
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
+
+test('a synced passkey says so in the list, and an older page still reads its name', { skip }, async () => {
+  const face = await faceId({ defaultBackupEligibility: true, defaultBackupState: true });
+  try {
+    const r = await page(
+      `${turnOn()} const row = q('[data-device]').parentElement; return [row.querySelector('b').textContent, row.innerText]`,
+    );
+    assert.equal(r[0], 'Mon appareil');
+    assert.match(r[1], /Synced/);
+    const [d] = await (await now()).devices();
+    assert.deepEqual([d.name, d.synced], ['Mon appareil', true]);
+  } finally {
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
+
+test('a passkey made under the older name still opens, and is named again once, whatever the browser answers', { skip }, async () => {
+  const face = await faceId();
+  const open = `q('[data-shut]').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden); q('#gKey').click(); await until(() => q('[data-shut]')); await wait(100);`;
+  try {
+    // As they were made before: « Pissenlit », and « My garden ».
+    const r = await page(`const real = navigator.credentials.create.bind(navigator.credentials);
+      navigator.credentials.create = o => { o.publicKey.rp.name = 'Pissenlit'; o.publicKey.user.name = o.publicKey.user.displayName = 'My garden'; window.id = o.publicKey.user.id; return real(o); };
+      ${turnOn()} localStorage.removeItem('pissenlit-key-names');
+      window.sent = []; const signal = PublicKeyCredential.signalCurrentUserDetails?.bind(PublicKeyCredential);
+      PublicKeyCredential.signalCurrentUserDetails = async o => { sent.push(o); await signal?.(o); throw new Error('no'); };
+      for (const f of ['signalUnknownCredential', 'signalAllAcceptedCredentials']) PublicKeyCredential[f] = async () => { sent.push(f); };
+      ${open} ${open} const first = [...sent];
+      localStorage.removeItem('pissenlit-key-names'); PublicKeyCredential.signalCurrentUserDetails = () => new Promise(() => {}); ${open}
+      delete PublicKeyCredential.signalCurrentUserDetails; localStorage.removeItem('pissenlit-key-names'); ${open}
+      return { first, id: btoa(String.fromCharCode(...id)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '') }`);
+    assert.deepEqual(r.first, [{ rpId: 'localhost', userId: r.id, name: 'Pissenlit – Garden', displayName: 'Pissenlit – Garden' }]);
+    assert.equal((await face.keys()).length, 1, 'renamed, never taken away');
+  } finally {
+    await (await now()).removeDevice((await slots())[0].id);
+    await face.gone();
+  }
+});
