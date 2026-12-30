@@ -16,6 +16,7 @@ import { newCode, readCode, Unopened, weakness } from './crypto.ts';
 import { deviceButton, wireDevice } from './device.ts';
 import { drawCategory, drawManage, drawTheirKeys } from './manage.ts';
 import { attempt, cameFrom, catOf, closeGarden, garden, isOpen, mine, nameOf, ofCat, opened, ring, theirs, waits, whoOf } from './open.ts';
+import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { acceptInvite, changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
@@ -27,17 +28,13 @@ export const frame = (title: string, inner: string, shows = false): string =>
   `${top(navLinks(known()))}<main class="wrap narrow garden" ${shows ? 'data-garden' : ''}><h1>${title}</h1>${inner}</main>${footer()}`;
 /** A field for a passphrase. The hidden name keeps a password manager from taking it for the account's password. */
 export const passField = (id: string, label: MessageKey, fresh = false): string =>
-  `<label class="f" for="${id}">${h(label)}</label><input type="password" id="${id}" required maxlength="500" autocomplete="${fresh ? 'new-password' : 'current-password'}" autocapitalize="none" spellcheck="false">`;
+  `<label class="f" for="${id}">${h(label)}</label><input type="password" id="${id}" ${SECRET} required maxlength="500" autocomplete="${fresh ? 'new-password' : 'current-password'}" autocapitalize="none" spellcheck="false">`;
+/** A form with some `passField`, and the box that shows them. */
 export const passForm = (id: string, inner: string, button: string, more = ''): string =>
-  `<form id="${id}"><input type="text" name="username" autocomplete="username" value="${h('garden.title')}" hidden>${inner}<div class="row mt"><button class="btn">${button}</button>${more}</div></form>`;
+  `<form id="${id}"><input type="text" name="username" autocomplete="username" value="${h('garden.title')}" hidden>${inner}${revealBox()}<div class="row mt"><button class="btn">${button}</button>${more}</div></form>`;
 /** A new passphrase, typed twice; `newPass` reads it. */
 export const newPassFields = (label: MessageKey = 'garden.passNew'): string =>
-  `${passField('gNew', label, true)}<p class="hint">${h('garden.passHint')}</p>${passField('gAgain', 'garden.passAgain', true)}<label class="chk"><input type="checkbox" id="gShow"><span>${h('garden.reveal')}</span></label>`;
-export function wireNewPass(): void {
-  $('#gShow').onchange = () => {
-    for (const i of ['#gNew', '#gAgain']) $<HTMLInputElement>(i).type = $<HTMLInputElement>('#gShow').checked ? 'text' : 'password';
-  };
-}
+  `${passField('gNew', label, true)}<p class="hint">${h('garden.passHint')}</p>${passField('gAgain', 'garden.passAgain', true)}`;
 export function newPass(): string {
   const p = val('#gNew'),
     weak = weakness(p);
@@ -225,7 +222,6 @@ function drawNone(v: GardensView): void {
     first ? h('cat.lockOf', { name: first.about.name! }) : h('garden.title'),
     `<div class="card mt" id="gMake"><p>${h('garden.intro')}</p><p class="mt">${h('garden.introApart')} ${h('garden.introMore')}</p><p class="notice mt">${h('garden.introWarn')}</p>${passForm('gCreate', newPassFields('garden.pass'), h('garden.next'), `<a class="btn ghost" href="#settings">${h('common.cancel')}</a>`)}</div>${offList(v)}`,
   );
-  wireNewPass();
   onSubmit(
     'gCreate',
     async () => {
@@ -292,7 +288,6 @@ function drawClosed(v: GardenView, all: GardensView, then: Then): void {
     $('.card').innerHTML =
       `<h2>${h('garden.forgot')}</h2><p class="soft mt">${h('garden.forgotHint')}</p>${passForm('gReset', `<label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" required autocomplete="off" autocapitalize="characters" spellcheck="false">${newPassFields()}`, h('garden.open'))}${v.devices.length ? `<p class="hint">${h('garden.deviceStay')}</p>` : ''}<p class="hint mt2">${h('garden.forgotAll')} ${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="chip" id="gOff">${h('garden.off')}</button>`;
     $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, v.id);
-    wireNewPass();
     onSubmit(
       'gReset',
       async () => {
@@ -324,7 +319,6 @@ function drawInvite(v: GuestView): void {
     h('garden.of', { name: v.name }),
     `<div class="card mt"><p>${h('garden.inviteHint', { name: v.name })}</p>${passForm('gAccept', `<label class="f" for="gCode">${h('garden.inviteCode')}</label><input type="text" id="gCode" required autocomplete="off" autocapitalize="characters" spellcheck="false">${newPassFields('garden.passYours')}`, h('garden.accept'))}</div>`,
   );
-  wireNewPass();
   onSubmit(
     'gAccept',
     async () => {

@@ -14,7 +14,7 @@ import { sure, unlockCategory } from './convert.ts';
 import { newCode } from './crypto.ts';
 import { drawDevices } from './device.ts';
 import { changeGuestPassphrase, changeKeys, masterOf, readGardens, type Garden } from './vault.ts';
-import { askCode, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode, wireNewPass } from './door.ts';
+import { askCode, codeBox, frame, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
 import { attempt, catOf, mine, nameOf, ring, setGuest, whoOf } from './open.ts';
 import { seen, wire } from './wire.ts';
@@ -213,7 +213,6 @@ async function tryPass(g: Garden, passphrase: string): Promise<void> {
   if (mine?.id === g.id) (await masterOf(mine, { passphrase })).fill(0);
 }
 function wirePass(g: Garden): void {
-  wireNewPass();
   submit('gPassForm', () =>
     attempt(
       button('gPassForm'),
@@ -297,10 +296,10 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, pa
   const name = u.name || '?',
     state = u.name ? h(`garden.guest_${u.state}`, { name }) : h('garden.guestLeft');
   host.innerHTML = `<h2>${h('garden.guest')}</h2><p class="mt">${state}</p><div class="row mt">${
-    u.name && u.state !== 'ended' ? `<button type="button" class="btn ghost" id="gAgain">${h('garden.inviteAgain')}</button>` : ''
+    u.name && u.state !== 'ended' ? `<button type="button" class="btn ghost" id="gInviteAgain">${h('garden.inviteAgain')}</button>` : ''
   }<button type="button" class="btn ${u.state === 'ended' ? '' : 'ghost'}" id="gEnd">${h(u.state === 'ended' ? 'garden.endFinish' : 'garden.end')}</button></div><p class="hint">${h('garden.endHint')}</p><p class="hint" id="gEnding" aria-live="polite"></p>`;
-  if ($('#gAgain'))
-    $('#gAgain').onclick = async e => {
+  if ($('#gInviteAgain'))
+    $('#gInviteAgain').onclick = async e => {
       const b = e.currentTarget as HTMLButtonElement,
         open = u.state === 'open';
       const yes = partner
