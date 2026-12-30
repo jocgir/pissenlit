@@ -54,5 +54,6 @@ test('one of the times it came true', async () => {
     at = `/dreams/${id}/times/${d.times[0].id}`;
   assert.equal((await ask('PUT', at, { memory: 'Pluie', was: { memory: 'Vent' } }))[1].times[0].memory, 'Pluie');
   assert.equal((await ask('PUT', at, { memory: 'Neige', was: { memory: 'Vent' } }))[0], 409);
+  assert.equal((await ask('PUT', at, { thanks: 'x', was: 'on' }))[0], 400);
   assert.equal((await ask('PUT', at, { thanks: 'Noa', was: { thanks: null } }))[1].times[0].thanks, 'Noa');
 });

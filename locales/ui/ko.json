@@ -219,7 +219,6 @@
   "time.on": "이루어진 때: {when}",
   "time.again": "다시 이루어졌어요",
   "time.edit": "이 추억 수정",
-  "time.editOf": "수정: {when}",
   "time.removeOf": "삭제: {when}",
   "time.removeAsk": "이 추억({when})을 완전히 삭제할까요? {n, plural, =0 {} other {사진 #장도 함께 삭제됩니다.}}",
   "time.noDate": "날짜 없음",

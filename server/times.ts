@@ -103,6 +103,7 @@ export const stillSo = (env: Env, d: DreamRow, first: boolean, undone: boolean, 
   );
 /** Changes what is given of one time, and nothing else; with `was`, only if that is still what it says. */
 export async function updateTime(env: Env, d: DreamRow, time: string, b: Body): Promise<void> {
+  if (b.was !== undefined && (typeof b.was !== 'object' || !b.was)) fail(400, 'dream.bad');
   const c = { ...(b.on === undefined ? {} : { done_on: day(b.on) }), ...words(b) },
     keys = Object.keys(c),
     read = (b.was ?? {}) as Partial<Record<string, unknown>>,

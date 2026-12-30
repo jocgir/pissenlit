@@ -224,30 +224,38 @@ const pick = (sel, v) =>
   page(
     `const e = q(${JSON.stringify(sel)}); e.focus(); e.value = ${JSON.stringify(v)}; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); await settled()`,
   );
+/** On its page: opens the answers, folded once one is given; and what the page says of them. */
+const unfold = "if (!q('.inplace')) q('[data-field=odds] [data-edit]').click(); await until(() => q('.inplace #oddsTheme')); ";
 const answers = () =>
-  page("return [...document.querySelectorAll('.odds [data-odds]')].map(b => [b.textContent, b.getAttribute('aria-pressed')])");
-const pressed = async () => (await answers()).filter(x => x[1] === 'true').map(x => x[0]);
+  page(
+    `${unfold} return [...document.querySelectorAll('.inplace [name=odds]')].slice(1).map(i => [i.closest('label').textContent, i.checked])`,
+  );
+const answer = n =>
+  page(
+    `${unfold} q('#odds-${n || 'none'}').click(); q('.inplace [data-save]').click(); await until(() => !q('.inplace')); await settled()`,
+  );
+const said = () => page("return q('[data-field=odds] [data-says]')?.textContent ?? null");
 const oddsOf = async t => (await call('GET', '/list')).dreams.find(d => d.title === t).own.odds;
 
-test('how likely: five answers, in the words of a theme, on its page', { skip }, async () => {
+test('how likely: on its page, the answer alone; touched, the five of them and the theme', { skip }, async () => {
   await size(375, 667);
   await at('d=' + D['Longer un fjord'], '#done');
+  assert.equal(await said(), null);
+  assert.match(await page("return q('[data-field=odds]').textContent"), /^\+ Ses chances/);
+  assert.equal(await page("return !!q('.odds')"), false);
   assert.deepEqual(
     await answers(),
-    PLAIN.map(t => [t, 'false']),
+    PLAIN.map(t => [t, false]),
   );
   // Another theme before anything is said: the words only.
   await pick('#oddsTheme', 'weather');
   assert.deepEqual([(await answers())[0][0], await oddsOf('Longer un fjord')], ['Grand soleil', null]);
-  // Answered on another device meanwhile: choosing the words does not take it away.
-  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: { level: 1, theme: 'needs' } });
-  await pick('#oddsTheme', 'dandelion');
-  assert.deepEqual(await oddsOf('Longer un fjord'), { level: 1, theme: 'needs' });
-  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: null });
-  await pick('#oddsTheme', 'weather');
-  await page('q(\'[data-odds="2"]\').focus(); q(\'[data-odds="2"]\').click(); await settled()');
-  assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [['Belles éclaircies'], { level: 2, theme: 'weather' }]);
-  assert.equal(await page('return document.activeElement.dataset.odds'), '2', 'the focus stays there');
+  // A finger on an answer: saved, and folded again.
+  await page(
+    "q('#odds-2').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); dispatchEvent(new PointerEvent('pointerup')); q('#odds-2').click(); await until(() => !q('.inplace')); await settled()",
+  );
+  assert.deepEqual([await said(), await oddsOf('Longer un fjord')], ['Belles éclaircies', { level: 2, theme: 'weather' }]);
+  assert.equal(await page("return !!q('[data-field=odds] [data-says] svg')"), true, 'its picture');
   // The level stays, whatever the words.
   for (const [theme, says] of [
     ['needs', 'Il me faut du temps'],
@@ -255,43 +263,29 @@ test('how likely: five answers, in the words of a theme, on its page', { skip },
     ['weather', 'Belles éclaircies'],
     ['plain', 'À portée de main'],
   ]) {
+    await page(unfold);
     await pick('#oddsTheme', theme);
-    assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [[says], { level: 2, theme }]);
     await page("q('.odds').scrollIntoView({ block: 'center' })");
     await shot('theme-' + theme);
+    await page("q('.inplace [data-save]').click(); await until(() => !q('.inplace')); await settled()");
+    assert.deepEqual([await said(), await oddsOf('Longer un fjord')], [says, { level: 2, theme }]);
   }
-  // Two gestures at once: each starts from the other.
-  await page(
-    "hold('/dreams/'); q('[data-odds=\"4\"]').click(); const m = q('#oddsTheme'); m.value = 'needs'; m.dispatchEvent(new Event('change')); await asked('/dreams/'); free('/dreams/'); await settled()",
-  );
-  assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [["Il me faut quelqu'un"], { level: 4, theme: 'needs' }]);
-  // At once, before it is saved, and on a page drawn again meanwhile.
-  await page("hold('/dreams/'); q('[data-odds=\"1\"]').click(); await asked('/dreams/')");
-  assert.deepEqual(await pressed(), ["Je n'ai qu'à me décider"]);
-  await page("await go('', '.to-all'); history.back(); await until(() => q('.odds'))");
-  assert.deepEqual(await pressed(), ["Je n'ai qu'à me décider"]);
-  await page("free('/dreams/'); await settled(); q('[data-odds=\"4\"]').click(); await settled()");
-  assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [["Il me faut quelqu'un"], { level: 4, theme: 'needs' }]);
-  // The first refused, the second saved: the second is shown.
-  await page(
-    "{ const real = window.fetch; let n = 0; window.fetch = (...a) => (n++ ? real(...a) : Promise.reject(new TypeError('x'))); const m = q('#oddsTheme'); for (const v of ['weather', 'dandelion']) { m.value = v; m.dispatchEvent(new Event('change')); } await until(() => n > 1); await settled(); await wait(100); window.fetch = real }",
-  );
-  assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [['Une petite pousse'], { level: 4, theme: 'dandelion' }]);
-  await pick('#oddsTheme', 'needs');
-  // Refused: what is shown is what is kept.
-  await page(
-    "const real = window.fetch; window.fetch = () => Promise.reject(new TypeError('x')); const m = q('#oddsTheme'); m.value = 'plain'; m.dispatchEvent(new Event('change')); await until(() => m.value === 'needs'); window.fetch = real",
-  );
-  assert.deepEqual(await pressed(), ["Il me faut quelqu'un"]);
-  await page('q(\'[data-odds="4"]\').click(); await settled()');
-  assert.deepEqual([await pressed(), await oddsOf('Longer un fjord')], [[], null], 'pressed again, it says nothing');
+  // Answered on another device meanwhile: said, and never replaced without a yes.
+  await page(unfold);
+  await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: { level: 1, theme: 'needs' } });
+  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  assert.match(await page("return q('.inplace [data-why]').textContent"), /Je n'ai qu'à me décider/);
+  await page("q('.inplace [data-no]').click(); await until(() => !q('.inplace'))");
+  assert.deepEqual([await said(), await oddsOf('Longer un fjord')], ["Je n'ai qu'à me décider", { level: 1, theme: 'needs' }]);
+  await answer(0);
+  assert.deepEqual([await said(), await oddsOf('Longer un fjord')], [null, null]);
 });
 
 test('a draft that says nothing of it leaves the answer given since', { skip }, async () => {
   await at('edit=' + D['Longer un fjord'], '#oddsTheme');
   await page("type('#why', 'pour le vent'); await wait(50)");
-  await at('d=' + D['Longer un fjord'], '.odds');
-  await page('q(\'[data-odds="3"]\').click(); await settled()');
+  await at('d=' + D['Longer un fjord'], '[data-field=odds]');
+  await answer(3);
   await at('edit=' + D['Longer un fjord'], '#oddsTheme');
   assert.deepEqual(await page("return [q('#why').value, q('#odds-3').checked]"), ['pour le vent', true]);
   await page("q('#dreamForm .btn:not([type=button])').click(); await until(() => q('#done'))");
@@ -340,13 +334,13 @@ test('how likely: in the form, in the lists, by level whatever the words', { ski
 
 test('how likely: one that came true says it only if it is to do again', { skip }, async () => {
   await at('d=' + D['Voir Venise'], '#again');
-  assert.equal((await answers()).length, 0);
-  await page("q('#wish').click(); await until(() => q('.odds'))");
+  assert.equal(await page("return !!q('[data-field=odds]')"), false);
+  await page("q('#wish').click(); await until(() => q('[data-field=odds]'))");
   assert.equal(await page('return document.activeElement.id'), 'wish');
   await at('edit=' + D['Voir Venise'], '#oddsTheme');
   await page("q('#odds-3').click(); q('#dreamForm .btn').click(); await until(() => q('#wish'))");
-  assert.deepEqual(await pressed(), ['Possible']);
-  await page("q('#wish').click(); await until(() => !q('.odds'))");
+  assert.equal(await said(), 'Possible');
+  await page("q('#wish').click(); await until(() => !q('[data-field=odds]'))");
   await call('PUT', '/dreams/' + D['Voir Venise'], { odds: null });
 });
 
@@ -358,12 +352,12 @@ test('the theme the others start with, in the settings: no answer changes', { sk
   await at('settings', '#oddsCard');
   assert.equal(await page("return q('#oddsCard :checked').value"), 'needs');
   const [none] = (await saved()).filter(t => t !== 'Longer un fjord');
-  await at('d=' + D[none], '.odds');
+  await at('d=' + D[none], '[data-field=odds]');
   assert.equal((await answers())[0][0], "Je n'ai qu'à me décider");
   await at('new', '#oddsTheme');
   assert.equal(await page("return q('#oddsTheme').value"), 'needs');
-  await at('d=' + D['Longer un fjord'], '.odds');
-  assert.deepEqual(await pressed(), ['Une graine au vent']);
+  await at('d=' + D['Longer un fjord'], '[data-field=odds]');
+  assert.equal(await said(), 'Une graine au vent');
   await call('PUT', '/list', { oddsTheme: 'plain' });
 });
 
@@ -379,7 +373,7 @@ test('« Who sees what »: neither the order nor the odds', { skip }, async () =
   await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: { level: 5, theme: 'plain' } });
   await call('PUT', `/dreams/${third}/place`, { before: first });
   assert.equal(await said(), was, 'to the letter');
-  assert.doesNotMatch(was, /data-odds|data-grip|class="odd"|Un peu fou|priorité/i);
+  assert.doesNotMatch(was, /data-field|data-grip|class="odd"|Un peu fou|priorité/i);
 });
 
 test('« See as… »: neither, whatever this browser remembers', { skip }, async () => {
@@ -390,7 +384,7 @@ test('« See as… »: neither, whatever this browser remembers', { skip }, asyn
     await at(hash, hash.includes('d=') ? '#big' : '.list a, .tiles a');
     assert.deepEqual(
       await page(
-        "return [!!q('[data-odds], [data-grip], [data-mine], [data-by], .odds, .odd, #likely, #by option:is([value=mine], [value=likely])'), /priorité|À portée|Un peu fou/i.test(q('main').textContent)]",
+        "return [!!q('[data-field], [data-grip], [data-mine], [data-by], .odds, .odd, #likely, #by option:is([value=mine], [value=likely])'), /priorité|À portée|Un peu fou/i.test(q('main').textContent)]",
       ),
       [false, false],
       hash,
@@ -413,7 +407,8 @@ test('a locked category: the same, encrypted; closed, nothing of it', { skip }, 
   assert.deepEqual(await shown(), ['Secret A', 'Secret B', 'Secret C']);
   await drag('Secret C', 'Secret A');
   assert.deepEqual(await shown(), ['Secret C', 'Secret A', 'Secret B']);
-  await page("entry('Secret B').click(); await until(() => q('.odds')); q('[data-odds=\"5\"]').click(); await settled()");
+  await page("entry('Secret B').click(); await until(() => q('[data-field=odds]'))");
+  await answer(5);
   const sent = await page('return sent.join()');
   assert.match(sent, /changes/);
   assert.doesNotMatch(sent, /dandelion|plain|\/place|rank|odds|level/);
@@ -441,12 +436,13 @@ test('on a phone, a tablet and a computer, in every language', { skip }, async (
       await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
       for (const [hash, wait, parts] of [
         ['c=travel', '[data-grip]', '#order .link, [data-grip]'],
-        ['d=' + D['Longer un fjord'], '.odds', '.odds .chip'],
+        ['d=' + D['Longer un fjord'], '[data-field=odds]', '.odds .chip, #oddsTheme'],
         ['', '#likely', '#likely'],
         ['edit=' + D['Longer un fjord'], '#oddsTheme', '.odds .chip, #oddsTheme'],
         ['settings', '#oddsCard', '#oddsCard .chk'],
       ]) {
         await at(hash, wait);
+        if (hash.startsWith('d=')) await page(unfold);
         const r = await page(
           `return [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll('${parts}')].every(e => { const { height, width, right } = e.getBoundingClientRect(); return e.matches('.link') || (height >= 43 && (!e.matches('select') || (width > 90 && right <= innerWidth))); })]`,
         );

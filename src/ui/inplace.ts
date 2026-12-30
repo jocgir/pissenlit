@@ -21,8 +21,10 @@ export interface Panel<V> {
   sync?: (box: HTMLElement) => void;
   /** What it holds; undefined while it makes no sense, which the browser or the panel itself says. */
   read: (box: HTMLElement) => V | undefined;
-  /** Whether what was just chosen says it all: then it is saved at once. */
-  whole?: (box: HTMLElement) => boolean;
+  /** Whether what was just chosen, `on`, says it all: then it is saved at once. */
+  whole?: (box: HTMLElement, on: Element) => boolean;
+  /** One choice and nothing else: made, it is saved and closed, without a button. Gone through by the arrows, it is not made yet. */
+  simple?: boolean;
   /** Saved by its button only, never by leaving it. */
   asks?: boolean;
   /** What it needs before it is drawn. */
@@ -39,12 +41,16 @@ export interface Field<V = unknown> {
   send: (v: V, was: V, d: Dream) => Promise<Dream>;
   text?: { max: number; many?: boolean; needed?: boolean; mode?: string };
   panel?: Panel<V>;
-  /** How a value reads, to show what another device put there. Plain text. */
-  says: (v: V) => string;
+  /** How a value reads, to show what another device put there in `d`. Plain text. */
+  says: (v: V, d: Dream) => string;
   /** A question to answer before it is sent: null gives it up. Another value may come of it. */
   ask?: (v: V, d: Dream) => Promise<V | null>;
   /** Whether « Undo » can take it back. */
   undo?: (v: V, was: V) => boolean;
+  /** What else « Undo » puts back, of the dream as it was `before`. */
+  back?: (d: Dream, before: Dream) => Promise<void>;
+  /** Whether it goes into a locked category, or out of one: another dream is made of it, and nothing else may be typed meanwhile. */
+  away?: (v: V, d: Dream) => boolean;
 }
 interface Page {
   d: Dream;
@@ -65,13 +71,15 @@ interface Open {
   /** Not saved, and why, in words: it waits for a button, and is not left by the arrows. */
   stuck: string;
   /** What another device put there meanwhile. */
-  theirs?: { v: unknown };
+  theirs?: { v: unknown; d: Dream };
   /** Where the keyboard was in it when the page was drawn again. */
   at: { id: string; from: number | null; to: number | null } | null;
   /** The finger or the mouse is on it, so that it is not being left. */
   held: boolean;
   /** What was last chosen in it was by the finger or the mouse, not from key to key. */
   pointed: boolean;
+  /** An arrow is down: the choices are gone through. */
+  browsing: boolean;
 }
 
 const J = JSON.stringify;
@@ -101,6 +109,11 @@ const placeOf = (key: string): HTMLElement | undefined => $$('main [data-field]'
 const fieldOf = (key: string): Field | undefined =>
   page?.fields.find(f => f.key === key) ??
   (key.startsWith('step:') ? page?.fields.find(f => f.key.startsWith('step:') && wordsOf(f.key) === wordsOf(key)) : undefined);
+/** The same, only if it can be changed there: one of a dream come true meanwhile, say, has no place any more. */
+const usable = (key: string, d: Dream): Field | undefined => {
+  const f = fieldOf(key);
+  return f && placeOf(f.key) && f.now(d) !== undefined ? f : undefined;
+};
 const wordsOf = (key: string): string => key.split(':').slice(2).join(':');
 
 /** Before the page is drawn again: what is open leaves it, as it is. */
@@ -123,7 +136,7 @@ export function bindInPlace(p: Page): void {
   page = p;
   live = live.filter(e => e.d.id === p.d.id);
   for (const e of live) {
-    const f = fieldOf(e.f.key);
+    const f = usable(e.f.key, p.d);
     // Gone with what another device removed: it is kept below, as what was typed on a page left since.
     if (!f && !e.saving) live = live.filter(x => x !== e);
     if (!f) continue;
@@ -134,7 +147,7 @@ export function bindInPlace(p: Page): void {
     if (live.some(e => e.f.key === key)) continue;
     const [raw, was] = parsed(said);
     if (raw === undefined) continue;
-    const f = fieldOf(key);
+    const f = usable(key, p.d);
     if (!f) {
       orphan(p.d, key, raw);
       continue;
@@ -148,14 +161,28 @@ export function bindInPlace(p: Page): void {
     const e = made(f, p.d, was);
     e.raw = raw;
     e.stuck = tx('inplace.unsaved');
+    // Changed elsewhere since it was typed: said now, and a button chooses.
+    const v2 = f.now(p.d);
+    if (J(v2) !== J(was)) {
+      e.stuck = tx('garden.changedElsewhere');
+      e.theirs = { v: v2, d: p.d };
+    }
     live.push(e);
     void build(e);
   }
 }
+/** Whether anything is being typed on the page, but for this one. */
+const typing = (but: Open): boolean =>
+  live.some(e => e !== but && (e.raw !== null || !!e.stuck)) ||
+  $$<HTMLInputElement>('.add :is(input, textarea)').some(i => i.type !== 'checkbox' && !!i.value.trim());
 /** Whether something here is still to save, that leaving the page by the arrows would set aside. */
 export const unsaved = (): boolean => live.some(e => !!e.stuck || (!!e.f.panel?.asks && e.raw !== null));
-/** The words of a step or a note that is no longer there: in the field of a new one, if it is free. */
+/** The words of a step, a note or a memory that is no longer there: in the field of a new one, if it is free. A choice is dropped. */
 function orphan(d: Dream, key: string, raw: string): void {
+  if (!/^(step|note|memory|thanks):/.test(key)) {
+    unkeep(d, key);
+    return;
+  }
   const step = key.startsWith('step:'),
     f = $<HTMLInputElement>(step ? '#addStep input' : '#addNote textarea'),
     said = raw.trim();
@@ -197,7 +224,11 @@ function put(d: Dream, key: string, said: string): void {
   if (Object.keys(all).length) keepDraft('page:' + d.id, all);
   else dropDraft('page:' + d.id);
 }
-const unkeep = (d: Dream, key: string): void => put(d, key, '');
+/** `raw`: only if that is still what it holds. */
+const unkeep = (d: Dream, key: string, raw?: string | null): void => {
+  const now = drafts(d)[key];
+  if (now !== undefined && (raw === undefined || parsed(now)[0] === raw)) put(d, key, '');
+};
 
 // ---- One that is open ----
 
@@ -212,6 +243,7 @@ const made = (f: Field, d: Dream, was: unknown): Open => ({
   at: null,
   held: false,
   pointed: false,
+  browsing: false,
 });
 const inputs = (box: HTMLElement): HTMLInputElement[] => $$<HTMLInputElement>('.edits :is(input, select, textarea)', box);
 /** What its fields hold, as a text. */
@@ -220,7 +252,10 @@ function rawOf(e: Open): string | null {
   if (e.f.text) return $<HTMLTextAreaElement>('textarea', e.box).value;
   return J(
     Object.fromEntries(
-      inputs(e.box).flatMap(i => (i.id ? [[i.id, i.type === 'radio' || i.type === 'checkbox' ? i.checked : i.value]] : [])),
+      // Of the choices, the one made: the others may be locked categories, which nothing here is to count.
+      inputs(e.box).flatMap(i =>
+        !i.id || (i.type === 'radio' && !i.checked) ? [] : [[i.id, i.type === 'radio' || i.type === 'checkbox' ? i.checked : i.value]],
+      ),
     ),
   );
 }
@@ -291,10 +326,29 @@ async function build(e: Open, caret: number | null = null): Promise<void> {
     const field = inputs(box).find(i => (text ? true : i.checked || i.type !== 'radio') && !i.disabled) ?? inputs(box)[0];
     field?.focus({ preventScroll: true });
     if (text) field.setSelectionRange(caret, caret);
-    // The buttons too, which are under it.
-    $('.saves', box).scrollIntoView({ block: 'nearest' });
+    inSight(e);
   }
 }
+/**
+ * What is open, with its buttons, above the keyboard of a phone and the message at the bottom of the page. A message that is
+ * still over it goes.
+ */
+function inSight(e: Open): void {
+  if (!e.box) return;
+  const v = visualViewport,
+    said = $('#toast.on'),
+    start = v?.offsetTop ?? 0,
+    end = Math.min(start + (v?.height ?? innerHeight), said?.getBoundingClientRect().top ?? Infinity),
+    last = e.f.panel ? e.box : $('.saves', e.box),
+    // Its beginning stays in sight.
+    by = (): number => Math.min(last.getBoundingClientRect().bottom + 12 - end, e.box!.getBoundingClientRect().top - start - 12);
+  if (by() > 0) scrollBy(0, by());
+  if (said && last.getBoundingClientRect().bottom > said.getBoundingClientRect().top) said.classList.remove('on');
+}
+// The keyboard comes after the field is touched.
+visualViewport?.addEventListener('resize', () => {
+  for (const e of live) if (e.box?.contains(document.activeElement)) inSight(e);
+});
 /** As tall as what it holds. */
 function grow(box: HTMLElement): void {
   const t = $<HTMLTextAreaElement>('textarea', box);
@@ -313,16 +367,29 @@ function typed(e: Open): void {
 }
 function bind(e: Open, box: HTMLElement): void {
   const { text, panel } = e.f;
-  box.oninput = () => {
-    if (text) grow(box);
-    panel?.sync?.(box);
-    typed(e);
-  };
-  box.onchange = () => {
-    panel?.sync?.(box);
-    typed(e);
-    if (e.pointed && panel && !panel.asks && panel.whole?.(box)) void commit(e, true);
-  };
+  if (panel?.simple) {
+    // Also the one already made, touched again: it only closes.
+    box.onclick = ev => {
+      if ((ev.target as Element).matches('[type=radio]') && !e.browsing) void commit(e, true);
+    };
+    box.onkeyup = () => {
+      e.browsing = false;
+    };
+  } else {
+    box.oninput = () => {
+      if (text) {
+        grow(box);
+        inSight(e);
+      }
+      panel?.sync?.(box);
+      typed(e);
+    };
+    box.onchange = ev => {
+      panel?.sync?.(box);
+      typed(e);
+      if (e.pointed && panel && !panel.asks && panel.whole?.(box, ev.target as Element)) void commit(e, true);
+    };
+  }
   box.onpointerdown = () => {
     e.held = e.pointed = true;
   };
@@ -330,12 +397,17 @@ function bind(e: Open, box: HTMLElement): void {
   $('.saves', box).onmousedown = ev => ev.preventDefault();
   box.onkeydown = ev => {
     e.pointed = false;
+    e.browsing = ev.key.startsWith('Arrow');
     if (ev.isComposing || ev.defaultPrevented) return;
     const on = ev.target as HTMLElement;
     if (ev.key === 'Escape') {
       ev.preventDefault();
       cancel(e);
-    } else if (ev.key === 'Enter' && !on.closest('button') && (!text?.many || ev.ctrlKey || ev.metaKey)) {
+    } else if (panel?.simple && ev.key === ' ' && on.matches(':checked')) {
+      // The browser says nothing of a choice that the arrows are on already.
+      ev.preventDefault();
+      void commit(e, true);
+    } else if (ev.key === 'Enter' && !on.closest('button') && !panel?.asks && (!text?.many || ev.ctrlKey || ev.metaKey)) {
       ev.preventDefault();
       void commit(e, true);
     }
@@ -343,10 +415,18 @@ function bind(e: Open, box: HTMLElement): void {
   box.addEventListener('focusout', ev => {
     // Drawn again, or another window in front of this one: it is not left.
     if (e.box !== box || box.contains(ev.relatedTarget as Node | null) || box.contains(document.activeElement)) return;
-    if (!e.held && !panel?.asks) void commit(e);
+    if (!e.held) leave(e);
   });
   $('[data-save]', box).onclick = () => void commit(e, true);
   $('[data-no]', box).onclick = () => cancel(e);
+}
+/** What becomes of it when it is left; nothing while a question it asked is on screen. */
+function leave(e: Open): void {
+  if (e.f.panel?.asks || $('dialog[open]')) return;
+  // Only gone through: no choice was made.
+  if (e.f.panel?.simple) {
+    if (!e.stuck && !e.saving) void released().then(() => e.stuck || e.saving || close(e, false));
+  } else void commit(e);
 }
 /** Says why it is not saved, and what to do of it. */
 function tell(e: Open): void {
@@ -354,11 +434,12 @@ function tell(e: Open): void {
   const why = $('[data-why]', e.box),
     save = $('[data-save]', e.box);
   why.innerHTML = e.stuck
-    ? `<p class="err">${esc(e.stuck)}</p>${e.theirs ? `<p class="text">${esc(e.f.says(e.theirs.v)) || '—'}</p>` : ''}`
+    ? `<p class="err">${esc(e.stuck)}</p>${e.theirs ? `<p class="text">${esc(e.f.says(e.theirs.v, e.theirs.d)) || '—'}</p>` : ''}`
     : '';
   save.textContent = tx(e.theirs ? 'garden.overwrite' : 'common.save');
   $('[data-no]', e.box).textContent = tx(e.theirs ? 'inplace.theirs' : 'common.cancel');
   e.box.toggleAttribute('data-stuck', !!e.stuck);
+  $('.saves', e.box).hidden = !!e.f.panel?.simple && !e.stuck;
   e.box.inert = e.saving;
   e.box.setAttribute('aria-busy', String(e.saving));
 }
@@ -382,6 +463,8 @@ function cancel(e: Open): void {
 /** Once the finger or the mouse is up: what is being pressed must not move under it. */
 const released = async (): Promise<void> => {
   if (down) await new Promise<void>(r => ups.push(r));
+  // Nor the word being composed, in Japanese say, in another field.
+  if (composing) await new Promise(r => addEventListener('compositionend', r, { once: true }));
   await new Promise(r => setTimeout(r));
 };
 
@@ -409,12 +492,27 @@ async function commit(e: Open, back = false): Promise<void> {
     close(e, back);
     return;
   }
+  const away = !!f.away?.(v, d);
+  if (away && typing(e)) {
+    e.stuck = tx('dream.waitTyped');
+    tell(e);
+    return;
+  }
+  // A choice made at once is kept too, until the server has it; not a locked category's name.
+  if (f.panel?.simple) {
+    e.raw = '';
+    e.raw = rawOf(e);
+    if (!away) put(d, f.key, J([e.raw, e.was]));
+  }
   const kept = e.raw,
+    main = away ? $('main') : null,
     from = e.theirs ? (page?.d ?? d) : d;
   e.saving = true;
   e.stuck = '';
   e.theirs = undefined;
   tell(e);
+  // Whatever would be typed there would stay behind, in clear.
+  if (main) main.inert = true;
   try {
     if (f.ask) {
       v = await f.ask(v, d);
@@ -425,13 +523,16 @@ async function commit(e: Open, back = false): Promise<void> {
       }
     }
     const x = await inTurn(() => f.send(v, e.was, from));
-    if (!inGarden(d) || mine()) unkeep(d, f.key);
+    if (!inGarden(d) || mine()) unkeep(d, f.key, kept);
     await released();
     saved(e, x, v, kept, back);
   } catch (x) {
     e.saving = false;
     failed(e, x);
+    if (main) main.inert = false;
     if (back && e.box) inputs(e.box)[0]?.focus({ preventScroll: true });
+  } finally {
+    if (main) main.inert = false;
   }
 }
 const here = (e: Open): boolean => page?.d.id === e.d.id && !!$('.dream');
@@ -439,10 +540,18 @@ function saved(e: Open, x: Dream, v: unknown, raw: string | null, back: boolean)
   const { f, was } = e;
   // Left and come back meanwhile: the same one is there again, as not saved.
   for (const twin of live.filter(y => y !== e && y.d.id === e.d.id && y.f.key === f.key && y.raw === raw)) close(twin, false);
+  // Something else was typed there since: it starts from what was just saved.
+  for (const twin of live.filter(y => y !== e && y.d.id === x.id && y.f.key === f.key && y.raw !== null)) {
+    twin.was = f.now(x) ?? twin.was;
+    twin.theirs = undefined;
+    typed(twin);
+  }
   const there = here(e),
     inside = back || !!e.box?.contains(document.activeElement);
   close(e, false);
   if (there && x.id !== e.d.id) {
+    // Those only opened: nothing more is sent of the dream it was.
+    live = [];
     page!.moved(x);
     return;
   }
@@ -456,7 +565,12 @@ function saved(e: Open, x: Dream, v: unknown, raw: string | null, back: boolean)
     return;
   }
   toast(tx('inplace.saved'), 0, false, () => {
-    void inTurn(() => f.send(was, v, x)).then(
+    // From what the server made of it: a link gets its « https:// ».
+    void inTurn(async () => {
+      const y = await f.send(was, f.now(x) ?? v, x);
+      await f.back?.(y, e.d).catch(() => {});
+      return y;
+    }).then(
       y => {
         if (here(e)) page!.show(y);
         else if ($('#results')) void redraw();
@@ -481,7 +595,7 @@ function failed(e: Open, x: unknown): void {
   if (x instanceof Changed) {
     const v = x.theirs ? e.f.now(x.theirs) : undefined;
     e.stuck = tx(v === undefined ? 'inplace.gone' : 'garden.changedElsewhere');
-    e.theirs = v === undefined ? undefined : { v };
+    e.theirs = v === undefined ? undefined : { v, d: x.theirs! };
     e.at = null;
     tell(e);
     // The rest of the page says what it is now, but for one that is gone, whose words are still here to take.
@@ -509,6 +623,9 @@ function open(key: string, caret?: number): void {
 const FAR = 10;
 const LONG = 500;
 let down = false;
+let composing = false;
+addEventListener('compositionstart', () => (composing = true), true);
+addEventListener('compositionend', () => (composing = false), true);
 const ups: (() => void)[] = [];
 let press: { x: number; y: number; at: number; selected: boolean; touch: boolean; editing: boolean } | null = null;
 const selecting = (): boolean => getSelection()?.isCollapsed === false;
@@ -547,9 +664,9 @@ document.addEventListener('click', e => {
     place = on.closest<HTMLElement>('main [data-field]'),
     was = press;
   press = null;
-  if (on.closest('.inplace')) return;
+  if (on.closest('.inplace, dialog')) return;
   // Some phones leave the keyboard in the field when something else is touched.
-  for (const x of [...live]) if (x.box && !x.stuck && !x.f.panel?.asks) void commit(x);
+  for (const x of [...live]) if (x.box && !x.stuck) leave(x);
   if (!place) return;
   const key = place.dataset.field!;
   if (on.closest('[data-edit]')) {
@@ -571,7 +688,7 @@ document.addEventListener('click', e => {
 });
 // Before the next page is drawn (main.ts): what is typed goes on its way, and waits in its draft if it cannot.
 addEventListener('hashchange', () => {
-  for (const e of live) if (e.box && !e.stuck && !e.f.panel?.asks) void commit(e);
+  for (const e of live) if (e.box && !e.stuck && !e.f.panel?.asks && !e.f.panel?.simple) void commit(e);
   live = [];
   page = null;
 });

@@ -219,7 +219,6 @@
   "time.on": "实现于：{when}",
   "time.again": "又实现了一次",
   "time.edit": "编辑这段回忆",
-  "time.editOf": "编辑：{when}",
   "time.removeOf": "移除：{when}",
   "time.removeAsk": "永久移除这段回忆（{when}）？{n, plural, =0 {} other {其中的 # 张照片也会一起移除。}}",
   "time.noDate": "无日期",

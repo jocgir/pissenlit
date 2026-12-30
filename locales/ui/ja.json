@@ -219,7 +219,6 @@
   "time.on": "かなった時期：{when}",
   "time.again": "またかないました",
   "time.edit": "この思い出を編集",
-  "time.editOf": "編集：{when}",
   "time.removeOf": "削除：{when}",
   "time.removeAsk": "この思い出（{when}）を完全に削除しますか？{n, plural, =0 {} other {写真#枚も一緒に削除されます。}}",
   "time.noDate": "日付なし",

@@ -1,20 +1,35 @@
 // What a dream's owner changes where it is read, on its page (inplace.ts): each thing it says, how it is chosen, and how it is
 // saved. The questions are those of a new dream's form.
 import type { Dream, DreamInput, ListView, Note, ShareGroup, ShareInput, Time } from '../../shared/api.ts';
-import { isLocked, LIMITS, placeIn, STATUSES, type Audience, type Due, type Since, type Status } from '../../shared/dream.ts';
+import {
+  isLocked,
+  LIMITS,
+  placeIn,
+  STATUSES,
+  toCome,
+  type Audience,
+  type Due,
+  type Odds,
+  type PlaceInput,
+  type Since,
+  type Status,
+} from '../../shared/dream.ts';
 import { bindNew, categoryOptions, NEW } from './category.ts';
 import { $, $$, esc } from './dom.ts';
 import { bindDue, dueFields, dueValue, syncDue } from './due.ts';
 import { audienceField, audienceValue, bindSince, radio, sinceFields, sinceValue, syncSince } from './form.ts';
 import { mayMove } from './garden/door.ts';
-import { Changed, inGarden } from './garden/source.ts';
+import { Changed, inGarden, withGarden } from './garden/source.ts';
 import { editable, type Field } from './inplace.ts';
-import { bindJournals, journalPicker, syncJournals, withJournals } from './journal.ts';
+import { bindJournals, checkJournals, journalPicker, syncJournals, withJournals } from './journal.ts';
 import { h, tx, type MessageKey } from './lang.ts';
+import { oddsPicture } from './odds-pictures.ts';
+import { oddsField, oddsText, oddsValue, startTheme, syncOdds } from './odds.ts';
 import { leftTyped, peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
-import { changeSteps, editNote, saveTime, shareGroups, update } from './store.ts';
+import { prioritized } from './priorities.ts';
+import { changeSteps, editNote, place, saveTime, shareGroups, update } from './store.ts';
 import { syncWhen, whenField, whenValue } from './when.ts';
-import { dueText, longDate, nameIn, sinceText, whenText } from './words.ts';
+import { dueText, longDate, nameIn, sinceText, whenText, whoSees } from './words.ts';
 
 /** Its type is known here; the page only passes it on. */
 const field = <V>(f: Field<V>): Field => f as unknown as Field;
@@ -38,6 +53,14 @@ const word = (key: Word, label: MessageKey, text: Field['text']): Field =>
     send: (v, was, d) => update(d.id, { [key]: v } as DreamInput, { ...d, [key]: was }),
     says: v => v ?? '',
   });
+/** My categories as they are now: the locked ones by their names only while they are open. */
+const offered = (list: ListView): ListView => withGarden({ ...list, categories: list.categories.filter(c => !isLocked(c.id)), dreams: [] });
+const menuOf = (menu: HTMLSelectElement, now: string): string =>
+  choices(
+    'inCategory',
+    [...menu.options].filter(o => o.value !== NEW).map(o => ({ id: o.value, name: o.text })),
+    now,
+  );
 const category = (list: ListView): Field =>
   field<string>({
     key: 'category',
@@ -45,37 +68,57 @@ const category = (list: ListView): Field =>
     now: d => placeIn(list.categories, d),
     // Where it was, whatever another device made of that category.
     send: (v, was, d) => update(d.id, { category: v }, { ...d, custom: { id: was, drawing: 'tree' } }),
-    says: v => nameIn(list, v),
+    says: v => nameIn(offered(list), v),
     ask: (v, d) => (isLocked(v) || inGarden(d) ? mayMove(d, v) : Promise.resolve(v)),
+    away: (v, d) => isLocked(v) || inGarden(d),
     undo: (v, was) => !isLocked(v) && !isLocked(was),
+    // Its place among my priorities: beside the one it was next to.
+    back: async (d, before) => {
+      if (!toCome(before)) return;
+      const at = placeIn(list.categories, before),
+        all = prioritized([...list.dreams.filter(x => x.id !== d.id && !inGarden(x) && placeIn(list.categories, x) === at), before]),
+        i = all.indexOf(before),
+        where: PlaceInput | null = i > 0 ? { after: all[i - 1].id } : all[1] ? { before: all[1].id } : null;
+      if (where) d.own!.rank = await place(d.id, where);
+    },
     panel: {
-      // The form's own menu knows how to make a new one; it stays out of sight.
-      html: v =>
-        `${choices(
+      simple: true,
+      // The form's own menu knows how to make a new one, and what is open; it stays out of sight.
+      html: v => {
+        const now = offered(list);
+        return `${choices(
           'inCategory',
-          list.categories.map(c => ({ id: c.id, name: nameIn(list, c.id) })),
+          now.categories.map(c => ({ id: c.id, name: nameIn(now, c.id) })),
           v,
-        )}<button type="button" class="more" data-new>+ ${h('cat.new')}</button><select id="category" hidden>${categoryOptions(list, v)}</select>`,
-      bind: (box, changed) => {
-        const menu = $<HTMLSelectElement>('select', box);
+        )}<button type="button" class="more" data-new>+ ${h('cat.new')}</button><select id="category" hidden>${categoryOptions(now, v)}</select>`;
+      },
+      bind: box => {
+        const menu = $<HTMLSelectElement>('select', box),
+          draw = (id: string): void => {
+            $('.menu', box).outerHTML = menuOf(menu, id);
+          };
+        // It speaks to this alone.
+        for (const e of ['input', 'change']) menu.addEventListener(e, x => x.stopPropagation());
         bindNew(menu, list);
         $('[data-new]', box).onclick = () => {
           menu.value = NEW;
           menu.dispatchEvent(new Event('change'));
         };
+        let was = menu.value;
         menu.addEventListener('change', () => {
-          const id = menu.value;
-          if (id === NEW || id === chosen('inCategory', box)) return;
-          $('.menu', box).outerHTML = choices(
-            'inCategory',
-            list.categories.map(c => ({ id: c.id, name: nameIn(list, c.id) })),
-            id,
-          );
-          changed();
+          if (menu.value === NEW || menu.value === was) return;
+          was = menu.value;
+          draw(was);
+          // Just made: it goes there.
+          $<HTMLInputElement>(':checked', $('.menu', box)).click();
         });
+        // The garden opened or closed meanwhile: its names come and go (garden/open.ts).
+        new MutationObserver(() => {
+          const id = chosen('inCategory', box);
+          draw([...menu.options].some(o => o.value === id) ? id! : was);
+        }).observe(menu, { childList: true });
       },
       read: box => chosen('inCategory', box),
-      whole: () => true,
     },
   });
 const status = (): Field =>
@@ -92,8 +135,8 @@ const status = (): Field =>
           STATUSES.filter(s => s !== 'done').map(id => ({ id, name: tx(`status.${id}`) })),
           v,
         ),
+      simple: true,
       read: box => chosen('inStatus', box) as Status | undefined,
-      whole: () => true,
     },
   });
 const since = (): Field =>
@@ -128,6 +171,23 @@ const due = (): Field =>
       bind: bindDue,
       sync: syncDue,
       read: box => (whole(box) ? { dueOn: dueValue(), due: $<HTMLInputElement>('#due', box).value.trim() || null } : undefined),
+    },
+  });
+
+/** How likely it is: its answer; the others, and the theme, once it is touched. */
+const odds = (list: ListView): Field =>
+  field<Odds | null>({
+    key: 'odds',
+    label: tx('odds.title'),
+    now: d => (toCome(d) ? (d.own?.odds ?? null) : undefined),
+    send: (v, was, d) => update(d.id, { odds: v }, { ...d, own: { ...d.own!, odds: was } }),
+    says: v => or(v ? tx(`odds.${v.theme}.${v.level}`) : ''),
+    panel: {
+      html: v => oddsField(v, startTheme(list)),
+      sync: syncOdds,
+      read: () => oddsValue() ?? null,
+      // Another theme only changes the words: the answer may come after it.
+      whole: (_, on) => on.matches('[type=radio]'),
     },
   });
 
@@ -217,7 +277,9 @@ const seen = (list: ListView, d: Dream): Field => {
       })),
     }),
     send: (v, _, now) => update(now.id, { audience: v.audience, shares: v.shares }, now),
-    says: () => '',
+    says: (_, x) => whoSees(x, list),
+    // Not what would let someone see it again without being asked.
+    undo: (_, was) => was.audience === 'private',
     panel: {
       asks: true,
       ready: async () => {
@@ -238,6 +300,7 @@ const seen = (list: ListView, d: Dream): Field => {
         bindJournals(some, () => (d.own?.notes ?? []).map(n => ({ title: d.title, note: n })), changed);
         // Brought back with what was chosen before.
         queueMicrotask(() => {
+          checkJournals(some, d.own!.shares);
           drawPeople();
           syncJournals(some, groups, peopleValue(some));
         });
@@ -264,6 +327,7 @@ export interface Fields {
   status: Field;
   since: Field;
   due: Field;
+  odds: Field;
   times: ReturnType<typeof ofTime>[];
   steps: Field[];
   notes: Field[];
@@ -277,6 +341,7 @@ export const fieldsOf = (d: Dream, list: ListView): Fields => ({
   status: status(),
   since: since(),
   due: due(),
+  odds: odds(list),
   times: d.times.map(ofTime),
   steps: d.steps.map((s, i) => step(s.text, i)),
   notes: (d.own?.notes ?? []).map(note),
@@ -287,16 +352,17 @@ export const allOf = (f: Fields): Field[] =>
     !x ? [] : Array.isArray(x) ? x.flatMap(y => ('key' in y ? [y] : Object.values(y))) : [x],
   );
 
-/** A line of the page: what it is called, and what it says; nothing yet, only the way to say it. */
-export const line = (f: Field, says: string): string =>
-  editable(f, says ? `<p><span class="soft">${esc(f.label)}</span> <b data-says>${esc(says)}</b></p>` : '');
+/** A line of the page: what it is called, and what it says; nothing yet, only the way to say it. `picture`: HTML. */
+export const line = (f: Field, says: string, picture = ''): string =>
+  editable(f, says ? `<p><span class="soft">${esc(f.label)}</span> <b data-says>${picture}${esc(says)}</b></p>` : '');
 /** Under the title: the category, and what is chosen of a dream. */
 export function facts(d: Dream, f: Fields, list: ListView): string {
   const done = d.status === 'done',
-    when = { dueOn: d.dueOn ?? null, due: d.due ?? null };
+    when = { dueOn: d.dueOn ?? null, due: d.due ?? null },
+    likely = d.own?.odds;
   return `<div class="facts">${line(f.category, nameIn(list, placeIn(list.categories, d)))}${
     done
       ? line(f.since, sinceText(d.since))
       : `${line(f.status, tx(`status.${d.status}`))}${line(f.due, when.dueOn || when.due ? dueSays(when) : '')}`
-  }</div>`;
+  }${toCome(d) ? line(f.odds, oddsText(d), likely ? oddsPicture(likely) : '') : ''}</div>`;
 }

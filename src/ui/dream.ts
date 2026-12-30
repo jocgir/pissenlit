@@ -1,7 +1,7 @@
 // A dream's page: its picture, since when, its steps, its discussion (talk.ts); for its owner, the journal, who sees it, and the
 // day it comes true. Its owner changes each thing where it is read (fields.ts).
 import type { Dream, ListView, Photo, Step } from '../../shared/api.ts';
-import { LIMITS, memories, placeIn, toCome, type PhotoKind } from '../../shared/dream.ts';
+import { LIMITS, memories, placeIn, type PhotoKind } from '../../shared/dream.ts';
 import { $, $$, app, busy, esc, oops, toast } from './dom.ts';
 import { dropHint, pastePhoto, settle, takePhotos } from './drop.ts';
 import { fly } from './dandelion.ts';
@@ -24,7 +24,6 @@ import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, dropTime, forgetList, href, keepNote, removeNote, see, update, type Place } from './store.ts';
 import { bindTalk, talkPlace } from './talk.ts';
-import { bindOddsButtons, oddsButtons, startTheme } from './odds.ts';
 import { inTurn, orderSteps, stepHandle } from './steps.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
 import { bindSteps, fromAll, skip, steps as ways } from './trail.ts';
@@ -214,7 +213,6 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
   ${done ? timesSection(d, fields?.times) : ''}
   </div><div><div id="says">${says(d, list, fields)}</div>
   ${own && readDraft(d.id) ? `<p class="notice mt">${h('garden.draft')} <a href="#edit=${encodeURIComponent(d.id)}">${h('garden.draftResume')}</a></p>` : ''}
-  ${own && toCome(d) ? oddsButtons(d, startTheme(list)) : ''}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}</div>` : ''}
   ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}
   ${(own && !done) || d.steps.length ? steps(d, own && !done, done ? undefined : fields) : ''}
@@ -474,9 +472,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
           throw e;
         }
       });
-  bindOddsButtons(d);
   if ($('#again')) $('#again').onclick = () => ask(NEW_TIME);
-  for (const b of $$('[data-time-edit]')) b.onclick = () => ask(b.dataset.timeEdit!);
   for (const b of $$('[data-time-add]')) b.onclick = () => keeping(() => turnTo(b.dataset.timeAdd!, true));
   for (const b of $$<HTMLButtonElement>('[data-time-drop]'))
     b.onclick = () => {

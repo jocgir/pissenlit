@@ -1,15 +1,14 @@
 // How likely a dream is, for its owner alone: a level from 1 to 5, said in the words and the pictures of a theme, chosen for each
-// dream. On its page, in the form, in the lists; and the theme the others start with, in the settings.
+// dream. On its page (fields.ts), in the form, in the lists; and the theme the others start with, in the settings.
 import type { Dream, ListView } from '../../shared/api.ts';
 import { ODDS, ODDS_THEMES, toCome, type Level, type Odds, type OddsTheme } from '../../shared/dream.ts';
 import { $, $$, oops } from './dom.ts';
 import { api } from './api.ts';
 import type { Draft } from './drafts.ts';
-import { onClose } from './garden/open.ts';
 import { h, tx } from './lang.ts';
 import { oddsPicture } from './odds-pictures.ts';
 import { inTurn } from './steps.ts';
-import { forgetList, update } from './store.ts';
+import { forgetList } from './store.ts';
 
 /** In its own words; empty when it is not said, or no longer to come. */
 export const oddsText = (d: Dream): string => {
@@ -31,78 +30,7 @@ const words = (theme: OddsTheme, level: Level): string => `${oddsPicture({ theme
 /** The theme a dream not answered yet starts with. */
 export const startTheme = (list: ListView): OddsTheme => list.own?.oddsTheme ?? ODDS_THEMES[0];
 
-/** The answers on their way to be saved, by the dream's id: a page drawn again meanwhile has them. */
-const saving = new Map<string, { odds: Odds | null; left: number }>();
-/** The page now there. */
-let shown: { d: Dream; say: () => void } | null = null;
-// It may be a locked category's.
-onClose(() => {
-  saving.clear();
-  shown = null;
-});
-const now = (d: Dream): Odds | null => (saving.has(d.id) ? saving.get(d.id)!.odds : d.own!.odds);
-
-/** On its page: five buttons, one pressed at most. `start`: the theme of one that says nothing yet. */
-export function oddsButtons(d: Dream, start: OddsTheme): string {
-  const { level, theme = start } = now(d) ?? {};
-  return `<div class="odds" role="group" aria-labelledby="oddsTitle"><div class="row between"><b id="oddsTitle">${h('odds.title')}</b>${themes(theme)}</div><div class="row">${ODDS.map(
-    o => `<button type="button" class="chip" data-odds="${o}" aria-pressed="${level === o}">${words(theme, o)}</button>`,
-  ).join('')}</div><p class="hint">${h('odds.hint')}</p></div>`;
-}
-export function bindOddsButtons(d: Dream): void {
-  const menu = $<HTMLSelectElement>('#oddsTheme');
-  if (!menu) return;
-  const buttons = $$<HTMLButtonElement>('.odds [data-odds]'),
-    { id } = d;
-  let drawn = menu.value;
-  const say = (): void => {
-    for (const b of buttons) b.setAttribute('aria-pressed', String(now(d)?.level === Number(b.dataset.odds)));
-    if (drawn === menu.value) return;
-    drawn = menu.value;
-    for (const b of buttons) b.innerHTML = words(drawn as OddsTheme, Number(b.dataset.odds) as Level);
-  };
-  shown = {
-    d,
-    say: () => {
-      menu.value = now(d)?.theme ?? menu.value;
-      say();
-    },
-  };
-  /** Shown at once; saved one after the other. Once the last one is, what is shown is what was saved. */
-  const save = (odds: Odds | null): void => {
-    const turn = saving.get(id) ?? { odds, left: 0 };
-    turn.odds = odds;
-    turn.left++;
-    saving.set(id, turn);
-    say();
-    void inTurn(async () => {
-      try {
-        d.own!.odds = (await update(id, { odds })).own!.odds;
-      } catch (e) {
-        oops(e);
-      }
-      // Drawn again since, from another reading of it.
-      if (shown?.d.id === id) shown.d.own!.odds = d.own!.odds;
-      if (--turn.left) return;
-      if (saving.get(id) === turn) saving.delete(id);
-      if (shown?.d.id === id) shown.say();
-    });
-  };
-  menu.onchange = () => {
-    const is = now(d);
-    // Nothing said yet: only the words change, and nothing is sent.
-    if (is) save({ ...is, theme: menu.value as OddsTheme });
-    else say();
-  };
-  for (const b of buttons)
-    b.onclick = () => {
-      const level = Number(b.dataset.odds) as Level;
-      // Pressed again, it says nothing any more.
-      save(now(d)?.level === level ? null : { level, theme: menu.value as OddsTheme });
-    };
-}
-
-/** In the form: the same, as a choice among the others. */
+/** Its answers, one of them at most: in the form, and on its page once it is touched (fields.ts). */
 export function oddsField(odds: Odds | null | undefined, start: OddsTheme): string {
   const { level, theme = start } = odds ?? {};
   return `<fieldset class="plain odds"><legend>${h('odds.title')}</legend>${themes(theme)}<div class="row">${['' as const, ...ODDS]
