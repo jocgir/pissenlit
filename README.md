@@ -48,8 +48,10 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   categories, or bringing it back from a backup, unticks it; one come true shows nothing until it is « to do again ».
 - **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
   in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
-  that list, where it was left. The keys are left to a field, a menu, a dialog, the photos and the order of the steps when they
-  are in use. The dreams of a locked category are among them while it is open.
+  that list, where it was left. The keys are left to a field, a menu, a dialog, the photos (a dashed line then goes around
+  them; a photo clicked does not take them) and the order of the steps when they are in use. The next dream is there **at once**, from
+  the list already read, and no key is lost; the list is read again behind, and corrects the page without touching what is being typed. The first photos of the dreams
+  before and after are fetched ahead, unless the device saves data. The dreams of a locked category are among them while it is open.
 - **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all, sent as they are, without their comments or XMP. A heavier one, up to 30 MB, 3000 frames and
   two minutes, **becomes a short silent video on the device** (H.264, about 0.6 MB, 720 pixels a side at most), which the page says and lets one cancel; where the
   browser cannot, its first frame is kept if one says yes. That video is kept behind its first picture, in the same JPEG: whatever only knows photos shows that one. All stay still wherever nothing

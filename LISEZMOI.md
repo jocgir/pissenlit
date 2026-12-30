@@ -52,8 +52,10 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   accompli ne montre rien tant qu'il n'est pas « à refaire ».
 - **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
   photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
-  bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos et l'ordre des
-  étapes gardent leurs touches quand on s'en sert. Les rêves d'une catégorie verrouillée en font
+  bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos (un trait
+  pointillé les entoure alors; une photo cliquée ne prend pas les flèches) et l'ordre des étapes gardent leurs touches quand on s'en sert.
+  Le rêve suivant est là **tout de suite**, d'après la liste déjà lue, et aucune touche n'est perdue; la liste est relue derrière, et corrige
+  la page sans toucher à ce qui est en train d'être écrit. Les premières photos des rêves d'avant et d'après sont demandées d'avance, sauf si l'appareil économise les données. Les rêves d'une catégorie verrouillée en font
   partie tant qu'elle est ouverte.
 - **Les GIF animés**, jusqu'à 1 Mo, 1600 pixels de côté, 500 images et 40 millions de pixels en tout, envoyés tels quels, sans leurs commentaires ni leur XMP. Un plus lourd, jusqu'à 30 Mo, 3000 images et
   deux minutes, **devient une courte vidéo sans son sur l'appareil** (H.264, environ 0,6 Mo, 720 pixels de côté au plus); la page le dit et permet d'annuler. Là où le

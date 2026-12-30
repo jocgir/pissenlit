@@ -7,8 +7,14 @@ import { sortSteps } from './store.ts';
 
 /** One change of the steps after another: each goes from what the one before left. */
 let last: Promise<unknown> = Promise.resolve();
+let waiting = 0;
+/** Whether one is not over yet. */
+export const changing = (): boolean => waiting > 0;
 export const inTurn = <T>(change: () => Promise<T>): Promise<T> => {
-  const mine = last.then(change);
+  waiting++;
+  const mine = last.then(change).finally(() => {
+    waiting--;
+  });
   last = mine.catch(() => {});
   return mine;
 };
