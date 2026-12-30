@@ -178,6 +178,8 @@ export interface RotationStart {
 /** POST /api/garden/:id/guest */
 export interface InviteInput {
   member: string;
+  /** Chosen on purpose although the groups do not say that they are my partner; refused without it. */
+  other?: true;
   gen: number;
   invite: string;
   /** What the guest will show to set their passphrase: derived from the data key, which the invitation opens. */

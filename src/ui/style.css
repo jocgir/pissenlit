@@ -1280,6 +1280,12 @@ footer {
   font-weight: 800;
   padding: 10px 0;
 }
+/* What is rarely wanted, and on purpose. */
+.garden .quiet summary {
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--soft);
+}
 .garden .notice .row {
   margin-top: 10px;
 }

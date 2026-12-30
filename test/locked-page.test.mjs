@@ -344,7 +344,7 @@ test('the person invited to one sees that one only', { skip }, async () => {
   const F = wireOf('fanny'),
     all = await now(),
     joy = all.others.find(g => g.entries.size === 4),
-    code = await joy.invite('m-fanny');
+    code = await joy.invite('m-fanny', true);
   await acceptInvite(F, none, (await readGardens(F)).others[0], code, 'un sentier dans la brume');
   await visit('');
   await page(`await tap('.tile[href="#c=garden"]'); ${enter} return 1`);

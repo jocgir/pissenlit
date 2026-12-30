@@ -20,7 +20,7 @@ import {
 import type { Lang } from 'descaps-common';
 import { clip, fail, inJson, json, now, parseList, rid, safeUrl } from './util.ts';
 import { displayName, needAccount, type Account } from './account.ts';
-import { BY_LINK, chosenShares, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
+import { BY_LINK, chosenShares, partnersOf, reach, reachOfMember, shareOptions, shareStmts, shareViews, visible } from './access.ts';
 import { allCategories, countDreams, gardenPlace, orderIn, ownCategories, place, seenCategories, writeIn, type Own } from './categories.ts';
 import {
   addPhoto,
@@ -451,5 +451,6 @@ export async function readPhoto(env: Env, req: Request, b: Body): Promise<Respon
     headers: { 'content-type': imageType(bytes)!, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
   });
 }
+export const partners = async (env: Env, req: Request): Promise<Response> => json(await partnersOf(env, await needAccount(env, req)));
 export const options = async (env: Env, req: Request, lang: Lang): Promise<Response> =>
   json(await shareOptions(env, await needAccount(env, req), lang));

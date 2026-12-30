@@ -457,7 +457,7 @@ test('the person invited finds it beside the lists shared with them, to read onl
     { ...e.content, notes: [{ id: 'n', text: 'pour moi seulement', created: '2026-02-03T00:00:00.000Z' }] },
     shotsOf(e.content),
   );
-  const invite = await g.invite('m-fanny'),
+  const invite = await g.invite('m-fanny', true),
     F = wireOf('fanny');
   await acceptInvite(F, none, (await readGardens(F)).others[0], invite, 'la rivière est douce en juin');
   const as = session => cdp('Network.setCookie', { name: 'pl_session', value: session, url: site });

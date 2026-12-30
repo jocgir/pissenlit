@@ -34,6 +34,7 @@
   "garden.ringMax": "Você já tem {max, number} categorias trancadas.",
   "garden.tooMany": "O seu jardim atingiu o limite de {max, number} entradas.",
   "garden.noAccount": "Esta pessoa ainda não tem uma conta do descaps.ca no endereço que o grupo conhece. Peça que ela entre uma primeira vez.",
+  "garden.notPartner": "Segundo seus grupos, essa pessoa e você não são um casal. Recarregue a página e use “Convidar outra pessoa…” se for mesmo o que você quer.",
   "garden.guestTaken": "O jardim já está aberto a alguém. Encerre primeiro esse acesso.",
   "garden.devicesMax": "No máximo {max} dispositivos podem abrir o jardim. Remova um primeiro.",
   "mail.appName": "Pissenlit",

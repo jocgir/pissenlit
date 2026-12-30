@@ -696,7 +696,7 @@ export class Garden {
   }
 
   /** Invites someone: gives the code to hand to them, which the server never sees. */
-  invite(member: string): Promise<string> {
+  invite(member: string, other = false): Promise<string> {
     return this.#turn(async () => {
       await this.#load();
       const code = newCode(),
@@ -707,7 +707,7 @@ export class Garden {
       await this.#wire.call(
         'POST',
         path(this.id, '/guest'),
-        { member, gen: this.gen, invite, token } satisfies InviteInput,
+        { member, gen: this.gen, invite, token, ...(other ? { other } : {}) } satisfies InviteInput,
         this.#mine.token,
       );
       return code;

@@ -43,6 +43,13 @@ export interface ShareGroup {
   families: { id: string; name: string }[];
   members: { id: string; name: string }[];
 }
+/** GET /api/partners: whom the groups' organizers declared as my partner, one per person; never anyone else's couple. */
+export interface PartnerView {
+  /** Their places in my groups, the declared one first. */
+  ids: string[];
+  name: string;
+  group: string;
+}
 
 export interface Step {
   text: string;
