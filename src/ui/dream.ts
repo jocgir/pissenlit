@@ -16,10 +16,12 @@ import { noteReaders, outdated, readers, willRead } from './journal.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { arrange, gallery } from './gallery.ts';
+import { orderHint } from './order.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll } from './rotate.ts';
 import { addNote, changeSteps, forgetList, href, keepNote, MINE, removeNote, see, update, type Place } from './store.ts';
 import { bindTalk, talkPlace } from './talk.ts';
+import { inTurn, orderSteps, stepHandle } from './steps.ts';
 import { bindSteps, skip, steps as ways } from './trail.ts';
 import { categoryOf, cover, longDate, photosOf, picture, sinceDetail, sinceOf, today, whoSees } from './words.ts';
 
@@ -75,14 +77,14 @@ async function turn(d: Dream, photos: Photo[]): Promise<void> {
 const lines = (s: string): string => `<p class="text">${esc(s)}</p>`;
 
 const steps = (d: Dream, own: boolean): string =>
-  `<section><h2>${h('dream.steps')}</h2><ul class="steps">${d.steps
+  `<section><h2>${h('dream.steps')}</h2><ul class="steps" ${own && d.steps.length > 1 ? 'data-order="grip"' : ''}>${d.steps
     .map(
-      (s, i) =>
-        `<li><label class="chk"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''} ${own ? '' : 'disabled'}><span>${esc(s.text)}</span></label>${own ? `<button type="button" class="x" data-unstep="${i}" aria-label="${h('dream.removeStep', { name: s.text })}">×</button>` : ''}</li>`,
+      (s, i, all) =>
+        `<li>${own ? stepHandle(s, i, all) : ''}<label class="chk"><input type="checkbox" data-step="${i}" ${s.done ? 'checked' : ''} ${own ? '' : 'disabled'}><span>${esc(s.text)}</span></label>${own ? `<button type="button" class="x" data-unstep="${i}" aria-label="${h('dream.removeStep', { name: s.text })}">×</button>` : ''}</li>`,
     )
     .join(
       '',
-    )}</ul>${own ? `<form class="add" id="addStep"><input type="text" maxlength="200" aria-label="${h('dream.newStep')}" placeholder="${h('dream.newStep')}" required><button class="btn ghost">${h('common.add')}</button></form>` : ''}</section>`;
+    )}</ul>${own && d.steps.length > 1 ? `<p class="hint">${orderHint()}</p>` : ''}${own ? `<form class="add" id="addStep"><input type="text" maxlength="200" aria-label="${h('dream.newStep')}" placeholder="${h('dream.newStep')}" required><button class="btn ghost">${h('common.add')}</button></form>` : ''}</section>`;
 const journal = (d: Dream, list: ListView): string =>
   `<section><h2>${h('dream.journal')}</h2>${d
     .own!.notes.map(
@@ -271,6 +273,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       field.value = String(typedOn(d)[f.id] ?? '');
       f.oninput = () => keepTyped(d, { [f.id]: field.value });
     }
+  orderSteps(d, x => keeping(() => again(x)));
   for (const c of $$<HTMLInputElement>('[data-step]'))
     c.onchange = () =>
       busy(null, async () => {
@@ -279,16 +282,18 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
         try {
           const at = Number(c.dataset.step),
             { text } = next[at],
-            x = await changeSteps(d, l => {
-              // The same one, wherever another device has put it.
-              const n = l[at]?.text === text ? at : l.findIndex(s => s.text === text);
-              return l.map((s, i) => (i === n ? { ...s, done: next[at].done } : s));
-            });
+            x = await inTurn(() =>
+              changeSteps(d, l => {
+                // The same one, wherever another device, or this one, has put it.
+                const n = l[at]?.text === text ? at : l.findIndex(s => s.text === text);
+                return l.map((s, i) => (i === n ? { ...s, done: next[at].done } : s));
+              }),
+            );
           // Another device's steps came with it.
-          if (secret && JSON.stringify(x.steps.map(s => s.text)) !== JSON.stringify(next.map(s => s.text))) again(x);
+          if (secret && JSON.stringify(x.steps.map(s => s.text)) !== JSON.stringify(d.steps.map(s => s.text))) again(x);
         } catch (e) {
           c.checked = !c.checked;
-          d.steps = next.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
+          d.steps = d.steps.map((s, i) => (i === Number(c.dataset.step) ? { ...s, done: c.checked } : s));
           throw e;
         }
       });
@@ -298,10 +303,12 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
         const at = Number(b.dataset.unstep),
           { text } = d.steps[at];
         again(
-          await changeSteps(d, l => {
-            const n = l[at]?.text === text ? at : l.findIndex(s => s.text === text);
-            return l.filter((_, i) => i !== n);
-          }),
+          await inTurn(() =>
+            changeSteps(d, l => {
+              const n = l[at]?.text === text ? at : l.findIndex(s => s.text === text);
+              return l.filter((_, i) => i !== n);
+            }),
+          ),
         );
       });
   for (const b of $$<HTMLButtonElement>('[data-unnote]'))
@@ -339,7 +346,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       });
     };
   };
-  adding('#addStep', 'input', text => changeSteps(d, l => [...l, { text, done: false }]));
+  adding('#addStep', 'input', text => inTurn(() => changeSteps(d, l => [...l, { text, done: false }])));
   adding('#addNote', 'textarea', text => addNote(d.id, text, alone?.checked ? { alone: true } : { readers: shownTo }));
   if ($('#undone'))
     $('#undone').onclick = e =>

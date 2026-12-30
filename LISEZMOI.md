@@ -9,7 +9,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 ## Ce qu'elle fait
 
 - **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années ou de mois,
-  l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes.
+  l'enfance, un jour précis), pourquoi, un lien, une échéance souple, de petites étapes, mises en ordre par glisser-déposer.
 - **Des catégories à soi**, vingt au plus : un nom et un des dessins de l'app, puis les photos de ses rêves. Celles de l'app
   peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre par glisser-déposer, dans les
   réglages. Supprimer une des siennes déplace d'abord

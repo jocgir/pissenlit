@@ -48,6 +48,9 @@ let held: Held | null = null,
 /** Once nothing is held: what draws a list again waits for it, or it would take the thing out of the hand. */
 export const free = (): Promise<void> => hand;
 
+/** Says that a thing can be picked up. */
+export const GRIP =
+  '<svg class="grip" viewBox="0 0 10 16" aria-hidden="true"><path d="M2 2h.01M8 2h.01M2 8h.01M8 8h.01M2 14h.01M8 14h.01" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>';
 /** What says how, under a title. */
 export const orderHint = (): string => h('order.hint');
 /** The buttons that do the same without the gesture, out of sight until the keyboard is on them. */
@@ -200,13 +203,14 @@ addEventListener('blur', () => letGo(false));
 
 /**
  * Lets the things in `root` be put in order: what is in each [data-order] element, itself or in it, may go anywhere in any of
- * them. On the page, the thing is already in its place when `moved` is called.
+ * them, picked up anywhere on it, or only by its [data-grip] in a list marked [data-order="grip"]. On the page, the thing is already in its place when `moved` is called.
  */
 export function orderable(root: HTMLElement, moved: (m: Moved) => void): void {
   const lists = (): HTMLElement[] => (root.matches('[data-order]') ? [root] : $$('[data-order]', root));
   const itemAt = (t: EventTarget | null): HTMLElement | null => {
     if (!(t instanceof Element) || t.closest(OWN)) return null;
-    const list = t.closest('[data-order]');
+    const list = t.closest<HTMLElement>('[data-order]');
+    if (list?.dataset.order === 'grip' && !t.closest('[data-grip]')) return null;
     return ([...(list?.children ?? [])] as HTMLElement[]).find(e => e.contains(t)) ?? null;
   };
 
