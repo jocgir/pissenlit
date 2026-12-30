@@ -393,6 +393,33 @@ test('a step of a dream come true, changed without a network and gone meanwhile:
   assert.deepEqual((await now()).steps, [{ text: 'Rester', done: true }]);
 });
 
+test('a step gone meanwhile, and the page drawn again at once: its words are not erased, nor the note already begun', {
+  skip,
+}, async () => {
+  for (const status of [{ status: 'done', doneOn: '2020-05' }, { status: 'someday' }]) {
+    const field = status.doneOn ? '#addNote textarea' : '#addStep input',
+      steps = l => call('PUT', '/dreams/' + id, { ...status, steps: l.map(text => ({ text, done: false })) });
+    for (const begun of ['', 'déjà commencé']) {
+      await steps(['Partir', 'Rester']);
+      await open();
+      if (begun) await page(`type('${field}', '${begun}')`);
+      await pen('step:0');
+      await put('step:0', 'Partir tôt');
+      await steps(['Rester']);
+      await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+      await pen('title');
+      await put('title', 'Un phare ' + (begun ? 'rouge' : 'blanc'));
+      await page(`${at('title')}.querySelector('[data-save]').click(); await until(() => !q('.inplace')); await settled()`);
+      assert.equal(await page(`return q('${field}').value`), begun || 'Partir tôt');
+      if (!begun) continue;
+      // It waits for that field to be free.
+      await page(`type('${field}', '')`);
+      await open();
+      assert.equal(await page(`return q('${field}').value`), 'Partir tôt');
+    }
+  }
+});
+
 test('a dream come true, of someone else: nothing to change its steps by', { skip }, async () => {
   await call('PUT', '/dreams/' + id, {
     status: 'done',

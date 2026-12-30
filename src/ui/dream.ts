@@ -48,14 +48,20 @@ import { allTitle, categoryOf, cover, dueOf, LOCKED, longDate, picture, sinceDet
 let sending: Promise<void> = Promise.resolve();
 /** How many lots are not over. */
 let lots = 0;
+/** What the fields of a new step and of a new note held, for the page being drawn again. */
+let held: [string, string][] = [];
 /** Draws the page again with what was being typed. */
 function keeping(redraw: () => void): void {
-  const typed = $$<HTMLInputElement>('.add :is(input, textarea)').map(e => [e.closest('form')!.id, e.value]),
-    alone = $<HTMLInputElement>('#noteAlone')?.checked;
+  const alone = $<HTMLInputElement>('#noteAlone')?.checked;
+  held = $$<HTMLInputElement>('.add :is(input, textarea)').map(e => [e.closest('form')!.id, e.value]);
   redraw();
+  held = [];
   // Never back to « others read it » behind one's back.
   if (alone && $('#noteAlone') && !$<HTMLInputElement>('#noteAlone').checked) $('#noteAlone').click();
-  for (const [id, v] of typed) {
+}
+/** Before what is open takes its place again: the words of a step that is gone go in one of these fields, if it is free. */
+function putBack(): void {
+  for (const [id, v] of held) {
     const e = $<HTMLInputElement>(`#${id} :is(input, textarea)`);
     if (e) e.value = v;
   }
@@ -574,6 +580,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       if (location.hash === here) go(p.kind === 'mine' && secret ? 'c=' + encodeURIComponent(placeIn(list.categories, d)) : '');
     });
   };
+  putBack();
   inPlace();
   if ($('#done')) $('#done').onclick = () => ask(null);
   const wish = $<HTMLInputElement>('#wish');
