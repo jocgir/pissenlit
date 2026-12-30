@@ -41,8 +41,11 @@ async function workerd() {
   return Number(line.trim().split(/\s+/)[0]);
 }
 
-/** `people`: signs each in with the session « t-<name> »; `sql`: their groups, in the shared database. */
-export async function startApp(people, sql) {
+/**
+ * `people`: signs each in with the session « t-<name> »; `sql`: their groups, in the shared database; `web`: answers in the place
+ * of the whole internet what the server asks for (a Request, to a Response), which is otherwise out of reach.
+ */
+export async function startApp(people, sql, web = () => new Response(null, { status: 502 })) {
   const made = process.env.PISSENLIT_TEST_READY,
     ready = made ?? (await prepare()),
     dir = mkdtempSync(join(tmpdir(), 'pissenlit-app-')),
@@ -78,6 +81,7 @@ export async function startApp(people, sql) {
       modulesRoot: join(dir, 'server'),
       modulesRules: undefined,
       bindings: { ...workerOptions.bindings, DEV: '1', OFFLINE: '1', ACCOUNTS_SECRET: 'test-secret' },
+      outboundService: web,
       // As Cloudflare Pages does: the functions first, then the files, and the page for an unknown address.
       assets: {
         directory: 'public',
