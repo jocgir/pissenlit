@@ -1319,7 +1319,7 @@ test('each has its own guest, who is told nothing of the others', async () => {
   const before = JSON.stringify((await readGardens(F)).others.map(o => o.id));
   const codeA = await a.invite('m-fanny', true),
     v = (await readGardens(F)).others.find(o => o.id === a.id);
-  assert.deepEqual(Object.keys(v).sort(), ['devices', 'gen', 'id', 'invite', 'name', 'pass']);
+  assert.deepEqual(Object.keys(v).sort(), ['devices', 'gen', 'id', 'invite', 'mine', 'name', 'pass']);
   const f = await acceptInvite(F, device(), v, codeA, FANNY);
   assert.deepEqual([titles(f), f.name], [['Siffler comme elles'], 'Mes marmottes']);
   // All that Fanny can ask for, and nothing of it says that there is anything else.

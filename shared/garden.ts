@@ -75,7 +75,15 @@ export interface GardenView {
   /** My passkeys; the guest's are theirs to see. */
   devices: DeviceSlot[];
 }
-/** Someone's garden opened to me. `invite`: still to accept with the code they give me; else `wrap`, by my passphrase. */
+/** The same key, encrypted by the master key of the guest's own garden, whose id it says: opening that one opens this. */
+export interface MineSlot {
+  garden: string;
+  wrap: string;
+}
+/**
+ * Someone's garden opened to me. `invite`: still to accept with the link or the code they give me; else what opens it: my
+ * passphrase, my passkeys, or my own garden. None of them any more: only another invitation does.
+ */
 export interface GuestView {
   id: string;
   name: string;
@@ -83,6 +91,7 @@ export interface GuestView {
   invite: string | null;
   pass: PassSlot | null;
   devices: DeviceSlot[];
+  mine: MineSlot | null;
 }
 /** GET /api/garden */
 export interface GardensView {
@@ -185,11 +194,11 @@ export interface InviteInput {
   /** What the guest will show to set their passphrase: derived from the data key, which the invitation opens. */
   token: string;
 }
-/** PUT /api/garden/:id/guest: the guest's own passphrase, a first time (with the invitation) or changed. */
-export interface AcceptInput {
-  gen: number;
-  pass: PassSlot;
-}
+/**
+ * PUT /api/garden/:id/guest: how the guest opens it, one way at a time. A passphrase, a first time (with the invitation) or
+ * changed; a passkey, with the invitation; their own garden, which takes the place of all the other ways.
+ */
+export type AcceptInput = { gen: number } & ({ pass: PassSlot } | { device: Omit<DeviceInput, 'gen'> } | { mine: MineSlot });
 /** PUT /api/garden/:id/rotation: entries under the next data key; then POST …/rotation/finish. */
 export interface RotationInput {
   format: number;
@@ -203,3 +212,5 @@ export interface RotationEnd {
   dataKey: string;
   index: string;
 }
+/** The name of what follows the # in the link of an invitation. */
+export const GARDEN_LINK = 'i';

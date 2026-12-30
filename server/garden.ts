@@ -6,8 +6,9 @@
 // - the owner reads with their session. To change anything they also show the token derived from the garden's master key: a
 //   session left open on a device is not enough to damage a closed garden. Turning it off is the exception (someone who
 //   forgot everything must be able to start again); it can be undone for 30 days;
-// - the guest reads, as long as they and the owner are in the same group, and sets their own passphrase,
-//   showing a token derived from the data key: their session alone cannot shut them out;
+// - the guest reads, as long as they and the owner are in the same group, and chooses what opens it for them (a passphrase,
+//   a passkey, their own garden), showing a token derived from the data key: their session alone cannot shut them out. Which
+//   way they chose, and whether they have a garden, is never said to the owner: an access is accepted, or not yet;
 // - each turns on their own passkeys, showing the same tokens; a passkey's envelope is one more way to the same key, and it
 //   goes away with that person's access;
 // - one of the owner's gardens, the root, opens the others: they are told of, made and turned off only for someone who shows
@@ -145,6 +146,11 @@ async function opened(env: Env, req: Request, id: string): Promise<{ me: Account
   return { me, g };
 }
 
+/** Accepted, by any way, and not over: an invitation is erased once used, and only then. */
+const ACCEPTED = 'invite IS NULL AND ended IS NULL';
+/** The id, among the guest's passkeys, of the envelope that their own garden opens: « : » is in no passkey's id. */
+const OWN = 'own:';
+
 /** A guest still sees the garden while they are that active person, in a group its owner is in too. */
 async function sees(env: Env, owner: string, guest: Pick<GuestRow, 'account' | 'member' | 'ended'>): Promise<boolean> {
   if (guest.ended || !env.PL) return false;
@@ -159,7 +165,7 @@ async function readable(env: Env, req: Request, id: string): Promise<{ g: Live; 
   const g = (await live(env, id)) || none();
   // One opened by another: only once it is, or the session alone would tell of it.
   if (g.whose === me.id) return g.root && !(await shows(req, g)) ? none() : { g, mine: true };
-  const guest = await env.DB.prepare('SELECT * FROM dream_garden_guests WHERE garden=? AND account=? AND wrap IS NOT NULL')
+  const guest = await env.DB.prepare(`SELECT * FROM dream_garden_guests WHERE garden=? AND account=? AND ${ACCEPTED}`)
     .bind(id, me.id)
     .first<GuestRow>();
   return guest && (await sees(env, g.whose, guest)) ? { g, mine: false } : none();
@@ -185,6 +191,9 @@ async function sweep(env: Env): Promise<void> {
     ),
     env.DB.prepare(`DELETE FROM dream_gardens WHERE root IS NOT NULL AND id IN (${gone})`).bind(old),
     env.DB.prepare('DELETE FROM dream_gardens WHERE deleted<?').bind(old),
+    // What a garden gone for good opened: nothing can open it any more.
+    env.DB.prepare(`DELETE FROM dream_garden_keys WHERE guest=1 AND id LIKE '${OWN}%'
+      AND substr(id, ${OWN.length + 1}) NOT IN (SELECT id FROM dream_gardens)`),
   ]);
 }
 
@@ -204,14 +213,17 @@ export async function gardensView(env: Env, req: Request): Promise<Response> {
   for (const u of guests.results) {
     if (!(await sees(env, u.owner, u))) continue;
     const invite = u.invite && (u.expires ?? '') > now() ? out(u.invite) : null;
-    if (!invite && !u.wrap) continue;
+    if (!invite && u.invite) continue;
+    const keys = u.invite ? [] : await devicesOf(env, u.garden, true),
+      own = keys.find(d => d.id.startsWith(OWN));
     others.push({
       id: u.garden,
       name: await displayName(env, { id: u.owner, email: null }),
       gen: u.current,
       invite,
       pass: u.wrap ? slot(u.wrap, u.salt!, u.iterations!) : null,
-      devices: u.wrap ? await devicesOf(env, u.garden, true) : [],
+      devices: keys.filter(d => d !== own),
+      mine: own ? { garden: own.id.slice(OWN.length), wrap: own.wrap } : null,
     });
   }
   return json({
@@ -245,7 +257,7 @@ async function guestOf(env: Env, g: Pick<Live, 'id' | 'whose'>): Promise<GardenG
   return {
     member: u.member,
     name: u.ended || (await sees(env, g.whose, u)) ? (m?.name ?? '') : '',
-    state: u.ended ? 'ended' : u.wrap ? 'open' : (u.expires ?? '') > now() ? 'invited' : 'expired',
+    state: u.ended ? 'ended' : !u.invite ? 'open' : (u.expires ?? '') > now() ? 'invited' : 'expired',
   };
 }
 
@@ -372,7 +384,7 @@ export async function takeRing(env: Env, req: Request, root: string, id: string)
 }
 /**
  * DELETE /api/garden/:id: the root is turned off, with those it opens, and kept 30 days as it is. `?empty`: only when nothing
- * is left in it nor beside it.
+ * is left in it nor beside it, nor someone else's that it opens.
  */
 export async function turnOff(env: Env, req: Request, id: string): Promise<Response> {
   const me = await needAccount(env, req);
@@ -383,7 +395,8 @@ export async function turnOff(env: Env, req: Request, id: string): Promise<Respo
     `UPDATE dream_gardens SET deleted=?1 WHERE id=?2 AND owner=?3 AND deleted IS NULL ${
       empty
         ? `AND NOT EXISTS (SELECT 1 FROM dream_gardens o WHERE o.root=?2 AND o.deleted IS NULL)
-        AND NOT EXISTS (SELECT 1 FROM dream_garden_entries e WHERE e.garden=?2 AND e.gen=dream_gardens.gen AND e.deleted IS NULL)`
+        AND NOT EXISTS (SELECT 1 FROM dream_garden_entries e WHERE e.garden=?2 AND e.gen=dream_gardens.gen AND e.deleted IS NULL)
+        AND NOT EXISTS (SELECT 1 FROM dream_garden_keys k WHERE k.guest=1 AND k.id='${OWN}'||?2)`
         : ''
     }`,
   )
@@ -437,7 +450,7 @@ async function openedByEither(env: Env, req: Request, id: string): Promise<{ gue
     if (token !== g.token) locked(g);
     return { guest: false, who: 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND token=? AND deleted IS NULL)', ask: [id, token] };
   }
-  const who = 'EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=? AND token=? AND wrap IS NOT NULL AND ended IS NULL)';
+  const who = `EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=? AND token=? AND ${ACCEPTED})`;
   if (!(await env.DB.prepare(`SELECT 1 WHERE ${who}`).bind(id, token).first())) fail(403, 'garden.locked');
   return { guest: true, who, ask: [id, token] };
 }
@@ -703,24 +716,61 @@ export async function invite(env: Env, req: Request, id: string, b: Body): Promi
   if (!r.meta.changes) fail(409, gen === g.gen ? 'garden.guestTaken' : 'garden.changed');
   return json({ ok: true });
 }
-/** PUT /api/garden/:id/guest: as the guest, the data key under my own passphrase; the invitation is then used up. */
+/**
+ * PUT /api/garden/:id/guest: as the guest, the data key under what opens it for me: my passphrase, a passkey, or my own garden,
+ * which takes the place of the rest. The invitation is then used up.
+ */
 export async function accept(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const me = await needAccount(env, req),
-    x = only(b, ['gen', 'pass']),
-    p = passSlot(x.pass),
+    x = only(b, ['gen', 'pass', 'device', 'mine']),
     gen = count(x.gen);
+  if ([x.pass, x.device, x.mine].filter(y => y !== undefined).length !== 1) bad();
   const u = await env.DB.prepare(`SELECT u.*, g.whose owner FROM dream_garden_guests u JOIN ${LIVE} g ON g.id=u.garden
     WHERE u.garden=? AND u.account=?`)
     .bind(id, me.id)
     .first<GuestRow & { owner: string }>();
   if (!u || !(await sees(env, u.owner, u))) return none();
-  const token = await tokenHash(req);
+  const token = await tokenHash(req),
+    at = now();
   if (token !== u.token) fail(403, 'garden.locked');
-  const r = await env.DB.prepare(`UPDATE dream_garden_guests SET wrap=?, salt=?, iterations=?, invite=NULL, expires=NULL
-    WHERE garden=? AND account=? AND token=? AND gen=? AND ended IS NULL AND (wrap IS NOT NULL OR expires>?)`)
-    .bind(p.wrap, p.salt, p.iterations, id, me.id, token, gen, now())
-    .run();
-  if (!r.meta.changes) fail(409, 'garden.changed');
+  const mine = `garden=? AND account=? AND token=? AND gen=? AND ended IS NULL AND (invite IS NULL OR expires>?)`,
+    ask = [id, me.id, token, gen, at],
+    key = (device: string, wrap: Uint8Array, name: Uint8Array, more: string, ...binds: unknown[]): D1PreparedStatement =>
+      env.DB.prepare(`INSERT INTO dream_garden_keys (garden, id, guest, gen, wrap, name, created) SELECT ?,?,1,?,?,?,?
+        WHERE EXISTS (SELECT 1 FROM dream_garden_guests WHERE ${mine}) ${more}`).bind(id, device, gen, wrap, name, at, ...ask, ...binds);
+  let steps: D1PreparedStatement[];
+  if (x.pass !== undefined) {
+    const p = passSlot(x.pass);
+    steps = [
+      env.DB.prepare(`UPDATE dream_garden_guests SET wrap=?, salt=?, iterations=?, invite=NULL, expires=NULL WHERE ${mine}`).bind(
+        p.wrap,
+        p.salt,
+        p.iterations,
+        ...ask,
+      ),
+    ];
+  } else if (x.device !== undefined) {
+    const d = only(x.device, ['id', 'wrap', 'name']);
+    // With the invitation only: one more is for POST …/devices, which counts them.
+    steps = [
+      key(isDeviceId(d.id) ? d.id : bad(), sealedKey(d.wrap), sealedText(d.name, HEAD + 1024), 'AND ?', Number(!!u.invite)),
+      env.DB.prepare(`UPDATE dream_garden_guests SET invite=NULL, expires=NULL WHERE ${mine} AND invite IS NOT NULL`).bind(...ask),
+    ];
+  } else {
+    const o = only(x.mine, ['garden', 'wrap']),
+      root = gardenId(o.garden),
+      // Mine, in use, and the one that opens the others.
+      there = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND owner=? AND root IS NULL AND deleted IS NULL)',
+      both = `EXISTS (SELECT 1 FROM dream_garden_guests WHERE ${mine}) AND ${there}`;
+    steps = [
+      env.DB.prepare(`DELETE FROM dream_garden_keys WHERE garden=? AND guest=1 AND ${both}`).bind(id, ...ask, root, me.id),
+      key(OWN + root, sealedKey(o.wrap), new Uint8Array(0), `AND ${there}`, root, me.id),
+      env.DB.prepare(`UPDATE dream_garden_guests SET wrap=NULL, salt=NULL, iterations=NULL, invite=NULL, expires=NULL
+        WHERE ${mine} AND ${there}`).bind(...ask, root, me.id),
+    ];
+  }
+  const done = await env.DB.batch(steps);
+  if (!done.at(-1)!.meta.changes) fail(409, 'garden.changed');
   return json({ ok: true });
 }
 
