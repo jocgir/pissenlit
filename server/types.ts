@@ -1,5 +1,5 @@
 // The environment, the table rows and the request bodies.
-import type { Audience, Category, Due, Odds, Since, Status } from '../shared/dream.ts';
+import type { Audience, Category, Due, Since, Status } from '../shared/dream.ts';
 
 export interface Env {
   /** Pigeon's database, where Pissenlit has its own tables. */
@@ -48,7 +48,8 @@ export interface DreamRow {
   audience: Audience;
   inbox: number;
   /** For its owner alone, both: never in what someone else is sent (view, in dreams.ts). */
-  odds: Odds | null;
+  odds: number | null;
+  odds_theme: string | null;
   rank: string | null;
   created: string;
   updated: string;
@@ -64,4 +65,5 @@ export interface ListRow {
   follow: number;
   names: string;
   category_order: string;
+  odds_theme: string | null;
 }

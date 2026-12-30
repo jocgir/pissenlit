@@ -1692,7 +1692,11 @@ test('an older backup does not put its dreams before the guest of another catego
 test('how likely a dream is and its place are not for a guest to read, not even by their size', async () => {
   const r = await Ring.open(await open()),
     a = await r.add({ name: 'Mes priorités' }),
-    said = { near: 'near', crazy: 'crazy', placed: 'possible' };
+    said = {
+      near: { level: 2, theme: 'plain' },
+      crazy: { level: 5, theme: 'dandelion' },
+      placed: { level: 3, theme: 'needs' },
+    };
   // As long as one another, but for what is said here.
   for (const [title, odds] of Object.entries({ ...said, nothing: undefined }))
     await a.save(
@@ -1713,7 +1717,7 @@ test('how likely a dream is and its place are not for a guest to read, not even 
   // Nor when it was put elsewhere, or given another word.
   const x = only(a),
     when = x.content.updated;
-  await a.save(x.id, x.version, { ...x.content, odds: 'crazy', rank: 'Oabcd' }, []);
+  await a.save(x.id, x.version, { ...x.content, odds: { level: 4, theme: 'weather' }, rank: 'Oabcd' }, []);
   assert.equal(a.entries.get(x.id).content.updated, when);
   await a.save(x.id, x.version + 1, { ...x.content, odds: x.content.odds, rank: x.content.rank }, []);
   for (const e of f.entries.values()) assert.deepEqual([e.content.odds, e.content.rank], [undefined, undefined]);
@@ -1721,7 +1725,7 @@ test('how likely a dream is and its place are not for a guest to read, not even 
   await a.endAccess();
   const back = (await Ring.open(await open())).others.find(g => g.id === a.id),
     e = [...back.entries.values()].find(x => x.content.rank);
-  assert.deepEqual([e.content.odds, e.content.rank], ['possible', '2026-01-02T03:04:05.000Z Oabcd']);
+  assert.deepEqual([e.content.odds, e.content.rank], [said.placed, '2026-01-02T03:04:05.000Z Oabcd']);
   await r.drop(a);
 });
 

@@ -1,7 +1,7 @@
 // A list's pages: its home (the dandelion, what is to sort, the search, the categories as tiles, the oldest dreams), a
 // category, the lists shared with me, and the welcome page for someone who is not signed in.
 import type { Dream, InvitationsView, ListView, SharedList } from '../../shared/api.ts';
-import { CATEGORIES, dueRank, isCategory, isLocked, ODDS, placeIn, toCome, type Odds, type Status } from '../../shared/dream.ts';
+import { CATEGORIES, dueRank, isCategory, isLocked, ODDS, placeIn, toCome, type Level, type Status } from '../../shared/dream.ts';
 import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
@@ -14,6 +14,7 @@ import { h, tx } from './lang.ts';
 import { bindInvitations, invitationsCards, leaveButton } from './guest.ts';
 import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
+import { oddsMark, oddsText } from './odds.ts';
 import { free } from './order.ts';
 import { bindPriorities, fulfilled, prioritized, priorityHandle, priorityHint } from './priorities.ts';
 import { follow } from './trail.ts';
@@ -47,8 +48,8 @@ const WAITS = drawing('sprout');
 const FILTERS = ['planned', 'ongoing', 'done'] as const;
 let query = '',
   filter: Status | '' = '',
-  /** How likely: of my own list only. */
-  likely: Odds | '' = '';
+  /** How likely, whatever the words of each dream: of my own list only. */
+  likely: Level | 0 = 0;
 /** Whether the lists are shown by « for when », the soonest first, rather than from the oldest dream: until the page is loaded again. */
 let soonest = false;
 /** Whether my categories are shown by my priorities: this browser remembers it. */
@@ -109,7 +110,7 @@ const statusOf = (d: Dream): (string | false)[] => [
 const sinceAndStatus = (d: Dream): string => [sinceOf(d), ...statusOf(d)].filter(Boolean).join(' · ');
 /** `locked`: a dream of a locked category, among others, says so. */
 const card = (d: Dream, p: Place, small = sinceAndStatus(d), locked = false, handle = ''): string =>
-  `<li data-id="${esc(d.id)}">${handle}<a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}</b>${small || (locked && inGarden(d)) ? `<small>${locked && inGarden(d) ? LOCKED() : ''}${esc(small)}</small>` : ''}</div></a></li>`;
+  `<li data-id="${esc(d.id)}">${handle}<a class="turns" href="${href(p, 'd', d.id)}"><div class="ph">${picture(cover(d), true)}</div>${unreadDot(d.unread)}<div><b>${esc(d.title)}${oddsMark(d)}</b>${small || (locked && inGarden(d)) ? `<small>${locked && inGarden(d) ? LOCKED() : ''}${esc(small)}</small>` : ''}</div></a></li>`;
 /** The dreams in the order chosen; within a same time, from the oldest. */
 const inOrder = (ds: Dream[]): Dream[] => (soonest ? bySoonest(ds) : ds);
 export const bySoonest = (ds: Dream[]): Dream[] => {
@@ -180,7 +181,7 @@ export function inPlace(host: HTMLElement, draw: () => void): void {
 export function found(list: ListView): Dream[] {
   const words = flat(query).split(/\s+/).filter(Boolean);
   return together(list).filter(d => {
-    if ((filter && d.status !== filter) || (likely && (d.own?.odds !== likely || !toCome(d)))) return false;
+    if ((filter && d.status !== filter) || (likely && (d.own?.odds?.level !== likely || !toCome(d)))) return false;
     if (!words.length) return true;
     const text = flat([d.title, categoryOf(list, d), d.why, ...d.times.flatMap(t => [t.memory, t.thanks])].join(' '));
     return words.every(w => text.includes(w));
@@ -196,10 +197,10 @@ export const searchBar = (list: ListView): string =>
         `<button type="button" class="chip" data-f="${f}" aria-pressed="${filter === f}">${f ? h(`filter.${f}`) : h('home.all')}</button>`,
     )
     .join('')}</div>${
-    likely || together(list).some(d => d.own?.odds && toCome(d))
-      ? `<div class="row" role="group" aria-label="${h('odds.title')}">${ODDS.map(
-          o => `<button type="button" class="chip" data-odds="${o}" aria-pressed="${likely === o}">${h(`odds.${o}`)}</button>`,
-        ).join('')}</div>`
+    list.own && (likely || together(list).some(oddsText))
+      ? `<select id="likely" aria-label="${h('odds.title')}"><option value="0">${h('odds.any')}</option>${ODDS.map(
+          o => `<option value="${o}" ${likely === o ? 'selected' : ''}>${h(`odds.${list.own!.oddsTheme}.${o}`)}</option>`,
+        ).join('')}</select>`
       : ''
   }</div>`;
 export function bindSearch(draw: () => void): void {
@@ -215,11 +216,10 @@ export function bindSearch(draw: () => void): void {
       for (const x of $$('[data-f]')) x.setAttribute('aria-pressed', String(x === b));
       draw();
     };
-  // Pressed again, it no longer counts.
-  for (const b of $$<HTMLButtonElement>('[data-odds]'))
-    b.onclick = () => {
-      likely = likely === b.dataset.odds ? '' : (b.dataset.odds as Odds);
-      for (const x of $$('[data-odds]')) x.setAttribute('aria-pressed', String(x.dataset.odds === likely));
+  const odds = $<HTMLSelectElement>('#likely');
+  if (odds)
+    odds.onchange = () => {
+      likely = Number(odds.value) as Level | 0;
       draw();
     };
 }
@@ -328,7 +328,8 @@ export async function viewList(p: Place): Promise<void> {
 }
 /** A search belongs to the list it was made in: forgotten when another one opens. */
 export const forgetSearch = (): void => {
-  query = filter = likely = '';
+  query = filter = '';
+  likely = 0;
 };
 // What was looked for may name one of its dreams; not in someone else's list, whose page stays as it is.
 onClose(() => {

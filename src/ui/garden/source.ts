@@ -8,12 +8,12 @@ import {
   FIRST,
   GARDEN_ID,
   isLocked,
-  isOdds,
   latestFirst,
   LIMITS,
   placeBeside,
   rankAt,
   rankOf,
+  readOdds,
   sinceRank,
   type Drawing,
   type PhotoKind,
@@ -249,7 +249,7 @@ function patched(c: Content, b: DreamInput): Content {
   if (b.again !== undefined) n.again = b.again;
   if (n.status !== 'done') n.again = undefined;
   if (b.doneOn !== undefined) n.doneOn = b.doneOn || null;
-  if (b.odds !== undefined) n.odds = isOdds(b.odds) ? b.odds : undefined;
+  if (b.odds !== undefined) n.odds = readOdds(b.odds) ?? undefined;
   if (b.steps !== undefined) {
     if (b.steps.length > LIMITS.steps) throw tooLong();
     n.steps = b.steps.flatMap(s => (clip(s.text, LIMITS.step) ? [{ text: clip(s.text, LIMITS.step)!, done: s.done }] : []));
@@ -263,7 +263,7 @@ const replaced = (is: Dream, b: DreamInput): boolean => ofFirst(b) && b.first !=
 /** Whether another device changed the very fields that `b` changes, since `base` was read, or put another time in the first's place. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (ofFirst(b) && is.first !== base.first) ||
-  (b.odds !== undefined && is.own?.odds !== base.own?.odds && is.own?.odds !== b.odds) ||
+  (b.odds !== undefined && J(is.own?.odds) !== J(base.own?.odds) && J(is.own?.odds) !== J(b.odds)) ||
   (['title', 'since', 'why', 'url', 'due', 'dueOn', 'thanks', 'memory', 'status', 'doneOn', 'again', 'steps'] as const).some(
     k => b[k] !== undefined && J(is[k]) !== J(base[k]) && J(is[k]) !== J(b[k]),
   );

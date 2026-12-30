@@ -392,10 +392,22 @@ export function stepsInOrder<S extends { text: string; done: boolean }>(now: S[]
   return [...order.flatMap((o, i) => (same[i].length ? same[i] : take(s => s.text === o.text))), ...left];
 }
 
-/** How likely a dream is, in its owner's eyes and for them alone: within reach, possible, a bit crazy. */
-export const ODDS = ['near', 'possible', 'crazy'] as const;
-export type Odds = (typeof ODDS)[number];
-export const isOdds = (x: unknown): x is Odds => (ODDS as readonly unknown[]).includes(x);
+/** How likely a dream is, in its owner's eyes and for them alone: from 1, nearly done, to 5, a bit crazy. */
+export const ODDS = [1, 2, 3, 4, 5] as const;
+export type Level = (typeof ODDS)[number];
+/** The words that say it, chosen for each dream: the same scale in all of them. The first is the one used until another is chosen. */
+export const ODDS_THEMES = ['plain', 'dandelion', 'weather', 'needs'] as const;
+export type OddsTheme = (typeof ODDS_THEMES)[number];
+export const isOddsTheme = (x: unknown): x is OddsTheme => (ODDS_THEMES as readonly unknown[]).includes(x);
+/** One answer: both, or none. */
+export interface Odds {
+  level: Level;
+  theme: OddsTheme;
+}
+export function readOdds(x: unknown): Odds | null {
+  const { level, theme } = (x ?? {}) as Partial<Odds>;
+  return (ODDS as readonly unknown[]).includes(level) && isOddsTheme(theme) ? { level: level!, theme } : null;
+}
 
 // ---- One's priorities ----
 // Each dream carries its own place among those of its category, a text that is compared as it is: put between two others, it takes

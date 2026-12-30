@@ -6,7 +6,9 @@ import {
   CATEGORIES,
   GARDEN_ID,
   isCategory,
-  isOdds,
+  isOddsTheme,
+  ODDS_THEMES,
+  readOdds,
   isWhen,
   lastRank,
   LIMITS,
@@ -101,7 +103,15 @@ const ownView = (
   notes: Note[] = [],
 ): Dream => ({
   ...view(d, categories, photos, times),
-  own: { audience: d.audience, inbox: !!d.inbox, shares, notes, updated: d.updated, odds: d.odds, rank: rankOf(d) },
+  own: {
+    audience: d.audience,
+    inbox: !!d.inbox,
+    shares,
+    notes,
+    updated: d.updated,
+    odds: readOdds({ level: d.odds, theme: d.odds_theme }),
+    rank: rankOf(d),
+  },
 });
 const oldest = (rows: DreamRow[]): DreamRow[] =>
   rows.sort((a, b) => sinceRank(sinceOf(a)).localeCompare(sinceRank(sinceOf(b))) || a.created.localeCompare(b.created));
@@ -173,11 +183,12 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
       hidden: hidden.filter(isCategory),
       link: list.link,
       follow: !!list.follow,
+      oddsTheme: isOddsTheme(list.odds_theme) ? list.odds_theme : ODDS_THEMES[0],
       garden: garden && { at: gardenPlace(list, all), hidden: hidden.includes(GARDEN_ID) },
     },
   } satisfies ListView);
 }
-/** PUT /api/list { shares?, hidden?, order?, hideGarden?, follow? } */
+/** PUT /api/list { shares?, hidden?, order?, hideGarden?, follow?, oddsTheme? } */
 export async function saveList(env: Env, req: Request, b: Body): Promise<Response> {
   const me = await needAccount(env, req),
     list = await myList(env, me);
@@ -196,6 +207,14 @@ export async function saveList(env: Env, req: Request, b: Body): Promise<Respons
   // For the dreams to come only: no dream there is changes.
   if (typeof b.follow === 'boolean')
     stmts.push(env.DB.prepare('UPDATE dream_lists SET follow=? WHERE owner=?').bind(b.follow ? 1 : 0, me.id));
+  // For the dreams not answered yet.
+  if (b.oddsTheme !== undefined)
+    stmts.push(
+      env.DB.prepare('UPDATE dream_lists SET odds_theme=? WHERE owner=?').bind(
+        isOddsTheme(b.oddsTheme) ? b.oddsTheme : fail(400, 'dream.bad'),
+        me.id,
+      ),
+    );
   if (stmts.length) await env.DB.batch(stmts);
   return json({ ok: true });
 }
@@ -319,7 +338,11 @@ async function columns(env: Env, me: Account, b: Body): Promise<Partial<DreamRow
   if (b.url !== undefined) c.url = clip(b.url, LIMITS.url) && (safeUrl(b.url) || fail(400, 'link.badUrl'));
   if (b.status !== undefined) c.status = oneOf<Status>(STATUSES, b.status);
   if (b.doneOn !== undefined) c.done_on = b.doneOn === null ? null : isWhen(b.doneOn) ? b.doneOn : fail(400, 'dream.bad');
-  if (b.odds !== undefined) c.odds = b.odds === null ? null : isOdds(b.odds) ? b.odds : fail(400, 'dream.bad');
+  if (b.odds !== undefined) {
+    const o = b.odds === null ? null : readOdds(b.odds) || fail(400, 'dream.bad');
+    c.odds = o?.level ?? null;
+    c.odds_theme = o?.theme ?? null;
+  }
   if (b.steps !== undefined) c.steps = steps(b.steps);
   if (b.audience !== undefined) c.audience = oneOf<Audience>(AUDIENCES, b.audience);
   if (typeof b.again === 'boolean') c.again = b.again ? 1 : 0;

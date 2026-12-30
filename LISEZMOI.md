@@ -34,9 +34,13 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   catégories. Une liste partagée a la même page, avec ce que la personne peut en voir.
 - **Mes priorités** : dans une catégorie, on met ses rêves en ordre par leur poignée, ou avec des boutons au clavier; sur « Tous
   mes rêves », les priorités de chaque catégorie se suivent. Un nouveau rêve, un rêve déplacé ou repris de la corbeille va à la
-  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Trois mots facultatifs disent **ses chances de
-  se réaliser** (À portée de main, Possible, Un peu fou), sur sa page et dans le formulaire, et filtrent les listes. Les deux
-  sont pour le propriétaire seul : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent rien.
+  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre et ce qui
+  suit sont pour le propriétaire seul : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent
+  rien.
+- **Les chances d'un rêve de se réaliser**, si on le souhaite : un niveau de 1 à 5, sur sa page et dans le formulaire, dit avec
+  les mots et les images d'un thème choisi pour chaque rêve (Simple, Pissenlit, Météo, Ce qu'il faut). Changer de thème garde le
+  niveau. Il filtre l'accueil et « Tous mes rêves », et trie cette dernière page. Les réglages disent de quel thème part un rêve
+  sans réponse.
 - **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
   photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
   bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos et l'ordre des

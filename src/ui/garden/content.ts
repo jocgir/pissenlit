@@ -4,9 +4,9 @@
 import type { Note, Step, Time } from '../../../shared/api.ts';
 import {
   FIRST,
-  isOdds,
   isWhen,
   LIMITS,
+  readOdds,
   readDue,
   readSince,
   STATUSES,
@@ -138,7 +138,7 @@ export function clean(x: Partial<Content>): Content {
     credits,
     created: text(x.created),
     updated: text(x.updated),
-    ...(isOdds(x.odds) ? { odds: x.odds } : {}),
+    ...(readOdds(x.odds) ? { odds: readOdds(x.odds)! } : {}),
     ...(text(x.rank) ? { rank: text(x.rank).slice(0, RANK) } : {}),
     ...(x.origin ? { origin: text(x.origin) } : {}),
     ...(x.moved ? { moved: text(x.moved) } : {}),

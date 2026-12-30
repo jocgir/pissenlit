@@ -32,9 +32,12 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   shared with someone has the same page, with what they may see of it.
 - **My priorities**: in a category, one puts one's dreams in order by their handle, or with buttons from the keyboard; on « All my
   dreams », the priorities of each category follow one another. A new dream, one moved or brought back from the bin goes at the
-  end; one that came true leaves them, and finds its place again if it is « to do again ». Three optional words say **how
-  likely** a dream is (Within reach, Possible, A bit crazy), on its page and in the form, and filter the lists. Both are for the
-  owner alone: neither « See as… », nor a share, nor the secret link, nor the text copy says anything of them.
+  end; one that came true leaves them, and finds its place again if it is « to do again ». Both this
+  order and what follows are for the owner alone: neither « See as… », nor a share, nor the secret link, nor the text copy says
+  anything of them.
+- **How likely a dream is**, if one wishes: a level from 1 to 5, on its page and in the form, said in the words and the pictures
+  of a theme chosen for each dream (Plain, Dandelion, Weather, What it takes). Changing the theme keeps the level. It filters the
+  home page and « All my dreams », and sorts the latter. The settings say which theme a dream not answered yet starts with.
 - **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
   in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
   that list, where it was left. The keys are left to a field, a menu, a dialog, the photos and the order of the steps when they

@@ -99,11 +99,35 @@ test('a category that goes away: its dreams come after the others, in their orde
   assert.equal(await order('food'), 'C Z X Y');
 });
 
-test('how likely: three words, or nothing', async () => {
-  assert.equal((await change('A', { odds: 'near' })).own.odds, 'near');
-  assert.equal((await change('A', { title: 'A' })).own.odds, 'near', 'a page that does not know it leaves it');
+test('how likely: a level and its theme, or nothing', async () => {
+  const near = { level: 2, theme: 'plain' };
+  assert.deepEqual((await change('A', { odds: near })).own.odds, near);
+  assert.deepEqual((await change('A', { title: 'A' })).own.odds, near, 'a page that does not know it leaves it');
+  assert.deepEqual((await change('A', { odds: { level: 2, theme: 'weather', more: 1 } })).own.odds, { level: 2, theme: 'weather' });
   assert.equal((await change('A', { odds: null })).own.odds, null);
-  await no(400, 'dream.bad', 'jules', 'PUT', '/dreams/' + ids.A, { odds: '50%' });
+  for (const odds of [
+    '50%',
+    2,
+    { level: 2 },
+    { theme: 'plain' },
+    { level: 0, theme: 'plain' },
+    { level: 6, theme: 'plain' },
+    { level: '2', theme: 'plain' },
+    { level: 2, theme: 'x' },
+  ])
+    await no(400, 'dream.bad', 'jules', 'PUT', '/dreams/' + ids.A, { odds });
+});
+
+test('the theme the others start with: kept with my list, and no answer changes', async () => {
+  const theme = async () => (await ok('jules', 'GET', '/list')).own.oddsTheme;
+  assert.equal(await theme(), 'plain');
+  await change('A', { odds: { level: 3, theme: 'plain' } });
+  await ok('jules', 'PUT', '/list', { oddsTheme: 'needs' });
+  assert.equal(await theme(), 'needs');
+  await no(400, 'dream.bad', 'jules', 'PUT', '/list', { oddsTheme: 'x' });
+  await ok('jules', 'PUT', '/list', { follow: true });
+  assert.equal(await theme(), 'needs', 'what is not said stays');
+  assert.deepEqual((await change('A', { title: 'A' })).own.odds, { level: 3, theme: 'plain' });
 });
 
 test('nobody else gets either, nor an order that tells: a list shared, « See as… », the secret link, a guest invited by an address', async () => {
@@ -143,12 +167,13 @@ test('nobody else gets either, nor an order that tells: a list shared, « See as
   assert.equal((await ok('paul', 'GET', '/invitations')).invitations.length, 1);
   // Every dream with a word, and the whole category turned round.
   for (const [i, t] of ['A', 'B', 'D', 'Old', 'Found', 'Meanwhile'].entries())
-    await change(t, { odds: ['near', 'possible', 'crazy'][i % 3] });
+    await change(t, { odds: { level: (i % 5) + 1, theme: ['plain', 'dandelion', 'weather', 'needs'][i % 4] } });
   const all = before.split(' ');
   for (const t of all.slice(1)) await place(t, 'before', (await order()).split(' ')[0]);
+  await ok('jules', 'PUT', '/list', { oddsTheme: 'dandelion' });
   assert.equal(await order(), all.reverse().join(' '));
   assert.equal(await seen(), was, 'to the letter');
-  assert.doesNotMatch(was, /odds|rank|"own"|crazy/);
+  assert.doesNotMatch(was, /odds|rank|level|theme|"own"|dandelion/);
 });
 
 test('« Who sees what » and priorities: neither undoes the other', async () => {
@@ -168,4 +193,5 @@ test('« Who sees what » and priorities: neither undoes the other', async () =>
   assert.deepEqual([done, await order()], [[a.id], put]);
   const now = (await ok('jules', 'GET', '/list')).dreams.find(d => d.title === 'A').own;
   assert.deepEqual([now.audience, now.odds], ['private', a.own.odds]);
+  assert.ok(now.odds.level && now.odds.theme);
 });

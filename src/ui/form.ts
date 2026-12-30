@@ -8,7 +8,6 @@ import {
   agoOf,
   isLocked,
   LIMITS,
-  ODDS,
   placeIn,
   readAgo,
   readNumber,
@@ -16,7 +15,6 @@ import {
   UNKNOWN,
   type AgoUnit,
   type Audience,
-  type Odds,
   type Since,
   type Status,
 } from '../../shared/dream.ts';
@@ -34,6 +32,7 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
+import { oddsField, oddsValue, syncOdds } from './odds.ts';
 import { choose, leftTyped, peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { bindJournals, checkJournals, journalPicker, listReaders, syncJournals, withJournals } from './journal.ts';
@@ -137,7 +136,7 @@ function input(isDone: boolean, first?: string): DreamInput {
           dueOn: dueValue(),
         }),
     // Not there for one that came true, unless it is to do again.
-    ...($('#odds') ? { odds: (val('#odds') || null) as Odds | null } : {}),
+    ...(oddsValue() === undefined ? {} : { odds: oddsValue() }),
   };
 }
 
@@ -192,11 +191,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
           .join('')}</select>
   ${dueFields(e.dueOn ?? null, e.due)}`
   }
-  ${
-    done && !e.again
-      ? ''
-      : `<label class="f" for="odds">${h('odds.title')}</label><select id="odds" aria-describedby="oddsHint"><option value="">${h('form.unknown')}</option>${ODDS.map(o => `<option value="${o}" ${o === e.own?.odds ? 'selected' : ''}>${h(`odds.${o}`)}</option>`).join('')}</select><p class="hint" id="oddsHint">${h('odds.hint')}</p>`
-  }
+  ${done && !e.again ? '' : oddsField(e.own?.odds, o.list.own!.oddsTheme)}
   <label class="f" for="why">${h('form.why')}</label><textarea id="why" rows="3" maxlength="${LIMITS.why}" aria-describedby="whyHint">${esc(e.why)}</textarea><p class="hint" id="whyHint">${h(d ? 'form.whyHint' : 'form.whyHintNew')}</p>
   <label class="f" for="url">${h('form.link')}</label><input type="text" inputmode="url" id="url" maxlength="${LIMITS.url}" value="${esc(e.url)}" placeholder="https://">
   ${d ? '' : `<label class="f" for="file">${h('form.photo')}</label><input type="file" id="file" accept="image/*" multiple><div class="paste">${pastePhoto()}</div>${dropHint()}`}
@@ -211,6 +206,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     syncSince();
     if (one) syncWhen('doneOn');
     if (!done) syncDue();
+    syncOdds();
     const into = isLocked(menu.value),
       apart = into || secret;
     $('#audience').hidden = apart;

@@ -2,7 +2,7 @@
 // the status of the home page, and the categories to keep. It says nothing of a closed garden, and has the dreams of an open one
 // among the others, each with its lock. By my priorities, those of each category one after the other, as on its own page.
 import type { Dream, ListView } from '../../shared/api.ts';
-import { placeIn } from '../../shared/dream.ts';
+import { placeIn, toCome } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { $, $$, app, esc } from './dom.ts';
 import { mine, onClose } from './garden/open.ts';
@@ -23,8 +23,11 @@ const ORDERS = {
   title: 'all.byTitle',
   category: 'form.category',
   mine: 'order.mine',
+  likely: 'order.likely',
 } as const;
 type Order = keyof typeof ORDERS;
+/** What someone else does not say. */
+const OWN = new Set<string>(['mine', 'likely'] satisfies Order[]);
 const isOrder = (x: unknown): x is Order => typeof x === 'string' && Object.hasOwn(ORDERS, x);
 /** Kept in this browser: it is about how this screen looks. */
 const KEY = 'pissenlit-all-order';
@@ -34,8 +37,7 @@ function order(own: boolean): Order {
     const kept = localStorage.getItem(KEY);
     if (isOrder(kept)) chosen ??= kept;
   } catch {}
-  // Someone else's priorities are not said.
-  return chosen && (own || chosen !== 'mine') ? chosen : 'oldest';
+  return chosen && (own || !OWN.has(chosen)) ? chosen : 'oldest';
 }
 function setOrder(o: Order): void {
   chosen = o;
@@ -59,6 +61,11 @@ function sorted(list: ListView, ds: Dream[], by: Order): Group[] {
       list.categories.map(({ id }) => ({ id, of: of.filter(d => placeIn(list.categories, d) === id) })).filter(g => g.of.length);
   if (by === 'category') return apart(ds);
   if (by === 'mine') return [...apart(prioritized(ds)), { id: '', of: fulfilled(ds), done: true }].filter(g => g.of.length);
+  if (by === 'likely') {
+    // Those that do not say it, then those that came true, last.
+    const at = (d: Dream): number => (toCome(d) ? (d.own!.odds?.level ?? 6) : 7);
+    return all([...ds].sort((a, b) => at(a) - at(b)));
+  }
   if (by === 'soonest') return all(bySoonest(ds));
   if (by === 'added') return all([...ds].sort((a, b) => b.created.localeCompare(a.created)));
   if (by === 'title') {
@@ -91,7 +98,7 @@ export async function viewAll(p: Place): Promise<void> {
       ? `${searchBar(list)}<div class="row sort"><p class="soft" id="count" role="status"></p><label>${h('all.order')}<select id="by">${Object.entries(
           ORDERS,
         )
-          .filter(([k]) => own || k !== 'mine')
+          .filter(([k]) => own || !OWN.has(k))
           .map(([k, name]) => `<option value="${k}" ${k === order(own) ? 'selected' : ''}>${h(name)}</option>`)
           .join('')}</select></label></div>${
           within.length > 1

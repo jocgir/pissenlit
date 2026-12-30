@@ -914,6 +914,75 @@ dialog[data-over] {
   gap: 8px;
   margin-top: 6px;
 }
+.odds .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 48px;
+  padding: 5px 15px 5px 7px;
+  text-align: start;
+  position: relative;
+  cursor: pointer;
+}
+.odds .chip .odd {
+  width: 36px;
+  height: 36px;
+}
+.odds .chip:has(#odds-none) {
+  padding-inline: 15px;
+}
+.odds .chip input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.odds .chip:has(input:checked) {
+  background: var(--ink);
+  color: var(--bg);
+}
+.odds .chip:has(input:focus-visible) {
+  outline: 3px solid var(--sun);
+  outline-offset: 2px;
+}
+.odds .says {
+  display: contents;
+}
+/* The theme: there for who looks for it. */
+#oddsTheme {
+  width: auto;
+  max-width: 100%;
+  min-height: 44px;
+  padding-block: 4px;
+  font-size: 15px;
+}
+/* The picture of an answer: a tile, as the photos are. */
+.odd {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 23%;
+  overflow: hidden;
+  vertical-align: -6px;
+}
+.list b .odd {
+  margin-inline-start: 7px;
+}
+.themes .chk {
+  align-items: flex-start;
+  padding: 8px 0;
+}
+.themes small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 6px;
+}
+.themes small > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
 .list small,
 .people small,
 .bin small,

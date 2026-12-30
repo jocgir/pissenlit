@@ -1,5 +1,5 @@
 // What the API sends and takes (functions/api/, src/ui/).
-import type { Audience, Category, Drawing, Due, Odds, Since, Status } from './dream.ts';
+import type { Audience, Category, Drawing, Due, Odds, OddsTheme, Since, Status } from './dream.ts';
 
 export interface Ok {
   ok: true;
@@ -216,6 +216,8 @@ export interface ListView {
     link: string | null;
     /** Whether the form of a new dream starts on « like my list »; the server itself never makes one visible for it. */
     follow: boolean;
+    /** The theme that says how likely a dream not answered yet is. */
+    oddsTheme: OddsTheme;
     /** My garden, if I have one: where its tile stands among the categories, and whether it is hidden while closed. */
     garden: { at: number; hidden: boolean } | null;
   };
