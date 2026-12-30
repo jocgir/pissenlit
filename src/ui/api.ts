@@ -15,7 +15,21 @@ export class ApiError extends Error {
 }
 /** Whether the server said no. Anything else, no answer at all or a failure, may have been saved. */
 export const refused = (e: unknown): boolean => e instanceof ApiError && e.status >= 400 && e.status < 500;
-async function send<T>(method: string, path: string, body?: BodyInit, type?: string, more: RequestInit = {}): Promise<T> {
+/** What this page asks the server to change: how many are on their way, and how many are over. A list read meanwhile may be without them. */
+export const writes = { going: 0, over: 0 };
+export async function written<T>(method: string, ask: () => Promise<T>): Promise<T> {
+  if (method === 'GET') return ask();
+  writes.going++;
+  try {
+    return await ask();
+  } finally {
+    writes.going--;
+    writes.over++;
+  }
+}
+const send = <T>(method: string, path: string, body?: BodyInit, type?: string, more?: RequestInit): Promise<T> =>
+  written(method, () => ask<T>(method, path, body, type, more));
+async function ask<T>(method: string, path: string, body?: BodyInit, type?: string, more: RequestInit = {}): Promise<T> {
   const headers = { ...(type ? { 'content-type': type } : {}), ...more.headers };
   const r = await fetch('/api' + path, { ...more, method, headers, body, credentials: 'same-origin' });
   let d: unknown = {};

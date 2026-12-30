@@ -24,7 +24,7 @@ import { forgetSearch, viewCategory, viewList, viewShared } from './list.ts';
 import { viewDream } from './dream.ts';
 import { viewForm } from './form.ts';
 import { startDrops } from './drop.ts';
-import { backTo } from './trail.ts';
+import { backTo, passing } from './trail.ts';
 import { startGifs } from './gif.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
@@ -97,7 +97,10 @@ function view(): Promise<void> {
 const sent = sharedHash(location.search);
 if (sent !== null) history.replaceState(null, '', location.pathname + '#' + sent);
 setRouter(show);
-addEventListener('hashchange', () => void show());
+addEventListener('hashchange', e => {
+  // On the way to another dream, which has its own event.
+  if (!passing(e.newURL)) void show();
+});
 // Back on a page left open: another device may have changed the list. Never while something is being written.
 document.addEventListener('visibilitychange', () => {
   const writing = [...document.querySelectorAll<HTMLInputElement>('main :is(input, textarea)')].some(

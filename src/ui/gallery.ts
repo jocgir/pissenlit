@@ -80,7 +80,8 @@ function strip(host: HTMLElement, photos: Photo[], start: number, slide: (p: Pho
   for (const b of $$('[data-go]', host)) b.onclick = () => by(Number(b.dataset.go));
   // Large, from anywhere in the dialog: the focus starts on its « close » button.
   (host.closest('dialog') ?? host).onkeydown = e => {
-    if (n < 2 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+    // Only touched, the photos leave the arrows to the dreams (trail.ts).
+    if (n < 2 || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || 'pointed' in host.dataset) return;
     e.preventDefault();
     by(e.key === 'ArrowLeft' ? -1 : 1);
   };
