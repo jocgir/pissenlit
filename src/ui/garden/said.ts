@@ -21,6 +21,8 @@ export interface Words {
 export interface Said extends Bound, Words {
   /** Their order; `at` is only what a clock said. */
   pos: number;
+  /** When it came to the server, by its clock. */
+  created: string;
 }
 /** A message to copy: with a dream that moves, or from a backup. `from`: its id there. */
 export interface Heard extends Words {
@@ -62,7 +64,7 @@ export const sealSaid = async (key: CryptoKey, garden: string, gen: number, m: B
   b64(await sealJson(key, placeOf(garden, gen, m), { text, at }));
 /** Opened and checked: whoever wrote it holds the key, and may have put anything there. Unopened otherwise. */
 export async function openSaid(key: CryptoKey, garden: string, gen: number, m: SealedMessage): Promise<Said> {
-  const { id, entry, pos, guest, since, how } = m;
+  const { id, entry, pos, guest, since, how, created } = m;
   let x: Partial<Words> | null;
   try {
     x = await unsealJson<Partial<Words> | null>(key, placeOf(garden, gen, m), unb64(m.data), true);
@@ -72,7 +74,7 @@ export async function openSaid(key: CryptoKey, garden: string, gen: number, m: S
   if (typeof x?.text !== 'string' || typeof x.at !== 'string' || !DATE.test(x.at) || Number.isNaN(Date.parse(x.at))) throw new Unopened();
   // Never longer than what a page lets write, nor empty.
   if (!x.text.trim() || x.text.length > LIMITS.message) throw new Unopened();
-  return { id, entry, pos, guest, since, how, text: x.text, at: x.at };
+  return { id, entry, pos, guest, since, how, created, text: x.text, at: x.at };
 }
 /** Those that open, and the ids of those that do not. */
 export async function openAll(

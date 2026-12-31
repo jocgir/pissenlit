@@ -158,7 +158,8 @@ dans [test/talk.test.mjs](test/talk.test.mjs).
 | repris | comme avant |
 | effacé pour de bon | effacée avec lui |
 | accompli | continue |
-| déplacé dans une catégorie verrouillée | chiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la personne à qui la catégorie est ouverte; sinon effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Le serveur refuse d'effacer le rêve lisible s'il en est venu un depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
+| déplacé dans une catégorie verrouillée | chiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la personne à qui la catégorie est ouverte, membre d'un de ses groupes; sinon effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Le serveur refuse d'effacer le rêve lisible s'il en est venu un depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
+| déplacé d'une catégorie verrouillée à une autre | rechiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la même personne, membre d'un de ses groupes, à qui les deux catégories sont ouvertes; sinon elle reste chiffrée avec l'original, dans la corbeille, pendant 30 jours, puis s'efface avec lui |
 | sorti d'une catégorie verrouillée | reste chiffrée avec l'original, dans la corbeille, puis s'efface avec lui, une fois que son propriétaire a lu combien de messages partent : elle ne devient jamais lisible |
 
 Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire. Ceux du jardin le sont :
@@ -268,8 +269,14 @@ WebCrypto, avant d'être envoyé.
     page, chiffré dès que le jardin se ferme, jamais dans le stockage du navigateur. Jardin fermé, rien ne dit qu'il y a du
     nouveau.
   - Ce que le serveur sait d'un message : qu'il existe, de quelle entrée, s'il est du propriétaire ou de la personne invitée,
-    l'heure, sa taille au kilo-octet près. Il sait aussi qu'une discussion est fermée, et quand quelqu'un marque des messages
-    comme lus, pas lesquels. Quand un rêve déménage avec ses messages, il voit d'où ils viennent, et ne le garde pas.
+    l'heure, sa taille au kilo-octet près, s'il a été écrit là, déplacé avec son rêve ou remis d'une sauvegarde, et sous
+    laquelle des clés successives il a été écrit d'abord. Il sait aussi qu'une discussion est fermée, et quand quelqu'un marque
+    des messages comme lus, pas lesquels. Quand un rêve déménage avec ses messages, il voit d'où ils viennent, et ne le garde pas.
+  - Les messages d'une personne invitée par une adresse ne suivent jamais un rêve d'un endroit à l'autre : le propriétaire
+    n'apprend jamais quel compte est le sien, et des messages qui suivent, ou non, le lui diraient. Ceux d'une personne qui n'a plus
+    accès ne suivent pas non plus.
+  - La page ne nomme qui lira qu'avec la clé en service : ouverte à quelqu'un d'autre depuis, elle le dit, et le message attend
+    qu'on l'envoie de nouveau. Une discussion fermée le reste quand son rêve déménage.
   - Quelqu'un de nouveau lit ce qui s'est dit avant : le propriétaire apprend combien de messages il y a avant d'inviter. Les
     messages d'une personne qui n'a plus accès restent, signés « Quelqu'un qui avait accès avant », jamais du nom de la suivante. Un
     message copié, avec son rêve ou depuis une sauvegarde, le dit.
@@ -282,7 +289,8 @@ WebCrypto, avant d'être envoyé.
     changement de clé.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce
-  qui manque. Elle contient les discussions; quand quelqu'un d'autre les lirait là où elles reviennent, la page le nomme et
+  qui manque. Elle contient les discussions, et lesquelles sont fermées; un message déjà là, de la même personne, avec les mêmes
+  mots et la même heure, n'est pas remis; quand quelqu'un d'autre les lirait là où elles reviennent, la page le nomme et
   demande d'abord. Une copie avec des messages ne s'ouvre pas dans une page d'avant les discussions verrouillées.
 - **Il se ferme** après quinze minutes sans un geste, à l'écran ou non (5, 30, 60, ou seulement à la fermeture de
   l'application, au choix sur chaque appareil), ou quand on quitte la page. Les clés et les textes ne sont que dans la mémoire de la page.

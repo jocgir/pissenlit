@@ -242,9 +242,9 @@ export async function incoming(env: Env, req: Request, id: string): Promise<Resp
     q = new URL(req.url).searchParams,
     them = await known(env, g);
   if (q.has('dream')) {
-    const dream = await env.DB.prepare('SELECT id FROM dreams WHERE id=? AND owner=? AND deleted IS NULL')
+    const dream = await env.DB.prepare('SELECT id, talk_closed closed FROM dreams WHERE id=? AND owner=? AND deleted IS NULL')
       .bind(q.get('dream'), me.id)
-      .first<{ id: string }>();
+      .first<{ id: string; closed: number }>();
     if (!dream) return fail(404, 'dream.notFound');
     const { results } = await env.DB.prepare('SELECT id, author, text, created FROM dream_messages WHERE dream_id=? ORDER BY pos')
         .bind(dream.id)
@@ -254,16 +254,29 @@ export async function incoming(env: Env, req: Request, id: string): Promise<Resp
       count: results.length,
       kept,
       last: results.at(-1)?.id ?? null,
+      closed: !!dream.closed,
+      touched: null,
       messages: kept ? results.map(({ author, ...m }) => ({ ...m, guest: author === me.id ? 0 : 1 })) : [],
     } satisfies IncomingView);
   }
   const from = await sourceOf(env, g, q.get('garden') ?? ''),
-    same = !!them && them === (await known(env, from));
+    same = !!them && them === (await known(env, from)),
+    of = [from.id, from.gen, q.get('of')];
   const r = await env.DB.prepare(`SELECT COUNT(*) count, MAX(pos) last, COUNT(CASE WHEN guest=1 AND NOT (? AND since=gen) THEN 1 END) others
     FROM dream_garden_messages WHERE garden=? AND gen=? AND entry=?`)
-    .bind(Number(same), from.id, from.gen, q.get('of'))
-    .first<{ count: number; last: number | null; others: number }>();
-  return json({ count: r!.count, kept: !r!.others, last: r!.last, messages: [] } satisfies IncomingView);
+      .bind(Number(same), ...of)
+      .first<{ count: number; last: number | null; others: number }>(),
+    e = await env.DB.prepare('SELECT closed, updated FROM dream_garden_entries WHERE garden=? AND gen=? AND id=?')
+      .bind(...of)
+      .first<{ closed: number; updated: string }>();
+  return json({
+    count: r!.count,
+    kept: !r!.others,
+    last: r!.last,
+    closed: !!e?.closed,
+    touched: e?.updated ?? null,
+    messages: [],
+  } satisfies IncomingView);
 }
 
 /** POST /api/garden/:id/messages/copies: with a dream that moved here, or from a backup. Done again, each is there once. */

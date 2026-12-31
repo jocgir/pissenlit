@@ -32,6 +32,9 @@ export function keepTyped(d: Dream, fields: Draft, files?: Blob[], base?: Dream 
   else dropSecret(key);
 }
 export const typedOn = (d: Dream): Draft => (inGarden(d) && draftOf('page:' + d.id)?.fields) || {};
+/** Whether something is begun on the page of one of these entries, and not sent: a message, a note, a step. Not a field changed in place. */
+export const begunOn = (ids: Iterable<string>): boolean =>
+  [...ids].some(id => Object.entries(draftOf('page:' + id)?.fields ?? {}).some(([k, v]) => !!v && !k.startsWith('in:')));
 export const typedFiles = (d: Dream): Blob[] => (inGarden(d) && draftOf('page:' + d.id)?.files) || [];
 
 /** What is done with a locked category: on the garden's own page when it is the only one. */

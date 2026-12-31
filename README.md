@@ -150,7 +150,8 @@ are in [server/talk.ts](server/talk.ts), tested in [test/talk.test.mjs](test/tal
 | brought back | as it was |
 | erased for good | erased with it |
 | done | goes on |
-| moved into a locked category | encrypted with it, when all its messages are from its owner or from whoever the category is open to; otherwise erased for good, once its owner has been told how many messages go. The server refuses to erase the readable dream if one came since. One already in the bin keeps its messages, readable, until it is erased |
+| moved into a locked category | encrypted with it, when all its messages are from its owner or from whoever the category is open to, a member of one of their groups; otherwise erased for good, once its owner has been told how many messages go. The server refuses to erase the readable dream if one came since. One already in the bin keeps its messages, readable, until it is erased |
+| moved from one locked category to another | encrypted again with it, when all its messages are from its owner or from the same person, a member of one of their groups, to whom both categories are open; otherwise it stays encrypted with the original, in the bin, for 30 days, then is erased with it |
 | moved out of a locked category | stays encrypted with the original, in the bin, then is erased with it, once its owner has been told how many messages go: it never becomes readable |
 
 The texts are not encrypted in the database: whoever administers it can read them. The garden's are: see « The discussion of a
@@ -260,8 +261,13 @@ is sent.
     ([src/ui/garden/said.ts](src/ui/garden/said.ts)). What is being typed waits in the page's memory, encrypted as soon as the
     garden closes, never in the browser's storage. With the garden closed, nothing tells that something is new.
   - What the server knows of a message: that it exists, on which entry, whether it is the owner's or the guest's, the time, its
-    size by whole kilobytes. It also knows that a discussion is closed, and when someone marks messages as read, not which.
-    When a dream moves with its messages, it sees where they come from, and does not keep it.
+    size by whole kilobytes, whether it was written there, moved with its dream or put back from a backup, and under which of the
+    successive keys it was first written. It also knows that a discussion is closed, and when someone marks messages as read, not
+    which. When a dream moves with its messages, it sees where they come from, and does not keep it.
+  - The messages of someone invited by an address never follow a dream from one place to another: the owner never learns which
+    account is theirs, and messages that follow, or not, would tell. Those of someone who no longer has access do not follow either.
+  - The page names who will read only under the key in use: opened to someone else since, it says so, and the message waits to be
+    sent once more. A closed discussion stays closed when its dream moves.
   - Someone new reads what was said before: the owner is told how many messages there are before inviting. The messages of
     someone who no longer has access stay, signed « Someone who had access before », never by the next one's name. A message that
     was copied, with its dream or from a backup, says so.
@@ -273,7 +279,8 @@ is sent.
     message, change their order, or give back an erased one until the key next changes.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing. It holds
-  the discussions; when someone else would read them where they come back, the page names them and asks first. A copy with messages
+  the discussions, and which are closed; a message already there, from the same person, with the same words and the same time, is
+  not put back; when someone else would read them where they come back, the page names them and asks first. A copy with messages
   does not open in a page from before the locked discussions.
 - **It closes** after fifteen minutes without a gesture, on screen or not (5, 30, 60, or only when the app is closed, by
   choice on each device), or when the page is left. Keys and texts are only ever in the page's memory.

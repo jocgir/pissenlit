@@ -673,7 +673,7 @@ async function guest(g: Garden): Promise<void> {
   if (!host.isConnected || !v) return;
   const u = v.guest,
     ids = partners.flatMap(p => p.ids);
-  ring()?.setGuest(g.id, u);
+  ring()?.setGuest(g.id, u, v.gen);
   if (u) return drawGuest(g, host, u, v.gen, ids.includes(u.member));
   host.innerHTML = `<p class="soft">${h('garden.guestHint')}</p>${partners
     .map(

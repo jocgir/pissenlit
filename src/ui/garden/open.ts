@@ -47,6 +47,8 @@ export const isOpen = (g: Garden | null | undefined): boolean => !!g && every().
 export const holder = (entry: string): Garden | undefined => every().find(g => g.entries.has(entry) || g.bin.has(entry));
 /** Whom one of mine is open to; for a guest, whose it is. */
 export const whoOf = (g: Garden): string => now?.guests.get(g.id)?.who ?? (now?.ring ? (now.ring.who.get(g.id) ?? '') : (now?.who ?? ''));
+/** The same, empty when it was read under another data key than the one in use: it may be someone else by now. */
+export const whoNow = (g: Garden): string => (g.owner && now?.ring && !now.ring.knows(g) ? '' : whoOf(g));
 /** Names of this page's own: the history says neither which category was seen nor, from one visit to another, how many. */
 const aliases = new Map<string, string>();
 export function catOf(g: Garden): string {
@@ -212,19 +214,28 @@ function putAside(g: Garden): void {
   data.catch(() => {});
   sealed.push({ garden: g.id, data });
 }
-async function takeBack(g: Garden): Promise<void> {
+/** Opens what waits for this one; what it gives puts it back in the forms, at once: only when that garden is the open one. */
+async function waiting(g: Garden): Promise<() => void> {
+  const back: (() => void)[] = [];
   for (const s of sealed.filter(y => y.garden === g.id))
     try {
       const { draft, photos } = await g.openDraft<Sealed>(await s.data);
-      for (const [key, { types, ...d }] of draft) {
-        const files = types.map(type => new File([photos.shift()!], 'photo', { type }));
-        keepSecret(drafts.has(key) ? `${key}~${drafts.size}` : key, { ...d, files });
-      }
-      sealed = sealed.filter(y => y !== s);
+      back.push(() => {
+        // Given back already, or forgotten since.
+        if (!sealed.includes(s)) return;
+        for (const [key, { types, ...d }] of draft) {
+          const files = types.map(type => new File([photos.shift()!], 'photo', { type }));
+          keepSecret(drafts.has(key) ? `${key}~${drafts.size}` : key, { ...d, files });
+        }
+        sealed = sealed.filter(y => y !== s);
+      });
     } catch (e) {
       // It stays, for the next time.
       console.error(e);
     }
+  return () => {
+    for (const f of back) f();
+  };
 }
 
 // ---- Opening and closing ----
@@ -289,10 +300,11 @@ export function beside(): Promise<void> {
         try {
           const g = await openTheirs(wire, seen, o, { mine: at.g });
           await hear([g]);
+          const back = await waiting(g);
           if (now !== at || at.guests.has(o.id)) g.close();
           else {
-            await takeBack(g);
             at.guests.set(o.id, { g, who: o.name });
+            back();
           }
         } catch (e) {
           if (!over(e)) throw e;
@@ -310,17 +322,19 @@ export async function opened(g: Garden, who = ''): Promise<void> {
   if (!g.owner && now?.ring) {
     const at = now;
     await hear([g]);
-    await takeBack(g);
+    const back = await waiting(g);
     if (now !== at) return g.close();
     at.guests.get(g.id)?.g.close();
     at.guests.set(g.id, { g, who });
+    back();
     left = null;
     return;
   }
-  let all: Ring | null = null;
+  let all: Ring | null = null,
+    back: () => void;
   try {
     all = g.owner ? await Ring.open(g) : null;
-    await Promise.all([takeBack(g), hear(all?.every ?? [g])]);
+    [back] = await Promise.all([waiting(g), hear(all?.every ?? [g])]);
   } catch (e) {
     if (all) all.close();
     else g.close();
@@ -341,6 +355,8 @@ export async function opened(g: Garden, who = ''): Promise<void> {
   closeGarden();
   besides = null;
   now = { g, who, ring: all, guests, at: Date.now() };
+  // Once the one before has sealed its own: what is typed in one never goes with another.
+  back();
   left = null;
   watch(() => closeGarden(true));
   // A refusal shown a moment ago (the wrong passphrase) has been answered.

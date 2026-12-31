@@ -666,7 +666,14 @@ test('from one locked category to another: only for the same two people', async 
     [here] = [...g.entries.values()].filter(e => e.content.title === 'Venu').map(e => e.id);
   const to = await a.save(null, 0, content('Venu'), []),
     source = { garden: g.id, of: here };
-  assert.deepEqual(await a.incoming(source), { count: 2, kept: false, last: g.talkOf(here).last, messages: [] });
+  assert.deepEqual(await a.incoming(source), {
+    count: 2,
+    kept: false,
+    last: g.talkOf(here).last,
+    closed: false,
+    touched: app.sql('DB', `SELECT updated FROM dream_garden_entries WHERE id='${here}'`)[0].updated,
+    messages: [],
+  });
   await refused('garden.changed', a.bringSaid(to, source, (await g.leaving(here)).messages));
   assert.equal(rows(`garden='${a.id}'`).length, 0, 'all of them, or none');
   await letIn(a, F, 'm-fanny');
@@ -1005,6 +1012,147 @@ test('a copy: with messages it says so by its format, and it all comes back once
   later[bytes.indexOf('"format":2') + 9] = 0x33;
   await assert.rejects(openBackupWith(new Blob([later]), PASS), NotBackup);
   assert.ok(end < bytes.length);
+});
+
+test('what is written for one person is never sent once someone else has the key', async () => {
+  const g = await open();
+  await g.endAccess();
+  await letIn(g, F, 'm-fanny', true);
+  const { gen } = g,
+    elsewhere = await open();
+  await elsewhere.endAccess();
+  const m = await letIn(elsewhere, M, 'm-max', true);
+  // Asked before this page knew, and once it does.
+  await refused('garden.changed', g.say(first, 'Pour Fanny seulement', gen));
+  await g.loadTalk();
+  assert.notEqual(g.gen, gen);
+  await refused('garden.changed', g.say(first, 'Pour Fanny seulement', gen));
+  await m.loadTalk();
+  assert.ok(!said(m, first).some(([, text]) => text === 'Pour Fanny seulement'));
+  await g.say(first, 'Pour Max', g.gen);
+  await g.endAccess();
+});
+
+const heard = (text, guest = 0, at = '2026-02-03T04:05:06.000Z') => ({ from: newId(), guest, text, at });
+test('a move done again: exactly the messages brought, nothing written there is lost', async () => {
+  const g = await open(),
+    f = await letIn(g, F, 'm-fanny', true),
+    d = (await J.call('POST', '/dreams', { title: 'Déplacé deux fois', category: 'joy', since: UNKNOWN, audience: 'list' })).id;
+  await J.call('PUT', '/list', { shares: [{ kind: 'group', id: 'PG' }] });
+  for (const [w, text] of [
+    [J, 'Reste un'],
+    [F, 'Regretté'],
+    [J, 'Reste deux'],
+  ]) {
+    const { me, name } = await w.call('GET', `/dreams/${d}/talk`);
+    await w.call('POST', `/dreams/${d}/talk`, { text, me, name });
+  }
+  const e = await g.save(null, 0, content('Déplacé deux fois'), []),
+    bring = async () =>
+      g.bringSaid(
+        e,
+        { dream: d },
+        (await g.incoming({ dream: d })).messages.map(m => ({ from: m.id, guest: m.guest, text: m.text, at: m.created })),
+      );
+  await bring();
+  await f.load();
+  await f.say(e, 'Écrit ici depuis');
+  // Stopped there, and she erases hers from the readable one.
+  const hers = (await J.call('GET', `/dreams/${d}/talk`)).messages.find(m => m.text === 'Regretté').id;
+  await F.call('DELETE', `/dreams/${d}/talk/${hers}`);
+  await bring();
+  assert.deepEqual(
+    said(await open(), e).map(m => m[1]),
+    ['Reste un', 'Reste deux', 'Écrit ici depuis'],
+  );
+  // Their loss accepted: none of them stays.
+  await g.bringSaid(e, { dream: d }, []);
+  assert.deepEqual(
+    said(await open(), e).map(m => m[1]),
+    ['Écrit ici depuis'],
+  );
+  assert.equal((await g.incoming({ dream: d })).closed, false);
+  await J.call('PUT', `/dreams/${d}/talk`, { closed: true });
+  assert.equal((await g.incoming({ dream: d })).closed, true);
+  await J.call('DELETE', `/dreams/${d}`);
+});
+
+test('a copy of a copy: what is there already is not doubled; two that are the same stay two; more than there is room for is counted', async () => {
+  const g = await open(),
+    e = await g.save(null, 0, content('Copié en chaîne'), []),
+    twice = [heard('Pareil'), heard('Pareil'), heard('Autre', 1)],
+    texts = () => g.talkOf(e).messages.map(m => m.text);
+  await g.bringSaid(e, { backup: newId() }, twice);
+  assert.deepEqual(texts(), ['Pareil', 'Pareil', 'Autre']);
+  // The same ones by another way: other ids, other origin.
+  const again = twice.map(m => ({ ...m, from: newId() }));
+  await g.bringSaid(e, { backup: newId() }, again);
+  assert.equal(texts().length, 3);
+  // One more of the same, by its author, words and moment; the same words by someone else, or at another moment, are not it.
+  await g.bringSaid(e, { backup: newId() }, [
+    ...again,
+    heard('Pareil'),
+    heard('Pareil', 1),
+    heard('Pareil', 0, '2026-02-03T04:05:07.000Z'),
+  ]);
+  assert.equal(texts().length, 6);
+  const b = many => ({
+    origin: newId(),
+    entries: [{ id: newId(), version: 1, content: { ...g.entries.get(e).content, title: 'Beaucoup trop' } }],
+    get talk() {
+      return new Map([[this.entries[0].id, many]]);
+    },
+    closed: new Set(),
+    lost: 0,
+    mark: () => 'm',
+    photo: null,
+  });
+  const file = b(Array.from({ length: 620 }, (_, i) => heard(`Trop ${i}`, i % 2)));
+  assert.deepEqual(await restoreBackup(g, file), { added: 1, kept: 0, damaged: 0, unsaid: 20 });
+  assert.deepEqual(await restoreBackup(g, file), { added: 0, kept: 1, damaged: 0, unsaid: 20 });
+});
+
+test('a closed discussion comes back closed from a copy; opened again since where it still is, it stays open', async () => {
+  const g = await open(),
+    ring = await Ring.open(g),
+    e = await g.save(null, 0, content('Fermé sans un mot'), []),
+    f = await g.save(null, 0, content('Fermé avec un mot'), []);
+  await g.bringSaid(f, { backup: newId() }, [heard('Dernier mot')]);
+  await g.closeTalk(e, true);
+  await g.closeTalk(f, true);
+  const b = await openBackupWith(await makeBackup(ring, (await readGardens(J)).mine), PASS),
+    a = await ring.add({ name: 'Remis' });
+  await restoreBackup(a, b);
+  await a.loadTalk();
+  const closed = title => a.talkOf([...a.entries.values()].find(x => x.content.title === title).id).closed;
+  assert.deepEqual([closed('Fermé sans un mot'), closed('Fermé avec un mot'), closed('Deux')], [true, true, false]);
+  await g.closeTalk(e, false);
+  await restoreBackup(g, b);
+  await g.loadTalk();
+  assert.equal(g.talkOf(e).closed, false);
+  await ring.drop(a);
+});
+
+test('the messages of the bin are not among those that someone invited will read; and many dreams ask for one pass', async () => {
+  const g = await open(),
+    n = g.talkCount,
+    e = await g.save(null, 0, content('Bientôt dans la corbeille'), []);
+  await g.bringSaid(e, { backup: newId() }, [heard('Un'), heard('Deux')]);
+  assert.equal(g.talkCount, n + 2);
+  await g.remove(e, 1, null);
+  assert.equal(g.talkCount, n);
+  let passes = 0;
+  const { values } = Map.prototype;
+  Map.prototype.values = function () {
+    if ([...values.call(this)][0]?.how !== undefined) passes++;
+    return values.call(this);
+  };
+  try {
+    for (let i = 0; i < 50; i++) g.talkOf(first);
+  } finally {
+    Map.prototype.values = values;
+  }
+  assert.ok(passes <= 2, `${passes} passes`);
 });
 
 test('no word of a discussion ever went through the network of the garden or into its tables', () => {

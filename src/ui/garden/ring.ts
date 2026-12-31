@@ -35,6 +35,8 @@ export class Ring {
   who = new Map<string, string>();
   /** Whom each was opened to, accepted or not, as the server says it, by its id. */
   guests = new Map<string, GardenGuest>();
+  /** Under which data key that was, by its id: someone else has the next one. */
+  #gens = new Map<string, number>();
   /** When that was last said. */
   told = 0;
   /** Those whose guest is being changed from here, and how many such changes there were: an answer from before one is not believed. */
@@ -76,6 +78,7 @@ export class Ring {
     this.off = [];
     this.who.clear();
     this.guests.clear();
+    this.#gens.clear();
     this.#doubt.clear();
     this.#own = {};
   }
@@ -143,9 +146,9 @@ export class Ring {
     this.broken = broken;
     this.#own = own;
     this.#was = v.own;
-    const all = [{ id: this.root.id, guest: v.guest }, ...v.others];
+    const all = [{ id: this.root.id, gen: v.gen, guest: v.guest }, ...v.others];
     for (const id of [...this.who.keys()]) if (!all.some(o => o.id === id)) this.#forget(id);
-    for (const o of all) if (!this.#going.get(o.id) && this.#changes.get(o.id) === before.get(o.id)) this.setGuest(o.id, o.guest);
+    for (const o of all) if (!this.#going.get(o.id) && this.#changes.get(o.id) === before.get(o.id)) this.setGuest(o.id, o.guest, o.gen);
     this.told = Date.now();
     this.#note();
   }
@@ -225,6 +228,7 @@ export class Ring {
   #forget(garden: string): void {
     this.who.delete(garden);
     this.guests.delete(garden);
+    this.#gens.delete(garden);
     this.#doubt.delete(garden);
   }
   /** Whether what is known of whom it is open to can be said: not while that changes, nor after a change without an answer. */
@@ -244,7 +248,7 @@ export class Ring {
     this.#doubt.add(id);
     try {
       const r = await act();
-      if (!this.#closed) this.setGuest(id, then);
+      if (!this.#closed) this.setGuest(id, then, g.gen);
       return r;
     } catch (e) {
       // Read meanwhile, it may have been from before.
@@ -255,12 +259,17 @@ export class Ring {
       count(this.#changes, 1);
     }
   }
-  setGuest(garden: string, u: GardenGuest | null): void {
+  setGuest(garden: string, u: GardenGuest | null, gen: number): void {
     this.told = Date.now();
+    this.#gens.set(garden, gen);
     this.#doubt.delete(garden);
     this.who.set(garden, u?.state === 'open' ? this.nameOf(garden, u) : '');
     if (u) this.guests.set(garden, u);
     else this.guests.delete(garden);
+  }
+  /** Whether whom it is open to was read under the data key in use here: otherwise `who` may name the one before. */
+  knows(g: Garden): boolean {
+    return this.#gens.get(g.id) === g.gen;
   }
   named(g: Garden): string | null {
     return this.#own.names?.[g.id] ?? null;

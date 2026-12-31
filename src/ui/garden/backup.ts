@@ -5,7 +5,7 @@
 // The file: « PLGARDEN » · the header's length (4 bytes) · the header (JSON: the keys as the server keeps them, the index,
 // the ids and sizes) · the entries and the photos, one after the other · the messages of their discussions, when there are any:
 // a list like the server's, each encrypted (format 2; without any, format 1 as before). Nothing in it is in clear but ids, sizes,
-// times, and whether each message is its owner's or a guest's.
+// times, whether each message is its owner's or a guest's, and which discussions are closed.
 // With several locked categories: « PLGARDNS » · a header's length · the header (their sizes) · such a file for each, the root
 // first. Those after it have no passphrase in theirs: their master key is encrypted by the root's.
 import { GARDEN, isGardenId, type GardenView, type PassSlot, type SealedMessage } from '../../../shared/garden.ts';
@@ -36,7 +36,8 @@ interface Header {
   ring?: string;
   dataKey: string;
   index: string;
-  entries: (Part & { version: number })[];
+  /** `closed`: its discussion is, which a page from before does not look at. */
+  entries: (Part & { version: number; closed?: true })[];
   photos: Part[];
   /** The size of what holds the messages, after everything else. */
   talk?: number;
@@ -76,7 +77,7 @@ async function copyOf(g: Garden, keys: Pick<Header, 'pass' | 'recovery' | 'ring'
   // The bin stays behind: a backup is of what the garden shows.
   const { dataKey, index, entries, photos } = await g.sealedCopy(),
     kept = entries.map(e => ({ ...e, data: unb64(e.data) })),
-    { gen, messages } = await g.sealedTalk(new Set(kept.map(e => e.id)));
+    { gen, messages, closed } = await g.sealedTalk(new Set(kept.map(e => e.id)));
   // Under another data key than the entries, they would not open.
   if (gen !== index.gen) throw Object.assign(new Error(), { code: 'garden.changed' });
   const talk = messages.length ? new TextEncoder().encode(JSON.stringify(messages)) : null;
@@ -89,7 +90,7 @@ async function copyOf(g: Garden, keys: Pick<Header, 'pass' | 'recovery' | 'ring'
     ...keys,
     dataKey,
     index: index.index,
-    entries: kept.map(e => ({ id: e.id, version: e.version, size: e.data.length })),
+    entries: kept.map(e => ({ id: e.id, version: e.version, size: e.data.length, ...(closed.includes(e.id) ? { closed: true } : {}) })),
     photos: photos.map(p => ({ id: p.id, size: p.data.length })),
     ...(talk ? { talk: talk.length } : {}),
   };
@@ -110,6 +111,8 @@ export interface Backup {
   entries: Entry[];
   /** By entry, what was said of it. */
   talk: Map<string, Heard[]>;
+  /** The entries whose discussion is closed. */
+  closed: Set<string>;
   /** What is damaged in the file: entries, messages, or the index. */
   lost: number;
   /** Says which entry this is, and which state of it: its bytes. */
@@ -218,6 +221,7 @@ async function openOne(file: Blob, masterFor: (head: Header) => Promise<CryptoKe
     others: [],
     entries,
     talk,
+    closed: new Set(head.entries.filter(e => e.closed === true).map(e => e.id)),
     lost: lost.length + noIndex + mute,
     mark: id => marks.get(id) ?? '',
     photo: async id => {
@@ -277,7 +281,8 @@ const NEVER = ['talk.full', 'garden.talkFull'];
 /**
  * Puts back what a garden no longer has, and only adds: an entry changed since the backup stays as it is, and the one of the
  * backup comes beside it. Done again (or again after it stopped halfway), it adds nothing twice. The messages come back with
- * their entries, those of an entry that is still there too; not when `talk` is false. `unsaid`: how many could not.
+ * their entries, those of an entry that is still there too; not when `talk` is false. `unsaid`: how many could not. A closed
+ * discussion comes back closed; that of an entry still there stays as it is.
  */
 export async function restoreBackup(
   g: Garden,
@@ -290,6 +295,7 @@ export async function restoreBackup(
     damaged = b.lost,
     unsaid = 0;
   await g.load();
+  await g.loadTalk();
   const origins = new Map([...g.entries.values()].map(e => [e.content.origin, e.id]));
   for (const [i, e] of b.entries.entries()) {
     const whole = e.content.origin ?? `${b.origin}/${e.id}/${e.version}/${b.mark(e.id)}`,
@@ -329,13 +335,16 @@ export async function restoreBackup(
         added++;
       }
     }
+    // Again too, when it stopped just before its messages.
+    if (b.closed.has(e.id) && at !== own?.id && !g.talkOf(at).last && !g.talkOf(at).closed) await g.closeTalk(at, true);
     const all = (talk && b.talk.get(e.id)) || [];
     if (all.length)
       try {
         await g.bringSaid(at, { backup: b.origin }, all);
       } catch (x) {
         if (!(x instanceof Damaged) && !NEVER.includes((x as { code?: string }).code ?? '')) throw x;
-        unsaid += all.length;
+        // Some may have come before there was no more room.
+        unsaid += await g.unsaid(at, all);
       }
     progress(i + 1, b.entries.length);
   }

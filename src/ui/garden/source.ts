@@ -11,9 +11,9 @@ import type {
   ListView,
   Photo,
   Step,
-  TalkView,
   Time,
   TimeInput,
+  TalkView,
 } from '../../../shared/api.ts';
 import {
   compareRanks,
@@ -592,12 +592,22 @@ async function whole(g: Garden, e: Entry | undefined, what: Content, shots: Shot
   }
   return true;
 }
-/** Saves an entry that comes from elsewhere (`what.moved`: from what), and reads it again; there already, whole, it is that one. */
-async function comeIn(g: Garden, what: Content, shots: Shot[]): Promise<Entry> {
+/**
+ * Saves an entry that comes from elsewhere (`what.moved`: from what), and reads it again; there already, whole, it is that one.
+ * `is`: whether one that is there was made by a try that stopped, when what it was made from may also have come back since.
+ */
+async function comeIn(
+  g: Garden,
+  what: Content,
+  shots: Shot[],
+  is: (id: string) => Promise<boolean> = async () => true,
+): Promise<{ made: Entry; again: boolean }> {
   await g.load();
   // From a time it stopped before the other was erased.
   let there: string | undefined;
-  for (const e of g.entries.values()) if (e.content.moved === what.moved && (await whole(g, e, what, shots))) there = e.id;
+  for (const e of g.entries.values())
+    if (e.content.moved === what.moved && (await whole(g, e, what, shots)) && (await is(e.id))) there = e.id;
+  const again = !!there;
   if (!there) {
     there = await g.save(null, 0, what, shots);
     // As the server gives it back, and not as it was sent.
@@ -606,7 +616,22 @@ async function comeIn(g: Garden, what: Content, shots: Shot[]): Promise<Entry> {
   }
   const made = g.entries.get(there);
   if (!made) throw new Unopened();
-  return made;
+  return { made, again };
+}
+/**
+ * What was said goes with a dream to the entry just made: exactly that, `all` being empty when its owner accepted to lose it. One
+ * that an earlier try left there (`again`) loses what is not among them, but nothing that was written there; closed, it stays so.
+ */
+async function talkTo(
+  g: Garden,
+  entry: string,
+  again: boolean,
+  source: { dream: string } | { garden: string; of: string },
+  all: Heard[],
+  closed: boolean,
+): Promise<void> {
+  if (again || all.length) await g.bringSaid(entry, source, all);
+  if (closed !== (again && g.talkOf(entry).closed)) await g.closeTalk(entry, closed);
 }
 /** All that an entry says but its photos, in a form to compare: the ids of its times are not the same in clear, nor their order. */
 const words = (c: Content): string => {
@@ -617,16 +642,16 @@ const sayOf = (t: Again | Time): string => J([t.on, t.thanks, t.memory]);
 
 /** Said by the page itself: with a code, so that it is not taken for the absence of an answer. */
 const refused = (key: 'talk.lossNew' | 'garden.moveMute', params = {}): Error => Object.assign(new Error(tx(key, params)), { code: key });
-/** What was said of a dream in clear, to come along with it; null when its owner accepted to lose it, or nothing was. */
-async function comingWith(g: Garden, d: Dream): Promise<{ all: Heard[]; last: string | null; closed: boolean } | null> {
-  if (lossAccepted(d)) return null;
-  const { kept, messages, last } = await g.incoming({ dream: d.id });
+/** What was said of a dream in clear, to come along with it: nothing when its owner accepted to lose it. */
+async function comingWith(g: Garden, d: Dream): Promise<{ all: Heard[]; last: string | null; closed: boolean }> {
+  const { kept, messages, last, closed } = await g.incoming({ dream: d.id });
+  if (lossAccepted(d)) return { all: [], last: lossOf(d), closed };
   // Someone else wrote since the question.
   if (!kept) throw refused('talk.lossNew');
   return {
     all: messages.map(m => ({ from: m.id, guest: m.guest, text: m.text, at: m.created })),
     last: last as string | null,
-    closed: (await api<TalkView>('GET', at(d.id) + '/talk')).closed,
+    closed,
   };
 }
 /**
@@ -640,9 +665,10 @@ async function leavingWith(from: Garden, id: string, to?: Garden): Promise<Leavi
   if (talk.mute.length) throw refused('garden.moveMute', { n: talk.mute.length });
   return { ...talk, along: true };
 }
-/** A message being typed goes where its dream does, encrypted like the rest. */
-function typedToo(from: string, to: string): void {
-  const text = String(readDraft('talk:' + from)?.text ?? draftOf('page:' + from)?.fields.talk ?? '');
+/** A message being typed goes where its dream does, encrypted like the rest. `me`: in clear, who types there: never someone else's. */
+function typedToo(from: string, to: string, me?: string): void {
+  const left = me === undefined ? null : readDraft('talk:' + from),
+    text = String((left ? left.me === me && left.text : draftOf('page:' + from)?.fields.talk) || '');
   if (text) keepSecret('page:' + to, { fields: { talk: text }, files: [] });
 }
 
@@ -676,26 +702,31 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         if (!r.ok) throw new Error(tx('common.serverDown'));
         shots.push({ ...s, is: new Uint8Array(await r.arrayBuffer()) });
       }
-      const made = await comeIn(g, what, shots),
+      const { made, again } = await comeIn(g, what, shots),
         halfway = (e: unknown): Error => new Error(tx('garden.moveHalf', { why: said(e, 'garden.closed').message }));
-      if (talk)
-        try {
-          if (talk.all.length) await g.bringSaid(made.id, { dream: id }, talk.all);
-          if (talk.closed) await g.closeTalk(made.id, true);
-        } catch (e) {
-          // Without an answer, they may be there: done again, it goes on from here.
-          if (unsure(e) && !(e instanceof Damaged)) throw halfway(e);
-          await g.remove(made.id, made.version, null);
-          throw e;
-        }
+      try {
+        await talkTo(g, made.id, again, { dream: id }, talk.all, talk.closed);
+      } catch (e) {
+        // Without an answer, they may be there: done again, it goes on from here.
+        if (unsure(e) && !(e instanceof Damaged)) throw halfway(e);
+        await g.remove(made.id, made.version, null);
+        throw e;
+      }
+      // Whose the message being typed there is: asked while it still can be.
+      const me = readDraft('talk:' + id)
+        ? await api<TalkView>('GET', at(id) + '/talk').then(
+            t => t.me,
+            () => '',
+          )
+        : '';
       let gone: boolean;
       try {
-        gone = await erase(d, talk ? talk.last : lossOf(d));
+        gone = await erase(d, talk.last);
       } catch (e) {
         throw halfway(e);
       }
       if (gone) {
-        typedToo(id, made.id);
+        typedToo(id, made.id, me);
         dropDraft(id);
         dropDraft('page:' + id);
         dropDraft('talk:' + id);
@@ -737,19 +768,27 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     if (replaced(is, b) || (base && clash(is, b, base))) throw new Changed(is);
     // Before anything is made there.
     await leavingWith(from, id, to);
-    const shots: Shot[] = [];
+    const source = { garden: from.id, of: id },
+      shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
     // Another one may read it there: how likely it is, is shown again only if one says so. Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
-    const made = await comeIn(
+    const { made, again } = await comeIn(
       to,
       { ...patched(e.content, b), oddsShown: undefined, rank: endOf(to, id), moved: `${id}/${e.version}` },
       shots,
+      // Taken out of the bin since, it is not finishing that move: what came then stays as it is there.
+      async there => {
+        await to.loadTalk();
+        const copies = to.talkOf(there).messages.filter(m => m.how === 1);
+        if (!copies.length) return true;
+        const { touched } = await to.incoming(source);
+        return !!touched && copies.every(m => m.created >= touched);
+      },
     );
     try {
       for (let i = 1; ; i++) {
         const { messages, along, last, closed } = await leavingWith(from, id, to);
-        if (along && messages.length) await to.bringSaid(made.id, { garden: from.id, of: id }, messages);
-        if (closed) await to.closeTalk(made.id, true);
+        await talkTo(to, made.id, again || i > 1, source, along ? messages : [], closed);
         try {
           await from.remove(id, e.version, last);
           break;
@@ -900,6 +939,8 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
         await within(x)
           .then(yes => yes && erase(x))
           .catch(() => false);
+      // What was begun there has no page any more, as its owner was told.
+      dropSecret('page:' + id);
       return d;
     };
     const places = timesIn(d);

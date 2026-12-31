@@ -10,7 +10,8 @@ import { h, tx, type MessageKey } from '../lang.ts';
 import { go, redraw } from '../nav.ts';
 import { nameIn } from '../words.ts';
 import { forgetList, load, MINE } from '../store.ts';
-import { askDoor, startWith } from './door.ts';
+import { askDoor, comer, startWith } from './door.ts';
+import { begunOn } from './extras.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
 import { Half, moveIn, moveOut, placeOf, saveOrder, withGarden } from './source.ts';
@@ -192,22 +193,34 @@ async function watched(g: Garden, title: string, work: (say: Say, on: () => bool
     else await redraw();
   }
 }
-/** Goes on with what was begun: the dreams that are not in yet, or those not out yet. */
-export async function goOn(g: Garden): Promise<void> {
+/** Who will read the dreams that go in, in a sentence; empty for nobody. Plain text. */
+const seenThere = (who: Awaited<ReturnType<typeof comer>>): string =>
+  who ? tx(who.open ? 'cat.lockSeen' : 'cat.lockOffered', { name: who.name }) : '';
+/** Goes on with what was begun: the dreams that are not in yet, or those not out yet. `told`: who reads them, already said. */
+export async function goOn(g: Garden, told = ''): Promise<void> {
   const name = nameOf(g);
   if (g.about.from) {
     // Begun on another day, or something was said since.
-    const more = held(await now(), g.about.from).filter(d => !lossAccepted(d)),
-      lost = await during(() => losing(more, g));
-    if (lost.length) {
-      if (!(await sure(tx('cat.lockOf', { name }), lossNotice(lost), 'cat.goOn'))) return void (await redraw());
+    const all = held(await now(), g.about.from),
+      lost = await during(() =>
+        losing(
+          all.filter(d => !lossAccepted(d)),
+          g,
+        ),
+      ),
+      who = all.length ? await comer(g) : null,
+      seen = seenThere(who);
+    // Someone may have been given access to it since: named even when nothing is lost.
+    if (lost.length || seen !== told) {
+      const inner = `${lossNotice(lost, who?.mail)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}`;
+      if (inner && !(await sure(tx('cat.lockOf', { name }), inner, 'cat.goOn'))) return void (await redraw());
       acceptLoss(lost);
     }
     await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on), tx('cat.lockDone'));
   } else {
     await during(() => g.loadTalk());
     const more = [...g.entries.keys()].filter(id => !lastAccepted(id, g.talkOf(id)));
-    if (more.length) {
+    if (more.length || begunOn(g.entries.keys())) {
       if (!(await sure(tx('cat.unlockOf', { name }), outNotice(g, more), 'cat.goOn'))) return void (await redraw());
       for (const id of more) acceptLast(id, g.talkOf(id));
     }
@@ -243,11 +256,15 @@ export function sure(title: string, inner: string, yes: MessageKey, grave = fals
 }
 
 /** How many messages go with these dreams; empty without any. */
-const lossNotice = (ds: Dream[]): string => (messagesOf(ds) ? `<p class="notice mt">${h('talk.lossAsk', { n: messagesOf(ds) })}</p>` : '');
+const lossNotice = (ds: Dream[], mail = false): string =>
+  messagesOf(ds) ? `<p class="notice mt">${h('talk.lossAsk', { n: messagesOf(ds) })}${mail ? ' ' + h('garden.moveMail') : ''}</p>` : '';
 /** The same for those that go out of a locked category; HTML. */
-const outNotice = (g: Garden, ids: Iterable<string>): string => {
+const outNotice = (g: Garden, ids: string[]): string => {
   const n = saidIn(g, ids);
-  return n ? `<p class="notice mt">${h('cat.unlockTalk', { n })}</p>` : '';
+  return (
+    (n ? `<p class="notice mt">${h('cat.unlockTalk', { n })}</p>` : '') +
+    (begunOn(g.entries.keys()) ? `<p class="notice mt">${h('garden.moveOutTyped')}</p>` : '')
+  );
 };
 /** Locks a category in clear, once its owner has read what it means. The first one: the garden is made with it. */
 export async function lockCategory(c: CategoryView, list: ListView): Promise<void> {
@@ -257,10 +274,12 @@ export async function lockCategory(c: CategoryView, list: ListView): Promise<voi
     // Begun before, and stopped: someone may have been given access to it since.
     there = ring()?.every.find(x => x.about.from === c.id),
     lost = await during(() => losing(ds, there)),
+    who = there && ds.length ? await comer(there) : null,
+    seen = seenThere(who),
     kept = ds.filter(d => d.own?.talk && !lost.includes(d));
   const yes = await sure(
     tx('cat.lockOf', { name }),
-    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${kept.length ? `<p class="mt">${h('cat.lockTalk', { n: messagesOf(kept) })}</p>` : ''}${lossNotice(lost)}<p class="notice mt">${h('cat.lockWarn')}</p>`,
+    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${kept.length ? `<p class="mt">${h('cat.lockTalk', { n: messagesOf(kept) })}</p>` : ''}${lossNotice(lost, who?.mail)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}<p class="notice mt">${h('cat.lockWarn')}</p>`,
     'cat.lock',
   );
   if (!yes) return;
@@ -275,7 +294,7 @@ export async function lockCategory(c: CategoryView, list: ListView): Promise<voi
   if (!(await askDoor())) return;
   // Begun before, and stopped.
   const begun = ring()!.every.find(x => x.about.from === c.id);
-  if (begun) await goOn(begun);
+  if (begun) await goOn(begun, seen);
   else await begin(await addLocked(about));
 }
 /** Makes a locked category, once the garden is open. */
@@ -293,7 +312,7 @@ export async function unlockCategory(g: Garden): Promise<void> {
   const talks = new Map([...g.entries.keys()].map(id => [id, g.talkOf(id)]));
   const yes = await sure(
     tx('cat.unlockOf', { name }),
-    `<p class="notice mt">${h('cat.unlockAsk', { n: g.entries.size })}</p>${outNotice(g, talks.keys())}${who ? `<p class="mt">${h('cat.unlockGuest', { name: who })}</p>` : ''}<p class="mt">${h('cat.unlockBin', { days: GARDEN.binDays })}</p>`,
+    `<p class="notice mt">${h('cat.unlockAsk', { n: g.entries.size })}</p>${outNotice(g, [...talks.keys()])}${who ? `<p class="mt">${h('cat.unlockGuest', { name: who })}</p>` : ''}<p class="mt">${h('cat.unlockBin', { days: GARDEN.binDays })}</p>`,
     'cat.unlock',
   );
   if (!yes || !isOpen(g)) return;

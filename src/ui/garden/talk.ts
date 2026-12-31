@@ -8,8 +8,41 @@ import { h, tx } from '../lang.ts';
 import type { Place } from '../store.ts';
 import { said as line } from '../talk.ts';
 import { keepTyped, typedOn } from './extras.ts';
-import { attempt, holder, isOpen, ring, whoOf } from './open.ts';
+import { attempt, holder, isOpen, ring, whoNow } from './open.ts';
 import type { Talk } from './vault.ts';
+
+/** How long a click may take to come once the finger is up: Safari tells it after, on a phone or a tablet. */
+const CLICK = 400;
+/** What is pressed in the discussion, until its click has been told; null otherwise. */
+let press: { over: Promise<void>; end: () => void } | null = null;
+/** Whether something of the discussion is being pressed: the page is not drawn again under it. */
+export const pressing = (): boolean => !!press;
+addEventListener(
+  'pointerdown',
+  e => {
+    if (!(e.target as Element).closest?.('#talk button')) return;
+    press?.end();
+    let told = (): void => {};
+    const mine = {
+      over: new Promise<void>(r => {
+        told = r;
+      }),
+      end: (): void => {
+        if (press === mine) press = null;
+        told();
+      },
+    };
+    press = mine;
+  },
+  true,
+);
+/** After `ms`, and after what is pressed is told. */
+const letGo = (ms: number): void => {
+  const was = press;
+  if (was) setTimeout(was.end, ms);
+};
+for (const what of ['pointerup', 'pointercancel']) addEventListener(what, () => letGo(CLICK), true);
+addEventListener('click', () => letGo(0), true);
 
 export function bindLockedTalk(p: Place, d: Dream): void {
   const host = $('#talk'),
@@ -19,8 +52,10 @@ export function bindLockedTalk(p: Place, d: Dream): void {
     only = p.kind === 'as';
   if (!host || !g) return;
   let shown = '';
-  /** The other person: whom it is open to, or for them its owner. */
-  const them = (): string => whoOf(g) || '?',
+  /** Who was said to read what is in the field now, when it was begun. */
+  let begun = '';
+  /** The other person: whom it is open to, or for them its owner. Never a name read under another data key: « ? » meanwhile. */
+  const them = (): string => whoNow(g) || '?',
     readers = (): string => tx('garden.talkTo', { name: them() });
   const message = (m: Talk['messages'][number]): string =>
     line(
@@ -37,15 +72,18 @@ export function bindLockedTalk(p: Place, d: Dream): void {
     );
   const draw = (): void => {
     if (!host.isConnected || !isOpen(g)) return;
+    // What is pressed stays where it is, or its click would go to nothing.
+    if (press) return void press.over.then(draw);
     const talk = g.talkOf(d.id),
       { messages, mute, shared, closed } = talk,
       any = !!messages.length || !!mute.length,
       write = shared && !closed && !only,
-      now = JSON.stringify([talk, them()]);
+      now = JSON.stringify([talk, them(), g.gen]);
     if (shown === now) return;
     shown = now;
     host.hidden = !any && !write && !(own && shared);
-    host.innerHTML = `<h2>${h('talk.title')}</h2>${messages.length ? `<ul class="talk">${messages.map(message).join('')}</ul>` : ''}${
+    const drawn = document.createElement('div');
+    drawn.innerHTML = `<h2>${h('talk.title')}</h2>${messages.length ? `<ul class="talk">${messages.map(message).join('')}</ul>` : ''}${
       mute.length
         ? `<div class="notice mt" role="alert">${h('garden.talkMute', { n: mute.length })}${own ? `<div class="row"><button type="button" class="btn ghost sm" id="talkMute">${h('garden.talkMuteErase')}</button></div>` : ''}</div>`
         : ''
@@ -54,16 +92,30 @@ export function bindLockedTalk(p: Place, d: Dream): void {
         ? `<form id="say"><p class="hint" id="sayTo" aria-live="polite">${esc(readers())}</p><textarea rows="2" maxlength="${LIMITS.message}" aria-label="${h('talk.new')}" aria-describedby="sayTo" placeholder="${h('talk.new')}" required></textarea><button class="btn ghost">${h('talk.send')}</button></form>`
         : ''
     }${own && shared ? `<p class="mt"><button type="button" class="link" id="talkClose">${h(closed ? 'talk.open' : 'talk.close')}</button></p>` : ''}`;
-    bind(talk);
+    const f = $('#say', host),
+      next = $('#say', drawn);
+    if (f && next) {
+      // The field stays the same one, with the keyboard, the word being composed, and where one is in it.
+      $('#sayTo', f).textContent = readers();
+      for (const x of [...host.childNodes]) if (x !== f) x.remove();
+      const all = [...drawn.childNodes],
+        at = all.indexOf(next);
+      f.before(...all.slice(0, at));
+      f.after(...all.slice(at + 1));
+    } else host.replaceChildren(...drawn.childNodes);
+    bind(talk, g.gen, f && next ? f : null);
   };
   const read = async (): Promise<void> => {
     try {
-      await g.loadTalk();
-      // Accepted a moment ago: their name comes with the rest.
-      if (own && g.talkOf(d.id).shared && !whoOf(g)) await ring()?.read();
+      for (let i = 0; i < 3; i++) {
+        await g.loadTalk();
+        // Accepted a moment ago, or opened to someone else since: their name comes with the rest. And then the key once more.
+        if (!g.owner || !g.talkOf(d.id).shared || whoNow(g)) break;
+        await ring()?.read();
+      }
     } catch (e) {
       // No longer open to me: nothing of it stays on the page. Without an answer, what was read is still good.
-      if (![401, 404].includes((e as { status?: number }).status ?? 0)) return;
+      if (![401, 404].includes((e as { status?: number }).status ?? 0)) return draw();
       host.hidden = true;
       host.innerHTML = '';
       shown = '';
@@ -73,9 +125,14 @@ export function bindLockedTalk(p: Place, d: Dream): void {
   };
   /**
    * Refused, the discussion may have been closed, or the access have ended: it is read again. `done`: whether that shows that it
-   * went through after all, its answer being lost.
+   * went through after all, its answer being lost. `why`: what to say of it otherwise, once it is read again.
    */
-  const change = (b: HTMLButtonElement | null, ask: () => Promise<void>, done: () => boolean = () => false): Promise<void> =>
+  const change = (
+    b: HTMLButtonElement | null,
+    ask: () => Promise<void>,
+    done: () => boolean = () => false,
+    why: (e: unknown) => unknown = e => e,
+  ): Promise<void> =>
     attempt(b, async () => {
       try {
         await ask();
@@ -83,11 +140,17 @@ export function bindLockedTalk(p: Place, d: Dream): void {
         await g.loadTalk().catch(() => {});
         const is = done();
         await read();
-        if (!is) throw e;
+        if (!is) throw why(e);
       }
       draw();
     });
-  function bind(talk: Talk): void {
+  /** It is for whoever is named now: pressed once more, it goes. */
+  const again = (): string => {
+    begun = readers();
+    return tx('inplace.waits', { why: begun });
+  };
+  /** `gen`: the data key under which whoever reads it was named; `kept`: the form that was there already. */
+  function bind(talk: Talk, gen: number, kept: Element | null): void {
     const f = $<HTMLFormElement>('#say', host!),
       last = $$('.said', host!).at(-1),
       mute = $<HTMLButtonElement>('#talkMute', host!),
@@ -103,17 +166,25 @@ export function bindLockedTalk(p: Place, d: Dream): void {
     if (close) close.onclick = () => void change(close, () => g!.closeTalk(d.id, !talk.closed));
     if (f) {
       const field = $<HTMLTextAreaElement>('textarea', f);
-      field.value = String(typedOn(d).talk ?? '');
-      field.oninput = () => keepTyped(d, { talk: field.value.trim() ? field.value : '' });
+      const typed = (): void => {
+        if (!field.value.trim()) begun = '';
+        else if (whoNow(g!)) begun ||= readers();
+      };
+      if (!kept) field.value = String(typedOn(d).talk ?? '');
+      typed();
+      field.oninput = () => {
+        typed();
+        keepTyped(d, { talk: field.value.trim() ? field.value : '' });
+      };
       f.onsubmit = e => {
         e.preventDefault();
-        const text = field.value.trim(),
-          to = $('#sayTo', f);
+        const text = field.value.trim();
         if (!text) return;
-        // Open to someone else since: it is said, and sent only if asked once more.
-        if (to.textContent !== readers()) {
-          to.textContent = readers();
-          toast(tx('inplace.waits', { why: readers() }), 8000, true);
+        // Open to someone else since, or it is not known to whom: it is said, and sent only if asked once more.
+        if (g!.gen !== gen || !whoNow(g!) || (begun && begun !== readers())) {
+          void read().then(() => {
+            if (host!.isConnected && isOpen(g)) toast(again(), 8000, true);
+          });
           return;
         }
         // What would be typed now would not be sent.
@@ -123,12 +194,12 @@ export function bindLockedTalk(p: Place, d: Dream): void {
           sent = (): void => {
             // Before the garden may close: what was sent does not come back as something to send.
             keepTyped(d, { talk: '' });
-            field.value = '';
+            field.value = begun = '';
           };
         void change(
           $<HTMLButtonElement>('button', f),
           async () => {
-            await g!.say(d.id, text);
+            await g!.say(d.id, text, gen);
             sent();
             if (!there()) await g!.loadTalk().catch(() => {});
           },
@@ -136,6 +207,8 @@ export function bindLockedTalk(p: Place, d: Dream): void {
             if (there()) sent();
             return there();
           },
+          // The key changed meanwhile: someone else would read it.
+          e => (g!.gen === gen ? e : new Error(g!.talkOf(d.id).shared ? again() : tx('garden.talkAlone'))),
         ).finally(() => {
           field.readOnly = false;
           if (host!.isConnected) $<HTMLTextAreaElement>('#say textarea', host!)?.focus();

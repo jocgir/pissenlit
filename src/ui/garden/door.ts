@@ -14,6 +14,7 @@ import { forgetList, load, MINE } from '../store.ts';
 import { longDate } from '../words.ts';
 import { newCode, readCode, Unopened, weakness } from './crypto.ts';
 import { drawInvite } from './accept.ts';
+import { begunOn } from './extras.ts';
 import { wireDevice, withKey } from './device.ts';
 import { drawCategory, drawManage, drawTheirKeys } from './manage.ts';
 import {
@@ -238,7 +239,11 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     talk = from && (await reading(() => from.leaving(d.id))),
     left = talk ? talk.messages.length + talk.mute.length : 0;
   if (!isLocked(into)) {
-    if (secret && !asked([tx('garden.moveOutAsk'), left && tx('garden.moveOutTalk', { n: left })])) return null;
+    if (
+      secret &&
+      !asked([tx('garden.moveOutAsk'), left && tx('garden.moveOutTalk', { n: left }), begunOn([d.id]) && tx('garden.moveOutTyped')])
+    )
+      return null;
     if (talk) acceptLast(d.id, talk);
     return into;
   }
@@ -249,17 +254,37 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     forgetList();
     const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
       n = messagesOf(now),
-      lost = !!n && (await reading(() => losing(now, g))).length > 0;
-    if (!asked([tx('garden.moveInAsk'), n && tx(lost ? 'talk.lossAsk' : 'garden.moveTalk', { n }), await willSee(g)])) return null;
+      lost = !!n && (await reading(() => losing(now, g))).length > 0,
+      who = await comer(g);
+    if (
+      !asked([
+        tx('garden.moveInAsk'),
+        n && tx(lost ? 'talk.lossAsk' : 'garden.moveTalk', { n }),
+        lost && !!who?.mail && tx('garden.moveMail'),
+        willSee(who),
+      ])
+    )
+      return null;
     if (lost) acceptLoss(now);
     else keepTalk([d.id]);
     return into;
   }
   const kept = !left || (await reading(() => g.incoming({ garden: from!.id, of: d.id }))).kept,
-    seen = await willSee(g);
+    who = await comer(g),
+    seen = willSee(who),
+    // Whichever of the two is open to someone invited by an address.
+    mail = !!who?.mail || !!ring()!.guests.get(from!.id)?.byMail;
   if (kept && talk?.mute.length) throw new Error(tx('garden.moveMute', { n: talk.mute.length }));
   // Nothing is lost, and nobody else reads it there: there is nothing to ask.
-  if ((!kept || seen) && !asked([!seen && tx('garden.moveAsk'), left && tx(kept ? 'garden.moveTalk' : 'talk.lossAsk', { n: left }), seen]))
+  if (
+    (!kept || seen) &&
+    !asked([
+      !seen && tx('garden.moveAsk'),
+      left && tx(kept ? 'garden.moveTalk' : 'garden.moveLoss', { n: left, days: GARDEN.binDays }),
+      !kept && tx(mail ? 'garden.moveMail' : 'garden.moveLossWhy'),
+      seen,
+    ])
+  )
     return null;
   if (kept) keepTalk([d.id]);
   else acceptLast(d.id, talk!);
@@ -271,15 +296,22 @@ const reading = <T>(ask: () => Promise<T>): Promise<T> =>
   during(ask).catch(e => {
     throw said(e, 'garden.closed');
   });
-/** Who reads what goes in this one, or will once they accept; empty for nobody. */
-async function willSee(g: Garden): Promise<string> {
+/** `mail`: invited by an address. */
+interface Comer {
+  name: string;
+  open: boolean;
+  mail: boolean;
+}
+/** Who reads what goes in this one, or will once they accept, asked of the server now; null for nobody. */
+export async function comer(g: Garden): Promise<Comer | null> {
   const all = ring()!;
   await reading(() => all.read());
   const u = all.guests.get(g.id);
   return u?.state === 'open' || u?.state === 'invited'
-    ? tx(u.state === 'open' ? 'garden.moveSeen' : 'garden.moveOffered', { name: all.nameOf(g.id, u) || '?' })
-    : '';
+    ? { name: all.nameOf(g.id, u) || '?', open: u.state === 'open', mail: u.byMail }
+    : null;
 }
+const willSee = (who: Comer | null): string => (who ? tx(who.open ? 'garden.moveSeen' : 'garden.moveOffered', { name: who.name }) : '');
 
 export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open', label: MessageKey = 'garden.pass'): string =>
   withKey(v.devices, passForm('gOpen', passField('gPass', label), h(button), { more }));

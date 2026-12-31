@@ -12,7 +12,7 @@ import { refused, writes } from './api.ts';
 import { decryptOf, garden, holder, mine, onClose, whoOf } from './garden/open.ts';
 import { dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
-import { bindLockedTalk } from './garden/talk.ts';
+import { bindLockedTalk, pressing } from './garden/talk.ts';
 import { h, tx } from './lang.ts';
 import { discard } from './inbox.ts';
 import { bindInPlace, editable, editing, letGo, unsaved } from './inplace.ts';
@@ -167,7 +167,7 @@ const told = (d: Dream): string =>
   });
 /** Whether something is being typed, chosen or saved on this page, or read of it by the keyboard: it is not drawn again meanwhile. */
 function inUse(): boolean {
-  if (writes.going || changing() || editing() || lots) return true;
+  if (writes.going || changing() || editing() || pressing() || lots) return true;
   if ($('dialog[open], html[data-holding]') || getSelection()?.isCollapsed === false) return true;
   const on = document.activeElement;
   if (on?.closest('main') && !on.closest('.ways')) return true;

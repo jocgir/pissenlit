@@ -294,6 +294,10 @@ export interface IncomingView {
   kept: boolean;
   /** The last one: its id for a dream in clear, its pos for an entry; null when there is none. */
   last: string | number | null;
+  /** Whether its discussion is closed: it stays so. */
+  closed: boolean;
+  /** When an entry last changed or was brought back; null for a dream in clear. What was copied from it before is of another time. */
+  touched: string | null;
   /** Of a dream in clear, when they are kept: this garden's owner opens an entry's by themselves. */
   messages: { id: string; guest: 0 | 1; text: string; created: string }[];
 }
