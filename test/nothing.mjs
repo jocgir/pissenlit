@@ -57,3 +57,17 @@ export function nothingOf(words, where, what = '', { cases = true } = {}) {
     }
   }
 }
+
+/**
+ * A change of the garden as the server can read it: all of it but the ids and what is encrypted. Those are random, and a word of
+ * four letters is spelled there now and then; so they are looked at apart: nothing in what is encrypted reads as text.
+ */
+export const readable = body => {
+  const { index, put = [], ...rest } = JSON.parse(body);
+  for (const sealed of [index, ...put.map(p => p.data)]) {
+    assert.match(sealed, /^[\w-]{1000,}$/);
+    assert.doesNotMatch(Buffer.from(sealed, 'base64url').toString('latin1'), /[\w\s":,{}]{24}/, 'encrypted');
+  }
+  for (const p of put) assert.match(p.id, /^[\w-]{16}$/);
+  return JSON.stringify([rest, put.map(({ id, data, ...more }) => more)]);
+};

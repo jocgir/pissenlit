@@ -7,6 +7,7 @@ import { writeFileSync } from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 import './keys.mjs';
 import { cdp, page, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { TOKEN_HEADER } from '../shared/garden.ts';
@@ -289,7 +290,9 @@ test('an age is what its guest reads, with the year that was saved: never worked
       await goTo('g=' + G.max.id, '#gPass');
       const theirs = await page(enter(HERS) + read);
       assert.deepEqual([mine.is, mine.says], [theirs.is, theirs.says]);
-      for (const x of [mine.all, theirs.all]) assert.ok(!x.includes(BORN) && !x.includes('1950'));
+      nothingOf([BORN, '1950-05-05'], [mine.all, theirs.all]);
+      // The year alone, in what is read: an id may have four such figures.
+      assert.doesNotMatch(mine.says, /1950/);
       return mine.says;
     };
   // Saved for someone born in 1980; my date was changed since, in another app, and the guest has one too.
@@ -446,7 +449,7 @@ test('closed: the same line for everyone; hidden, or by the secret link, nothing
 test('closing takes all of it away, wherever one is; its address opens the door, and says nothing', { skip }, async () => {
   const nothing = async what => {
     const r = await page(`await settled(); return ${all}`);
-    assert.doesNotMatch(r, /Sous la pluie|Danser|siffler|Dormir dans|Le grand saut|blob:|garden(:|%3A)/, what);
+    nothingOf(['Sous la pluie', 'Danser', 'siffler', 'Dormir dans', 'Le grand saut', 'blob:', 'garden:', 'garden%3A'], r, what);
   };
   // On the page of the person: the line is back.
   await preview('m-fanny');
@@ -537,9 +540,9 @@ test('on a phone, in every language, light and dark; the keyboard is where the b
 
 /** Whether anything of the garden is left anywhere on the page. */
 const clean = async what =>
-  assert.doesNotMatch(
+  nothingOf(
+    ['Sous la pluie', 'Danser', 'siffler', 'Dormir dans', 'Le grand saut', 'blob:', 'garden:', 'garden%3A'],
     await page(`await settled(); return ${all}`),
-    /Sous la pluie|Danser|siffler|Dormir dans|Le grand saut|blob:|garden(:|%3A)/,
     what,
   );
 /** Later, for the page: what it read is no longer fresh. */
@@ -701,7 +704,7 @@ test('signed out by its button, nothing is left', { skip }, async () => {
   await page(
     "q('#apart .tile').click(); await until(() => entry('Danser sous la pluie')); hold('/auth'); q('[data-signout]').click(); await wait(100)",
   );
-  assert.doesNotMatch(await page(`return ${all}`), /Danser|siffler|blob:/);
+  nothingOf(['Danser', 'siffler', 'blob:'], await page(`return ${all}`));
   await page("free('/auth'); await until(() => !q('.seeing'))");
   await clean('signed out');
 });

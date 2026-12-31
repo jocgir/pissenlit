@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import './keys.mjs';
 import { cdp, drag, page, PNG, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { center, glide, middle, touch } from './touch.mjs';
 import { buildUi } from './ui.mjs';
@@ -856,10 +857,10 @@ test('a locked dream: nothing in clear, and what is being typed as the garden cl
   await page(`${enter} entry('Secret').click(); await until(() => q('.dream'))`);
   await pen('why');
   await put('why', 'mots défendus');
-  assert.doesNotMatch(await stored(), /défendus|Secret/);
+  nothingOf(['défendus', 'Secret'], await stored());
   await page("q('[data-shut]').click(); await until(() => q('#gPass')); await settled()");
-  assert.doesNotMatch(await stored(), /défendus|Secret/);
-  assert.doesNotMatch(await page('return document.documentElement.outerHTML'), /défendus/);
+  nothingOf(['défendus', 'Secret'], await stored());
+  nothingOf('défendus', await page('return document.documentElement.outerHTML'));
   // The door gives back the page it was closed on.
   await page(
     `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('.dream') && (q('.inplace textarea')?.value === 'mots défendus' || ${says('why')}.textContent === 'mots défendus'))`,
@@ -870,7 +871,7 @@ test('a locked dream: nothing in clear, and what is being typed as the garden cl
   await page(`location.hash = 'c=garden'; await until(() => entry('Secret'))`);
   await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
   await page(`${enter} entry('Secret').click(); await until(() => ${says('why')}?.textContent === 'mots défendus')`);
-  assert.doesNotMatch(await stored(), /défendus|Secret/);
+  nothingOf(['défendus', 'Secret'], await stored());
 });
 
 test('into a locked category: asked first, and nothing of it stays in this browser', { skip }, async () => {
@@ -907,7 +908,7 @@ test('into a locked category: nothing else unsaved is left behind, nor typed mea
   );
   assert.equal(await now(), undefined);
   assert.equal(await page(`return ${says('why')}.textContent`), 'pas encore gardé');
-  assert.doesNotMatch(await stored(), /pas encore|phare/);
+  nothingOf(['pas encore', 'phare'], await stored());
 });
 
 test('left and come back to during that move: nothing can be typed there; a message begun stops it; « no » gives the keyboard back', {

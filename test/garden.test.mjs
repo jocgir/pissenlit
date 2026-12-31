@@ -6,6 +6,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import './keys.mjs';
 import { startApp } from './server.mjs';
+import { nothingOf } from './nothing.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
 import { GARDEN, TOKEN_HEADER } from '../shared/garden.ts';
 import {
@@ -622,7 +623,7 @@ test('a backup opens without the server, and puts back what is gone, once', asyn
     file = await backupOf(g),
     count = g.entries.size;
   const bytes = Buffer.from(await file.arrayBuffer());
-  for (const word of [TITLE, 'pluie', 'Pendant ce temps', PASS]) assert.ok(!bytes.includes(word), word);
+  nothingOf([TITLE, 'pluie', 'Pendant ce temps', PASS], bytes, 'the backup');
   await assert.rejects(openBackup(file, { passphrase: 'pas la bonne phrase' }), Unopened);
   await assert.rejects(openBackup(new Blob([bytes.subarray(0, -1)]), { passphrase: PASS }), NotBackup);
   await assert.rejects(openBackup(new Blob(['une photo de vacances']), { passphrase: PASS }), NotBackup);
@@ -1429,7 +1430,7 @@ test('one backup for all of them; what is gone comes back once, even a whole cat
     count = r.every.reduce((n, g) => n + g.entries.size, 0),
     file = await makeBackup(r, (await readGardens(J)).mine),
     bytes = Buffer.from(await file.arrayBuffer());
-  for (const w of ['marmottes', 'loutres', 'Siffler', TITLE]) assert.ok(!bytes.includes(w), w);
+  nothingOf(['marmottes', 'loutres', 'Siffler', TITLE], bytes, 'the backup');
   const b = await openBackupWith(file, PASS);
   assert.deepEqual([b.others.map(o => o.name), b.lost], [['Mes marmottes', 'Mes loutres'], 0]);
   assert.deepEqual(await restoreAll(r, b), { added: 0, kept: count, damaged: 0 });
@@ -1964,9 +1965,7 @@ test('no word, passphrase or code ever went through the network or into the data
   assert.ok(traffic.some(t => t.includes('Une randonnée')));
   // A status is an ordinary word of the list too: only the garden's own requests must be without it.
   assert.ok(gardenTraffic.length > 100);
-  assert.ok(!gardenTraffic.some(t => t.includes('someday')), 'a status on the network');
-  for (const word of clear) {
-    assert.ok(!traffic.some(t => t.includes(word)), `${word} on the network`);
-    assert.ok(!files.some(f => f.includes(word)), `${word} in the database`);
-  }
+  nothingOf('someday', gardenTraffic, 'on the network');
+  nothingOf(clear, traffic, 'on the network');
+  nothingOf(clear, files, 'in the database');
 });

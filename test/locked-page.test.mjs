@@ -4,6 +4,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import './keys.mjs';
 import { cdp, page, PNG, skip, sleep, startChrome, stopChrome } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
@@ -86,7 +87,7 @@ test('the first one: an ordinary category is locked, and the garden is made with
   assert.equal(r.at, '#garden');
   assert.match(r.title, /Mes marmottes/);
   assert.deepEqual([r.there, r.shown], ['#c=garden', [true, true, true]]);
-  assert.ok(!/marmottes|Siffler/.test(r.storage));
+  nothingOf(['marmottes', 'Siffler'], r.storage);
   const l = await list();
   assert.deepEqual(l.dreams.map(d => d.title).sort(), ['Compter les lucioles', 'Danser sous la pluie']);
   assert.ok(!l.categories.some(c => c.id === own) && !JSON.stringify(l).includes('marmottes'));
@@ -136,7 +137,7 @@ test('closed, one tile « Locked » whatever there is; nothing says how many, on
     await go('new&c=travel', '#why'); const menu = [...q('#category').options].filter(o => o.value.startsWith('garden')).map(o => o.value);
     await go('settings', '#cats .cats'); return { before, open, after, menu, settings: ${kept} }`);
   assert.deepEqual([r.before.n, r.open.n, r.after.n, r.menu], [1, 2, 1, ['garden']]);
-  for (const s of [r.before.all, r.after.all, r.settings]) assert.ok(!/marmottes|Siffler|baleines|garden(:|%3A)/.test(s), s);
+  nothingOf(['marmottes', 'Siffler', 'baleines', 'garden:', 'garden%3A'], [r.before.all, r.after.all, r.settings]);
   assert.match(r.open.all, /marmottes/);
 });
 
@@ -360,7 +361,7 @@ test('the person invited to one sees that one only', { skip }, async () => {
     const r =
       await page(`await until(() => q('#gPass')); q('#gPass').value = 'un sentier dans la brume'; q('#gOpen .btn').click(); await until(() => entry('Voir les baleines')); const one = ${kept};
       await go('', '#app main, #app section, #app div'); await wait(300); return one + ${kept}`);
-    assert.ok(!/marmottes|loutres|Creuser|Siffler|garden(:|%3A)/.test(r), r);
+    nothingOf(['marmottes', 'loutres', 'Creuser', 'Siffler', 'garden:', 'garden%3A'], r);
   } finally {
     await cdp('Network.setCookie', { url: site, name: 'pl_session', value: 't-jules' });
   }

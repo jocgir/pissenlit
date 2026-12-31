@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
 import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf, readable } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { carry, center, touch } from './touch.mjs';
 import { buildUi } from './ui.mjs';
@@ -30,19 +31,6 @@ const wire = {
   bytes: (p, b, t) => send(b ? 'PUT' : 'GET', p, b, t),
 };
 const { call } = wire;
-/**
- * A change of the garden as the server can read it: all of it but the ids and what is encrypted. Those are random, and a word of
- * four letters is spelled there now and then; so they are looked at apart: nothing in what is encrypted reads as text.
- */
-const readable = body => {
-  const { index, put = [], ...rest } = JSON.parse(body);
-  for (const sealed of [index, ...put.map(p => p.data)]) {
-    assert.match(sealed, /^[\w-]{1000,}$/);
-    assert.doesNotMatch(Buffer.from(sealed, 'base64url').toString('latin1'), /[\w\s":,{}]{24}/, 'encrypted');
-  }
-  for (const p of put) assert.match(p.id, /^[\w-]{16}$/);
-  return JSON.stringify([rest, put.map(({ id, data, ...more }) => more)]);
-};
 const year = y => ({ kind: 'year', at: String(y), about: null });
 const plant = async (title, category, y, more = {}) => {
   D[title] = (await call('POST', '/dreams', { title, category, since: year(y), audience: 'list', ...more })).id;
@@ -751,7 +739,7 @@ test('a locked category: the same, encrypted; closed, nothing of it', { skip }, 
   await page("await go('', '.to-all'); const m = q('#likely'); m.value = '5'; m.dispatchEvent(new Event('change'))");
   assert.deepEqual((await shown()).sort(), ['Longer un fjord', 'Secret B']);
   await page("q('[data-shut]').click(); await until(() => q('.to-all'))");
-  assert.doesNotMatch(await page('return document.documentElement.outerHTML + JSON.stringify({ ...localStorage })'), /Secret/);
+  nothingOf('Secret', await page('return document.documentElement.outerHTML + JSON.stringify({ ...localStorage })'));
 });
 
 test('in a locked category: shown to its guest only; moved in or out, it is off again; as long, ticked or not', { skip }, async () => {

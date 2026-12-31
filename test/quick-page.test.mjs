@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { createServer, request } from 'node:http';
 import './keys.mjs';
 import { cdp, page, PNG, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { TOKEN_HEADER } from '../shared/garden.ts';
@@ -395,9 +396,9 @@ test('closed: nothing is left, neither the photos decrypted ahead, those on thei
   await sleep(1800);
   assert.ok(await page("return !!q('#gPass')"), 'its door');
   assert.equal(await alive(), 0);
-  assert.doesNotMatch(
+  nothingOf(
+    [1, 2, 3, 4, 5, 6, 7, 8].map(n => `Secret${n}`),
     await page('return document.documentElement.outerHTML + JSON.stringify([{ ...localStorage }, { ...sessionStorage }])'),
-    /Secret[1-8]/,
   );
   assert.ok(!(await seen()).some(t => /^Secret[45]$/.test(t)), 'nor drawn on the way');
   await press('ArrowRight');
