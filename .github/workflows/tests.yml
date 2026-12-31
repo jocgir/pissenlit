@@ -91,7 +91,7 @@ jobs:
       contents: read
     # One at a time, and none takes the place of one that waits: it may be the older one, which then leaves the newer out.
     concurrency:
-      group: deploy
+      group: rehearsal
       queue: max
     steps:
       - run: echo "rehearsal, nothing goes online"
