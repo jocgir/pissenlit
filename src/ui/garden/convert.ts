@@ -14,7 +14,7 @@ import { askDoor, startWith } from './door.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
 import { Half, moveIn, moveOut, placeOf, saveOrder, withGarden } from './source.ts';
-import { acceptLoss, lossAccepted, messagesOf } from './talk-loss.ts';
+import { acceptLoss, lossAccepted, lossText } from './talk-loss.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
 
@@ -233,8 +233,8 @@ export function sure(title: string, inner: string, yes: MessageKey, grave = fals
   });
 }
 
-/** How many messages go with these dreams; empty without any. */
-const lossNotice = (ds: Dream[]): string => (messagesOf(ds) ? `<p class="notice mt">${h('talk.lossAsk', { n: messagesOf(ds) })}</p>` : '');
+/** What goes with these dreams; empty without any message or reaction. */
+const lossNotice = (ds: Dream[]): string => (lossText(ds) ? `<p class="notice mt">${esc(lossText(ds))}</p>` : '');
 /** Locks a category in clear, once its owner has read what it means. The first one: the garden is made with it. */
 export async function lockCategory(c: CategoryView, list: ListView): Promise<void> {
   const name = nameIn(list, c.id),
