@@ -102,6 +102,12 @@ test('off at the start: she has no such order, and the page of my own says that 
   assert.equal(await page("return !!q('[data-mine]')"), false);
   await at(`l=${list}&all`, '#by');
   assert.equal(await page("return !!q('#by option[value=mine]')"), false);
+  // Nor on « See as… », which is what she sees.
+  await as('jules');
+  await at('as=m-fanny&c=travel', '#results .list');
+  assert.equal(await page("return !!q('[data-mine]')"), false);
+  await at('as=m-fanny&all', '#by');
+  assert.equal(await page("return !!q('#by option[value=mine]')"), false);
 });
 
 test('ticked: her page by that order, nothing to move, and nothing of the dream she does not see', { skip }, async () => {
@@ -148,21 +154,33 @@ test('a page read before does not undo what was chosen on another device', { ski
 
 test('in a locked category: on its own page, for whoever it is open to', { skip }, async () => {
   await at('c=garden', '#gPass');
-  await page(
-    `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('.list')); await go('garden&step=guest', '#gRanks')`,
-  );
+  const BY = ['Secret B', 'Secret C', 'Secret A'],
+    /** The category as Fanny sees it, on « See as… »: whether there is her order, and the dreams by it. */
+    seenAs = async () => {
+      await page("await go('as=m-fanny&c=garden', '.seeing'); await until(() => q('.seeing ~ main #results .list'))");
+      const there = await page("return !!q('[data-mine]') || q('#order p').textContent === 'Priorités de Jules'");
+      if (there) await page("q('[data-mine]')?.click()");
+      return [there, there && (await shown()), await page("return !!q('[data-grip]')")];
+    };
+  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('.list'))`);
+  assert.deepEqual(await seenAs(), [false, false, false]);
+  await page("await go('garden&step=guest', '#gRanks')");
   assert.equal(await page("return q('#gRanks').checked"), false);
   await page("q('#gRanks').click(); await settled(); await until(() => !q('#gRanks').disabled)");
   assert.equal(await page("return q('#gRanks').checked"), true);
   await page("q('#gRanks').scrollIntoView({ block: 'center' })");
   await shot('locked');
+  assert.deepEqual(await seenAs(), [true, BY, false]);
+  await page("await go('garden&step=guest', '#gRanks'); q('#gRanks').click(); await settled(); await until(() => !q('#gRanks').disabled)");
+  assert.deepEqual(await seenAs(), [false, false, false], 'off again');
+  await page("await go('garden&step=guest', '#gRanks'); q('#gRanks').click(); await settled(); await until(() => !q('#gRanks').disabled)");
   await as('fanny');
   await at(`g=${garden.id}`, '#gPass');
   await page(
     `q('#gPass').value = ${JSON.stringify(FANNY)}; q('#gPass').closest('form').querySelector('.btn').click(); await until(() => q('[data-mine], [data-by]'))`,
   );
   await page("q('[data-mine]')?.click()");
-  assert.deepEqual([await shown(), await page("return !!q('[data-grip]')")], [['Secret B', 'Secret C', 'Secret A'], false]);
+  assert.deepEqual([await shown(), await page("return !!q('[data-grip]')")], [BY, false]);
   await shot('locked-theirs');
 });
 

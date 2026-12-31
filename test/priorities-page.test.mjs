@@ -30,6 +30,19 @@ const wire = {
   bytes: (p, b, t) => send(b ? 'PUT' : 'GET', p, b, t),
 };
 const { call } = wire;
+/**
+ * A change of the garden as the server can read it: all of it but the ids and what is encrypted. Those are random, and a word of
+ * four letters is spelled there now and then; so they are looked at apart: nothing in what is encrypted reads as text.
+ */
+const readable = body => {
+  const { index, put = [], ...rest } = JSON.parse(body);
+  for (const sealed of [index, ...put.map(p => p.data)]) {
+    assert.match(sealed, /^[\w-]{1000,}$/);
+    assert.doesNotMatch(Buffer.from(sealed, 'base64url').toString('latin1'), /[\w\s":,{}]{24}/, 'encrypted');
+  }
+  for (const p of put) assert.match(p.id, /^[\w-]{16}$/);
+  return JSON.stringify([rest, put.map(({ id, data, ...more }) => more)]);
+};
 const year = y => ({ kind: 'year', at: String(y), about: null });
 const plant = async (title, category, y, more = {}) => {
   D[title] = (await call('POST', '/dreams', { title, category, since: year(y), audience: 'list', ...more })).id;
@@ -717,14 +730,18 @@ test('the copy of all that is written says neither, whoever it is given to', { s
 test('a locked category: the same, encrypted; closed, nothing of it', { skip }, async () => {
   await at('c=garden', '#gPass');
   await page(`(await until(() => q('#gPass'))).value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret A')); q('[data-mine]')?.click(); await until(() => q('[data-grip]'));
-    window.sent = []; const real = window.fetch; window.fetch = (u, o) => { sent.push(String(u) + ' ' + (o?.body ?? '')); return real(u, o); }`);
+    window.sent = []; const real = window.fetch; window.fetch = (u, o) => { sent.push([String(u), o?.body ?? null]); return real(u, o); }`);
   assert.deepEqual(await shown(), ['Secret A', 'Secret B', 'Secret C']);
   await drag('Secret C', 'Secret A');
   assert.deepEqual(await shown(), ['Secret C', 'Secret A', 'Secret B']);
   await page("entry('Secret B').click(); await until(() => q('[data-field=odds]'))");
   await answer(5);
-  const sent = await page('return sent.join()');
-  assert.match(sent, /changes/);
+  const all = await page('return sent'),
+    changes = all.filter(([, body]) => body !== null);
+  assert.ok(changes.length >= 2 && changes.every(([u]) => u.endsWith('/changes')), JSON.stringify(all.map(([u]) => u)));
+  // The garden's own id is random too.
+  const [, own] = /\/garden\/([\w-]+)\/changes$/.exec(changes[0][0]),
+    sent = [...all.map(([u]) => u.replaceAll(own, '')), ...changes.map(([, body]) => readable(body))].join();
   assert.doesNotMatch(sent, /dandelion|plain|\/place|rank|odds|level/);
   await at('c=garden', '#gPass');
   await page(
@@ -771,7 +788,7 @@ test('in a locked category: shown to its guest only; moved in or out, it is off 
   const sent = (await page('return sent')).filter(b => b.length > 200);
   assert.equal(sent.length, 3);
   assert.equal(new Set(sent.map(b => JSON.parse(b).put[0].data.length)).size, 1, 'as long, ticked or not');
-  assert.doesNotMatch(sent.join(), /odds|shown|told/i);
+  assert.doesNotMatch(sent.map(readable).join(), /odds|shown|told/i);
   await move('travel');
   assert.deepEqual(
     [await under(), (await box()).slice(0, 3)],

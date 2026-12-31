@@ -81,7 +81,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   secret link that can be ended. One types a name to choose them, among one's own groups only, or the email address of
   someone else: they see what is shared with them once they accept the invitation.
   A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
-  « See as… » shows what someone really sees.
+  « See as… » shows what someone really sees; with the garden open, that includes the locked categories opened to them, as they
+  read them on pages of their own.
 - **« Who sees what »**: all one's dreams with who sees each, found by visibility, by category and by words. Several are ticked, and one choice goes
   for all of them: like the list, certain people, or private. Before anything changes, the page says who will see these dreams and who no longer
   will; afterwards, « Undo » puts each back as it was. It is reached from the sharing page and from the list.
@@ -181,7 +182,11 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
 - **A dream moved into it** is encrypted, saved, read again and compared; only then is the readable one erased, for good. A
   backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
 
-It never appears in the sharing, « See as… », the secret link or the text copy. Everything in one of its dreams (title,
+It never appears in the sharing, the secret link or the text copy. In « See as… », what is open to someone is shown only while
+the garden is open, drawn on the device from the very function that draws the guest's page
+([src/ui/garden/seen-by.ts](src/ui/garden/seen-by.ts)): without the journal nor the priorities. The person is recognized by the
+ids of their places in the groups, never by a name; one invited by an address is not recognized, and that is said. Closed, one line,
+the same for everyone, says that there may be more to see; none when the garden is hidden from the list. Everything in one of its dreams (title,
 text, since when, status, steps, journal, memory, credits, photos, priority, likelihood) is encrypted by the browser, with WebCrypto, before it
 is sent.
 
