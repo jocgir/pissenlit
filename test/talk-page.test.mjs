@@ -206,7 +206,8 @@ test('a dream with messages goes into a locked category only once its owner know
     q('#category').dispatchEvent(new Event('change', { bubbles: true })); save(); await until(() => said.length)`;
   await answer(false);
   await page(move + '; await settled()');
-  assert.ok((await page('return said[0]')).includes(`${fr('talk.lossAsk', { n: 2 })} ${fr('react.lossAsk', { n: 1 })}`));
+  const asked = await page('return said[0]');
+  for (const words of [fr('talk.lossAsk', { n: 2 }), fr('react.lossAsk', { n: 1 })]) assert.ok(asked.includes(words), words);
   assert.deepEqual(kept('Verrou'), ['Un mot', 'Un autre'], 'refused, all of it stays');
   // Someone writes just as the readable version is about to be erased.
   await answer(true);
@@ -218,7 +219,7 @@ test('a dream with messages goes into a locked category only once its owner know
   await page('said.length = 0; save(); await until(() => said.length); await until(() => q(".dream")); await settled()');
   assert.ok((await page('return said[0]')).includes(fr('talk.lossAsk', { n: 3 })));
   assert.deepEqual(kept('Verrou'), []);
-  assert.equal(await page("return !!q('#talk')"), false);
+  assert.equal(await page("return q('#talk').hidden"), true);
   assert.equal(app.sql('DB', `SELECT id FROM dreams WHERE id='${D.Verrou}'`).length, 0);
 });
 

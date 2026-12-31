@@ -241,9 +241,12 @@ async function reading() {
     ['Dormir dans un arbre', 0],
   ])
     out.dreams[t] =
-      await page(`(await until(() => entry(${JSON.stringify(t)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(t)} && q('.dream'));
-      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #talk, #reactions, #addNote, .arrange').length };
+      await page(`(await until(() => entry(${JSON.stringify(t)}))).click(); window.write ??= []; await until(() => q('h1')?.textContent === ${JSON.stringify(t)} && q('.dream')); await settled();
+      // Its discussion apart: one of them writes there (garden-talk-page.test.mjs).
+      write.push(!!q('#say')); q('#talk').remove();
+      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #reactions, #addNote, .arrange').length };
       history.back(); await until(() => q('#order')?.innerHTML); return r;`);
+  out.write = await page('return write');
   return out;
 }
 
@@ -259,7 +262,14 @@ test('the category and its dreams are to the letter what the guest reads on thei
   await page(enter(HERS));
   const theirs = await reading();
   await shot('07-page-de-l-invitee');
-  assert.deepEqual(mine, theirs);
+  assert.deepEqual(
+    [mine.write, theirs.write],
+    [
+      [false, false, false],
+      [true, true, true],
+    ],
+  );
+  assert.deepEqual({ ...mine, write: null }, { ...theirs, write: null });
   assert.equal(manage, 0);
   const full = mine.dreams['Danser sous la pluie'];
   for (const words of ['Pieds nus', 'exemple.test/pluie', 'Camille', 'Encore mieux', 'Trempés', 'Attendre une averse'])
@@ -279,7 +289,7 @@ test('an age is what its guest reads, with the year that was saved: never worked
   const BORN = '1982-02-28',
     title = 'Traverser un lac gelé',
     born = (who, date) => app.sql('PL', `UPDATE accounts SET birth_date=${date ? `'${date}'` : 'NULL'} WHERE id='acc-${who}'`),
-    dream = `(await until(() => entry(${JSON.stringify(title)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(title)} && q('.dream'));`,
+    dream = `(await until(() => entry(${JSON.stringify(title)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(title)} && q('.dream')); await settled(); q('#talk').remove();`,
     read = `${exact} ${dream} return { is: await exact('.dream', 0), says: q('.dream').innerText, all: ${all} };`,
     both = async () => {
       await as('jules');

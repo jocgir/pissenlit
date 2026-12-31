@@ -52,6 +52,8 @@
   "garden.notPartner": "Laut deinen Gruppen seid ihr kein Paar. Lade die Seite neu und nutze dann „Eine andere Person einladen…“, wenn du das wirklich willst.",
   "garden.guestTaken": "Der Garten ist schon für jemanden geöffnet. Beende zuerst diesen Zugriff.",
   "garden.devicesMax": "Höchstens {max} Geräte können den Garten öffnen. Entfernen Sie zuerst eines.",
+  "garden.talkFull": "In deinen gesperrten Kategorien ist kein Platz für weitere Nachrichten. Lösche zuerst einige.",
+  "garden.talkNew": "Im Gespräch zu diesem Traum gibt es eine neue Nachricht. Es wurde nichts geändert: Lies sie und versuche es dann noch einmal.",
   "mail.appName": "Pissenlit",
   "dream.changed": "Dieser Traum wurde auf einem anderen Gerät geändert. Lade die Seite neu und versuch es noch einmal.",
   "garden.oldPage": "Diese Seite ist zu alt, um den Garten zu ändern. Kopiere deinen Text und lade die Seite neu."
