@@ -195,7 +195,8 @@ export async function viewForm(id: string | null, category: string | null): Prom
   if (!d && !isLocked(category) && (category || readDraft(draftKey)) && draftOf(draftKey) && draftOf(draftKey)!.at !== here)
     setAside(draftKey);
   const kept = draftOf(draftKey),
-    draft = kept?.fields ?? readDraft(draftKey),
+    // A copy: what is left out of it below stays in what the garden keeps.
+    draft = kept ? { ...kept.fields } : readDraft(draftKey),
     /**
      * The dream when this was begun, a copy: its page changes the one of the list. Undefined when the draft does not say it, one kept
      * by a page of before.
@@ -272,14 +273,13 @@ export async function viewForm(id: string | null, category: string | null): Prom
     before = input(done, one?.id),
     /** What the form started on when this was begun. */
     first = typeof draft?.first === 'string' ? draft.first : audience,
-    /** Its category and who sees it, when this was begun: left as they were, they are those of now. */
+    /** Its category and who sees it as this form starts: left as they are, the next one starts from those of then. */
     began: Draft = { cat: val('#category'), who: whoIn(read()) };
   if (draft) {
-    const sameWho = !!d && draft.who === whoIn(draft);
+    // One kept by a page of before says only which of the three it started on.
+    const sameWho = !!d && (draft.who === undefined ? first !== 'some' && draft['a-' + first] === true : draft.who === whoIn(draft));
     if (sameWho) for (const k of WHO) delete draft[k];
-    else began.who = draft.who;
     if (d && draft.cat === draft.category) delete draft.category;
-    else began.cat = draft.cat;
     // Begun when another time was the one here: its words are not this one's.
     if (!secret && done && (draft.one ?? FIRST) !== one?.id)
       for (const k of Object.keys(draft)) if (/^(doneOn|thanks$|memory$)/.test(k)) delete draft[k];
