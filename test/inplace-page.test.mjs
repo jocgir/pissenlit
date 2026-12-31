@@ -226,10 +226,13 @@ test('a choice is saved as it is made; from key to key, only by Enter', { skip }
   await shut();
   const d = await now();
   assert.deepEqual([d.category, d.title, d.why], ['joy', 'Un phare', WHY]);
+  // One that asks for nothing more, among others that do.
+  await call('PUT', '/dreams/' + id, { since: { kind: 'year', at: '2001' } });
+  await open();
   await pen('since');
-  await click("q('.inplace [value=childhood]').closest('label')");
+  await click("q('.inplace [value=unknown]').closest('label')");
   await shut();
-  assert.equal((await now()).since.kind, 'childhood');
+  assert.equal((await now()).since.kind, 'unknown');
 });
 
 test('a step, a note, and the box that ticks', { skip }, async () => {
