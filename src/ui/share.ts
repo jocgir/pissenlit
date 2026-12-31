@@ -11,6 +11,7 @@ import { bindJournals, journalPicker, journalsNow, savedJournals, syncJournals, 
 import { cards, open, pageTitle } from './list.ts';
 import { go, redraw } from './nav.ts';
 import { alsoSeen } from './odds.ts';
+import { bindOrderShown, orderPicker } from './order-shown.ts';
 import { peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { personMenu, wirePerson } from './person.ts';
 import { known, navLinks } from './session.ts';
@@ -72,7 +73,7 @@ export async function viewShare(): Promise<void> {
       ? `<section class="card row between" id="whoCard"><div><h2>${h('sees.title')}</h2><p class="soft">${esc(counts(dreams))}</p></div><a class="btn" href="${HASH}">${h('sees.open')}</a></section>`
       : ''
   }<div class="two">
-  <section class="card"><h2>${h('share.with')}</h2><div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>${also ? `<p class="notice">${esc(also)}</p>` : ''}${follow(o.list)}</section>
+  <section class="card"><h2>${h('share.with')}</h2><div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}${orderPicker()}</div>${also ? `<p class="notice">${esc(also)}</p>` : ''}${follow(o.list)}</section>
   <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${saysAge ? `<p class="notice" id="saysAge">${h('share.secretAge')}</p>` : ''}${
     link
       ? `<p class="url"><b>${esc(address)}</b></p><div class="row"><button type="button" class="btn" id="copyLink">${h('share.copyLink')}</button><button type="button" class="btn ghost" id="endLink">${h('share.endLink')}</button></div><p class="hint">${h('share.endLinkHint')}</p>`
@@ -93,11 +94,13 @@ export async function viewShare(): Promise<void> {
       last = 0;
     let listed = o.list.dreams;
     const root = $('#with'),
-      sync = (): void => syncJournals(root, groups, peopleValue(root));
-    sync();
+      sync = (): void => {
+        syncJournals(root, groups, peopleValue(root));
+        orders.draw(peopleValue(root));
+      };
     const save = (): void => {
       sync();
-      const shares = withJournals(root, peopleValue(root)),
+      const shares = orders.into(withJournals(root, peopleValue(root))),
         sent = journalsNow(root),
         turn = ++last;
       saving = saving.then(() =>
@@ -131,7 +134,11 @@ export async function viewShare(): Promise<void> {
             gone = shares.filter(s => s.kind === 'guest' && !guests.some(g => g.id === s.id));
           // Their journal, told by the other id, would look closed here: it stays as sent, and from now on « as it is ». The server
           // refuses that of an id that became another, and the page is then drawn again (server/access.ts).
-          savedJournals(root, sent, [...now.own!.shares, ...gone.map(s => ({ ...s, name: '', group: '', journal: !!s.journal }))]);
+          orders.saved(shares, now.own!.shares);
+          savedJournals(root, sent, [
+            ...now.own!.shares,
+            ...gone.map(s => ({ ...s, name: '', group: '', journal: !!s.journal, ranks: !!s.ranks })),
+          ]);
           // Those of no group of mine are gone with it.
           if (
             strangers(root) &&
@@ -153,6 +160,8 @@ export async function viewShare(): Promise<void> {
         }),
       );
     };
+    const orders = bindOrderShown(root, groups, shares, save);
+    sync();
     const drawPeople = wirePeople(root, groups, sharedWith(o.list), save);
     bindJournals(
       root,

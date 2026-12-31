@@ -20,7 +20,7 @@ import type {
 } from '../../../shared/garden.ts';
 import { GARDEN } from '../../../shared/garden.ts';
 import type { Note } from '../../../shared/api.ts';
-import { isDrawing, readOdds, type Drawing, type Odds } from '../../../shared/dream.ts';
+import { compareRanks, isDrawing, rankOf, readOdds, toCome, type Drawing, type Odds } from '../../../shared/dream.ts';
 import { alike, asShot, clean, type Content, type PhotoItem, same, type Shot, toldOf, withPhotos, type Words } from './content.ts';
 import {
   b64,
@@ -70,12 +70,25 @@ export interface Entry {
   /** When it was deleted. */
   deleted?: string;
 }
-/** What a change sends, the index after it, and what it does here once made. */
-type Make = () => Promise<{ send: Omit<ChangesInput, 'format' | 'gen' | 'rev' | 'index'>; index: Index; done: () => void } | null>;
+/**
+ * What a change sends, the index after it, and what it does here once made. `entry`: one as it will then be; `shows`: whether the
+ * priorities will be shown, when it changes that.
+ */
+type Make = () => Promise<{
+  send: Omit<ChangesInput, 'format' | 'gen' | 'rev' | 'index'>;
+  index: Index;
+  done: () => void;
+  entry?: Entry;
+  shows?: boolean;
+} | null>;
 type Line = [version: number, mark: string];
+/** `place`: the position among the priorities, for a guest: blank when it is not shown, and always as long. */
+type Live = [...Line, place?: string];
+const PLACE = 4;
+const NOWHERE = ' '.repeat(PLACE);
 /** What the garden holds, encrypted and changed with each entry: a missing, older or foreign one is noticed. */
 interface Index {
-  live: Record<string, Line>;
+  live: Record<string, Live>;
   bin: Record<string, [...Line, deleted: string]>;
   /** What is said of the category itself. */
   name?: string;
@@ -89,6 +102,8 @@ interface Apart {
   leaving?: string;
   /** For one brought back from a backup: which garden it was. */
   origin?: string;
+  /** Whether whoever it is open to sees the priorities. */
+  ranks?: 'shown';
 }
 export type About = Pick<Index, 'name' | 'drawing'> & Apart;
 /** The index of a category that says this of itself, `was` being what it holds. */
@@ -204,7 +219,7 @@ export async function openEntries(
     }
   };
   const all = await Promise.all([
-    ...Object.entries(index.live).map(([id, l]) => one(id, l)),
+    ...Object.entries(index.live).map(([id, [v, m]]) => one(id, [v, m])),
     ...Object.entries(index.bin).map(([id, [v, m, when]]) => one(id, [v, m], when)),
   ]);
   return { entries: all.flat(), lost };
@@ -452,22 +467,31 @@ export class Garden {
     const { name, drawing } = this.#index;
     return { name, drawing, ...this.#apart };
   }
-  /** Says something else of it, encrypted with the rest; null: no longer. */
-  async describe(what: { [K in keyof About]?: About[K] | null }): Promise<void> {
+  /**
+   * Says something else of it, encrypted with the rest; null: no longer. `gen`: only under that key. What is said for the person
+   * it is open to is not for the next one, whether the key changed on another device or while this waited its turn.
+   */
+  async describe(what: { [K in keyof About]?: About[K] | null }, gen?: number): Promise<void> {
+    let late = false;
     const all = Object.entries(what) as [keyof About, string | null | undefined][];
     await this.#change(async () => {
+      // Asked at each try: it was read again in between.
+      late = gen !== undefined && this.gen !== gen;
+      if (late) return null;
       const is = this.about;
       if (all.every(([k, v]) => (is[k] ?? null) === (v || null))) return null;
       const about = Object.fromEntries(Object.entries({ ...is, ...what }).filter(([, v]) => v)) as About,
         { name: _, drawing: __, ...apart } = about;
       return {
         send: {},
+        shows: !!apart.ranks,
         index: await indexed(this.#mine.key, this.id, about, this.#index),
         done: () => {
           this.#apart = apart;
         },
       };
     });
+    if (late) throw changed();
   }
 
   // Someone else's garden, opened by mine: its data key under my master key, so that my passphrase, my recovery code and my
@@ -657,12 +681,13 @@ export class Garden {
         const c = await make();
         if (!c) return;
         const { gen, rev } = this,
-          index = b64(await sealJson(this.#key, ['index', this.id, gen, rev + 1], c.index));
+          next = this.#placed(c.index, c.shows ?? !!this.#apart.ranks, c.entry),
+          index = b64(await sealJson(this.#key, ['index', this.id, gen, rev + 1], next));
         await this.#wire.call('POST', path(this.id, '/changes'), { format: GARDEN.format, gen, rev, index, ...c.send }, this.#mine.token);
         // Closed meanwhile: it is saved, and nothing comes back here.
         if (!this.#data) return;
         this.rev = rev + 1;
-        this.#index = c.index;
+        this.#index = next;
         c.done();
         this.#seen.set(this.id, this.rev);
         return;
@@ -674,6 +699,29 @@ export class Garden {
         });
       }
     }
+  }
+
+  /** The index with each position among the priorities, worked out anew each time: no gap says that something else was there. */
+  #placed(index: Index, shows: boolean, changed?: Entry): Index {
+    const of = (id: string): Content | undefined =>
+        changed?.id === id ? changed.content : (this.entries.get(id) ?? this.bin.get(id))?.content,
+      ranks = shows
+        ? Object.keys(index.live)
+            .flatMap(id => {
+              const c = of(id);
+              return c && toCome(c) ? [{ id, rank: rankOf({ ...c, id }) }] : [];
+            })
+            .sort((a, b) => compareRanks(a.rank, b.rank))
+        : [],
+      at = new Map(ranks.map(({ id }, i) => [id, String(i + 1).padStart(PLACE)]));
+    return {
+      ...index,
+      live: Object.fromEntries(Object.entries(index.live).map(([id, [v, m]]) => [id, [v, m, at.get(id) ?? NOWHERE]])),
+    };
+  }
+  /** An entry's position among the priorities, as a guest is told of it. */
+  placeOf(id: string): number | undefined {
+    return Number(this.#index.live[id]?.[2]) || undefined;
   }
 
   /**
@@ -713,6 +761,7 @@ export class Garden {
       return {
         send: { put: [{ id: at, version, data: b64(data), photos: content.photos }] },
         index: { ...this.#index, live: { ...this.#index.live, [at]: [version, await mark(data)] } },
+        entry: { id: at, version, content },
         done: () => this.entries.set(at, { id: at, version, content }),
       };
     };
@@ -752,7 +801,7 @@ export class Garden {
       const { [id]: line, ...live } = this.#index.live;
       return {
         send: { remove: [id] },
-        index: { ...this.#index, live, bin: { ...this.#pruned(), [id]: [...line, when] } },
+        index: { ...this.#index, live, bin: { ...this.#pruned(), [id]: [line[0], line[1], when] } },
         done: () => {
           this.entries.delete(id);
           this.bin.set(id, { ...now, deleted: when });
@@ -885,7 +934,9 @@ export class Garden {
     raw.fill(0);
     const all = [...this.entries.values(), ...this.bin.values()],
       total = all.reduce((n, e) => n + 1 + e.content.photos.length, 0),
-      index: Index = { ...this.#index, live: {}, bin: {} };
+      // The priorities were shown to that person: to the next one, only if it is said again.
+      { ranks: _, ...about } = this.about,
+      index = await indexed(master, this.id, about, { ...this.#index, live: {}, bin: {} });
     let done = 0;
     const lot: { id: string; version: number; data: string }[] = [];
     const flush = async (): Promise<void> => {
@@ -925,7 +976,7 @@ export class Garden {
       const data = await sealJson(key, ['entry', this.id, next, e.id, e.version], await pack(master, this.id, e.id, e.content)),
         m = await mark(data);
       if (e.deleted) index.bin[e.id] = [e.version, m, e.deleted];
-      else index.live[e.id] = [e.version, m];
+      else index.live[e.id] = [e.version, m, NOWHERE];
       lot.push({ id: e.id, version: e.version, data: b64(data) });
       if (lot.length === GARDEN.batch || lot.reduce((n, x) => n + x.data.length, 0) > 80_000) await flush();
       progress(++done, total);

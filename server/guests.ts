@@ -162,8 +162,8 @@ export async function acceptInvitation(env: Env, req: Request, id: string): Prom
       id,
       me.id,
     ),
-    env.DB.prepare(`INSERT OR IGNORE INTO dream_shares (owner, dream_id, kind, target, group_id, journal)
-      SELECT s.owner, s.dream_id, s.kind, b.id, s.group_id, s.journal FROM dream_shares s JOIN dream_guests b ON b.id=${BEFORE} WHERE s.target=?1`).bind(
+    env.DB.prepare(`INSERT OR IGNORE INTO dream_shares (owner, dream_id, kind, target, group_id, journal, ranks)
+      SELECT s.owner, s.dream_id, s.kind, b.id, s.group_id, s.journal, s.ranks FROM dream_shares s JOIN dream_guests b ON b.id=${BEFORE} WHERE s.target=?1`).bind(
       id,
       me.id,
     ),
