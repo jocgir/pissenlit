@@ -15,7 +15,7 @@ test('a word in clear is found, wherever it is', () => {
   finds('blob:', '<img src="blob:x">');
   finds('SECRET', 'un secret', /is readable/, { cases: false });
   // A long one, even in the middle of what looks encrypted.
-  finds('marmottes', `${sealed}marmottes${sealed}`);
+  for (const w of ['marmottes', 'Secret1']) finds(w, `${sealed}${w}${sealed}`);
   finds('pluie', ['rien', 'la pluie']);
 });
 test('in bytes too, accents included; and what is only written in base64', () => {

@@ -3,8 +3,8 @@
 // would not see a text left in clear beside it. So a word that chance may spell is refused, not looked for less.
 import assert from 'node:assert/strict';
 
-/** In random text, 64 letters are possible at each place: eight in a row are spelled once in 10^14 places, five once in 10^9. */
-const LONG = 8,
+/** In random text, 64 letters are possible at each place: six in a row are spelled once in 7 × 10^10 places, five once in 10^9. */
+const LONG = 6,
   SHORT = 5;
 const random = /^[\w+/=-]+$/,
   runs = /[\w+/=-]{24,}/g;
