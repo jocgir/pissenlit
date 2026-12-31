@@ -77,7 +77,7 @@ interface Open {
   theirs?: { v: unknown; d: Dream };
   /** Where the keyboard was in it when the page was drawn again. */
   at: { id: string; from: number | null; to: number | null } | null;
-  /** The last thing pressed was in it, and no key since: a focus that goes nowhere does not leave it. */
+  /** The last thing pressed was in it, but not to type there, and no key since: a focus that goes nowhere does not leave it. */
   held: boolean;
   /** What was last chosen in it was by the finger or the mouse, not from key to key. */
   pointed: boolean;
@@ -421,11 +421,6 @@ function bind(e: Open, box: HTMLElement): void {
   box.onpointerdown = () => {
     e.pointed = true;
   };
-  // A text keeps the focus once it is touched: gone after that, the keyboard was put away, which saves.
-  if (text)
-    box.onclick = () => {
-      e.held = false;
-    };
   // The keyboard stays in the field while a button beside it is pressed.
   $('.saves', box).onmousedown = ev => ev.preventDefault();
   box.onkeydown = ev => {
@@ -692,7 +687,9 @@ addEventListener(
   'pointerdown',
   e => {
     down = true;
-    for (const x of live) x.held = !!x.box?.contains(e.target as Node);
+    // Where one types keeps the focus once it is touched: gone after that, the keyboard was put away, which saves.
+    const types = (e.target as Element).closest('textarea, [type=text], [type=number]');
+    for (const x of live) x.held = !types && !!x.box?.contains(e.target as Node);
     press = {
       x: e.clientX,
       y: e.clientY,

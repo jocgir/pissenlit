@@ -340,11 +340,25 @@ test('on an iPad, a text: its keyboard put away saves it, as a finger outside do
   await page('document.activeElement.blur()');
   await shut();
   assert.equal((await now()).why, 'Rangé');
+  // Scrolled from the words, or pressed long, without a click nor a key: put away, the keyboard saves all the same.
+  for (const [key, field, v] of [
+    ['why', 'textarea', 'Glissé'],
+    ['due', '#due', 'Collé'],
+  ]) {
+    await pen(key);
+    await ipad(`q('.inplace ${field}')`);
+    await page(`const e = q('.inplace ${field}'), at = { bubbles: true, pointerType: 'touch', pointerId: 7, isPrimary: true };
+      type('.inplace ${field}', '${v}');
+      e.dispatchEvent(new PointerEvent('pointerdown', at)); await wait(30); e.dispatchEvent(new PointerEvent('pointercancel', at)); await wait(60);
+      e.blur()`);
+    await shut();
+  }
+  assert.deepEqual([(await now()).why, (await now()).due], ['Glissé', 'Collé']);
   await pen('why');
   await put('why', 'Pour rien');
   await ipad("q('.inplace [data-no]')");
   await shut();
-  assert.equal((await now()).why, 'Rangé');
+  assert.equal((await now()).why, 'Glissé');
 });
 
 test('on an iPad, a finger that scrolls from inside leaves it open; one that scrolls outside too', { skip }, async () => {
