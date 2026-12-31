@@ -52,6 +52,8 @@
   "garden.notPartner": "Segundo seus grupos, essa pessoa e você não são um casal. Recarregue a página e use “Convidar outra pessoa…” se for mesmo o que você quer.",
   "garden.guestTaken": "O jardim já está aberto a alguém. Encerre primeiro esse acesso.",
   "garden.devicesMax": "No máximo {max} dispositivos podem abrir o jardim. Remova um primeiro.",
+  "garden.talkFull": "As suas categorias bloqueadas não têm espaço para mais mensagens. Apague algumas primeiro.",
+  "garden.talkNew": "Há uma nova mensagem na conversa deste sonho. Nada foi alterado: leia-a e tente de novo.",
   "mail.appName": "Pissenlit",
   "dream.changed": "Este sonho mudou em outro aparelho. Recarregue a página e tente de novo.",
   "garden.oldPage": "Esta página é antiga demais para alterar o jardim. Copie seu texto e recarregue a página."

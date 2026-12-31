@@ -6,7 +6,7 @@
 //   a passkey's PRF secret --HKDF-SHA-256--> key --encrypts--> master key (the owner's passkey), or data key (the guest's)
 //   master key --encrypts--> the master key of each other locked category, which has its own data keys and its own guest
 //   master key --encrypts--> data key (one per « generation »; ending someone's access makes a new one)
-//   data key --encrypts--> the index, the entries, the photos; a journal, within its entry, is first under
+//   data key --encrypts--> the index, the entries, the photos, the messages of a discussion (said.ts); a journal, within its entry, is first under
 //     the master key, as is where the entry or the category comes from: it would tell a guest that there are others
 //   invitation code (in the link, or typed) --HKDF-SHA-256--> key --encrypts--> data key; then, for the guest, one of these:
 //     their passphrase --PBKDF2--> key, a passkey's secret --HKDF--> key, or their own garden's master key --encrypts--> data key
@@ -61,7 +61,9 @@ export type Place = readonly [
     | 'own'
     | 'about'
     | 'kept'
-    | 'seen',
+    | 'seen'
+    | 'message'
+    | 'reads',
   garden: string,
   ...more: (string | number)[],
 ];
@@ -93,8 +95,9 @@ export const sealJson = (key: CryptoKey, what: Place, x: unknown): Promise<Bytes
   full.set(text);
   return seal(key, what, full);
 };
-export const unsealJson = async <T>(key: CryptoKey, what: Place, sealed: Bytes): Promise<T> =>
-  JSON.parse(new TextDecoder().decode(await unseal(key, what, sealed)));
+/** `strict`: what is not text is refused, rather than mended into other words. */
+export const unsealJson = async <T>(key: CryptoKey, what: Place, sealed: Bytes, strict = false): Promise<T> =>
+  JSON.parse(new TextDecoder('utf-8', { fatal: strict }).decode(await unseal(key, what, sealed)));
 /** What tells some encrypted bytes from any others, for the index. */
 export const mark = async (sealed: Bytes): Promise<string> => b64(new Uint8Array(await subtle.digest('SHA-256', sealed)).subarray(0, 16));
 

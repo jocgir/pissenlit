@@ -52,6 +52,8 @@
   "garden.notPartner": "Vos groupes n'indiquent pas cette personne comme votre partenaire. Rechargez la page, puis passez par « Inviter une autre personne… » si c'est bien votre choix.",
   "garden.guestTaken": "Le jardin est déjà ouvert à quelqu'un. Terminez d'abord cet accès.",
   "garden.devicesMax": "Au plus {max} appareils peuvent ouvrir le jardin. Retirez-en un d'abord.",
+  "garden.talkFull": "Vos catégories verrouillées n'ont plus de place pour d'autres messages. Effacez-en d'abord.",
+  "garden.talkNew": "Il y a eu un nouveau message dans la discussion de ce rêve. Rien n'a changé : lisez-la, puis recommencez.",
   "mail.appName": "Pissenlit",
   "dream.changed": "Ce rêve a changé sur un autre appareil. Rechargez la page et réessayez.",
   "garden.oldPage": "Cette page est trop ancienne pour changer le jardin. Copiez votre texte, puis rechargez la page."

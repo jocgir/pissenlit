@@ -14,6 +14,7 @@ import { forgetList, load, MINE } from '../store.ts';
 import { longDate } from '../words.ts';
 import { newCode, readCode, Unopened, weakness } from './crypto.ts';
 import { drawInvite } from './accept.ts';
+import { begunOn } from './extras.ts';
 import { wireDevice, withKey } from './device.ts';
 import { drawCategory, drawManage, drawTheirKeys } from './manage.ts';
 import {
@@ -23,21 +24,24 @@ import {
   catOf,
   closeGarden,
   garden,
+  holder,
   isOpen,
   mine,
   nameOf,
   ofCat,
   opened,
   ring,
+  said,
   theirs,
   waits,
   whoOf,
 } from './open.ts';
+import { during } from './lock.ts';
 import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
-import { acceptLoss, lossText } from './talk-loss.ts';
+import { acceptLast, acceptLoss, acceptReactions, askedUnder, keepTalk, losing, messagesOf, reactText } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -229,21 +233,89 @@ export async function askInto(): Promise<string | null> {
 export async function mayMove(d: Dream, to: string): Promise<string | null> {
   const into = isLocked(to) && !mine() ? await askInto() : to;
   if (!into) return null;
-  const secret = inGarden(d);
-  if (!isLocked(into)) return !secret || confirm(tx('garden.moveOutAsk')) ? into : null;
-  const g = ofCat(into),
-    who = g && whoOf(g);
-  if (!secret) {
+  const secret = inGarden(d),
+    from = secret ? holder(d.id) : undefined,
     // Read again: what was said since this page was drawn goes too.
-    forgetList();
-    const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
-      lost = lossText(now);
-    if (!confirm(tx('garden.moveInAsk') + (lost ? '\n\n' + lost : ''))) return null;
-    acceptLoss(now);
+    talk = from && (await reading(() => from.leaving(d.id))),
+    left = talk ? talk.messages.length + talk.mute.length : 0;
+  if (!isLocked(into)) {
+    if (
+      secret &&
+      !asked([tx('garden.moveOutAsk'), left && tx('garden.moveOutTalk', { n: left }), begunOn([d.id]) && tx('garden.moveOutTyped')])
+    )
+      return null;
+    if (talk) acceptLast(d.id, talk);
     return into;
   }
-  return !who || confirm(tx('garden.moveSeen', { name: who })) ? into : null;
+  const g = ofCat(into);
+  // Turned off meanwhile: the move says so.
+  if (!g) return into;
+  if (!secret) {
+    forgetList();
+    const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
+      n = messagesOf(now),
+      lost = !!n && (await reading(() => losing(now, g))).length > 0,
+      who = await comer(g);
+    askedUnder(d.id, g, ring()!.genOf(g.id) ?? g.gen);
+    if (
+      !asked([
+        tx('garden.moveInAsk'),
+        n && tx(lost ? 'talk.lossAsk' : 'garden.moveTalk', { n }),
+        lost && !!who?.mail && tx('garden.moveMail'),
+        reactText(now),
+        willSee(who),
+      ])
+    )
+      return null;
+    acceptReactions(now);
+    if (lost) acceptLoss(now);
+    else keepTalk([d.id]);
+    return into;
+  }
+  const kept = !left || (await reading(() => g.incoming({ garden: from!.id, of: d.id }))).kept,
+    who = await comer(g),
+    seen = willSee(who),
+    // Whichever of the two is open to someone invited by an address.
+    mail = !!who?.mail || !!ring()!.guests.get(from!.id)?.byMail;
+  askedUnder(d.id, g, ring()!.genOf(g.id) ?? g.gen);
+  if (kept && talk?.mute.length) throw new Error(tx('garden.moveMute', { n: talk.mute.length }));
+  // Nothing is lost, and nobody else reads it there: there is nothing to ask.
+  if (
+    (!kept || seen) &&
+    !asked([
+      !seen && tx('garden.moveAsk'),
+      left && tx(kept ? 'garden.moveTalk' : 'garden.moveLoss', { n: left, days: GARDEN.binDays }),
+      !kept && tx(mail ? 'garden.moveMail' : 'garden.moveLossWhy'),
+      seen,
+    ])
+  )
+    return null;
+  if (kept) keepTalk([d.id]);
+  else acceptLast(d.id, talk!);
+  return into;
 }
+const asked = (all: (string | 0 | false)[]): boolean => confirm(all.filter(Boolean).join('\n\n'));
+/** What is asked of the garden before a question; it does not close meanwhile. */
+const reading = <T>(ask: () => Promise<T>): Promise<T> =>
+  during(ask).catch(e => {
+    throw said(e, 'garden.closed');
+  });
+/** `mail`: invited by an address. */
+interface Comer {
+  name: string;
+  open: boolean;
+  mail: boolean;
+}
+/** Who reads what goes in this one, or will once they accept, asked of the server now; null for nobody. */
+export async function comer(g: Garden): Promise<Comer | null> {
+  const all = ring()!;
+  await reading(() => all.read());
+  const u = all.guests.get(g.id);
+  return u?.state === 'open' || u?.state === 'invited'
+    ? { name: all.nameOf(g.id, u) || '?', open: u.state === 'open', mail: u.byMail }
+    : null;
+}
+const willSee = (who: Comer | null): string => (who ? tx(who.open ? 'garden.moveSeen' : 'garden.moveOffered', { name: who.name }) : '');
 
 export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open', label: MessageKey = 'garden.pass'): string =>
   withKey(v.devices, passForm('gOpen', passField('gPass', label), h(button), { more }));

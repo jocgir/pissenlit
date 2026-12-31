@@ -630,12 +630,12 @@ test('a backup opens without the server, and puts back what is gone, once', asyn
   assert.equal(b.entries.length, count);
   assert.deepEqual(await b.photo(e.content.photos[0]), PHOTO);
   // Nothing is missing: nothing comes.
-  assert.deepEqual(await restoreBackup(g, b), { added: 0, kept: count, damaged: 0 });
+  assert.deepEqual(await restoreBackup(g, b), { added: 0, kept: count, damaged: 0, unsaid: 0 });
   // One deleted, one changed: both come back, and the changed one stays.
   await g.remove(gone.id, gone.version);
   await g.save(e.id, e.version, content(TITLE, 'Changé depuis'), []);
-  assert.deepEqual(await restoreBackup(g, b), { added: 2, kept: count - 2, damaged: 0 });
-  assert.deepEqual(await restoreBackup(g, b), { added: 0, kept: count, damaged: 0 });
+  assert.deepEqual(await restoreBackup(g, b), { added: 2, kept: count - 2, damaged: 0, unsaid: 0 });
+  assert.deepEqual(await restoreBackup(g, b), { added: 0, kept: count, damaged: 0, unsaid: 0 });
   const now = await open(),
     back = [...now.entries.values()].filter(x => x.content.title === TITLE);
   assert.equal(now.entries.get(e.id).content.text, 'Changé depuis');
@@ -682,8 +682,8 @@ test('a backup made before entries held all of a dream is put back', async () =>
   const g = await open(),
     count = g.entries.size,
     b = await openBackup(new Blob([readFileSync(new URL('fixtures/garden-before.bin', import.meta.url))]), { passphrase: PASS });
-  assert.deepEqual(await restoreBackup(g, b), { added: 2, kept: 0, damaged: 0 });
-  assert.deepEqual(await restoreBackup(g, b), { added: 0, kept: 2, damaged: 0 });
+  assert.deepEqual(await restoreBackup(g, b), { added: 2, kept: 0, damaged: 0, unsaid: 0 });
+  assert.deepEqual(await restoreBackup(g, b), { added: 0, kept: 2, damaged: 0, unsaid: 0 });
   const back = [...(await open()).entries.values()].filter(e => ['Apprendre à siffler', 'Voir un héron'].includes(e.content.title)),
     whistle = back.find(e => e.content.photos.length);
   assert.equal(g.entries.size, count + 2);
@@ -847,7 +847,7 @@ test('what no longer opens can be given up, and then the key can change', async 
   // One the index does not know is told as well.
   app.sql(
     'DB',
-    `INSERT INTO dream_garden_entries SELECT garden, gen, 'AAAAAAAAAAAAAAAA', 1, updated, NULL, data FROM dream_garden_entries WHERE id='${a.id}'`,
+    `INSERT INTO dream_garden_entries SELECT garden, gen, 'AAAAAAAAAAAAAAAA', 1, updated, NULL, data, 0 FROM dream_garden_entries WHERE id='${a.id}'`,
   );
   const h = await open();
   assert.deepEqual([...h.wrong.lost].sort(), [a.id, b.id, 'AAAAAAAAAAAAAAAA'].sort());
@@ -973,17 +973,17 @@ test('a backup brings back what another state of the same version hides, and a p
   broken[broken.length - 1] ^= 1;
   const count = b.entries.length,
     from = async x => restoreBackup(m, await openBackup(new Blob([x]), { passphrase: PASS }));
-  assert.deepEqual(await from(broken), { added: count, kept: 0, damaged: 1 });
-  assert.deepEqual(await from(broken), { added: 0, kept: count, damaged: 1 });
+  assert.deepEqual(await from(broken), { added: count, kept: 0, damaged: 1, unsaid: 0 });
+  assert.deepEqual(await from(broken), { added: 0, kept: count, damaged: 1, unsaid: 0 });
   // Another file, damaged elsewhere, has the photo the first one lost.
   const first = b.entries.flatMap(x => x.content.photos).length - 2,
     elsewhere = Buffer.from(bytes),
     sizes = JSON.parse(bytes.subarray(12, 12 + bytes.readUInt32BE(8))).photos.map(p => p.size);
   assert.deepEqual(mine.content.photos, b.entries.flatMap(x => x.content.photos).slice(first), 'its photos are the last ones');
   elsewhere[bytes.length - sizes.at(-1) - 1] ^= 1;
-  assert.deepEqual(await from(elsewhere), { added: 1, kept: count - 1, damaged: 1 });
-  assert.deepEqual(await from(bytes), { added: 1, kept: count - 1, damaged: 0 });
-  assert.deepEqual(await from(bytes), { added: 0, kept: count, damaged: 0 });
+  assert.deepEqual(await from(elsewhere), { added: 1, kept: count - 1, damaged: 1, unsaid: 0 });
+  assert.deepEqual(await from(bytes), { added: 1, kept: count - 1, damaged: 0, unsaid: 0 });
+  assert.deepEqual(await from(bytes), { added: 0, kept: count, damaged: 0, unsaid: 0 });
   // A file that cannot be read is not a damaged photo.
   const unread = {
     ...(await openBackup(file, { passphrase: PASS })),
@@ -1432,11 +1432,11 @@ test('one backup for all of them; what is gone comes back once, even a whole cat
   for (const w of ['marmottes', 'loutres', 'Siffler', TITLE]) assert.ok(!bytes.includes(w), w);
   const b = await openBackupWith(file, PASS);
   assert.deepEqual([b.others.map(o => o.name), b.lost], [['Mes marmottes', 'Mes loutres'], 0]);
-  assert.deepEqual(await restoreAll(r, b), { added: 0, kept: count, damaged: 0 });
+  assert.deepEqual(await restoreAll(r, b), { added: 0, kept: count, damaged: 0, unsaid: 0 });
   await r.drop(a);
   assert.deepEqual([r.others.length, r.off.map(o => o.name)], [1, ['Mes marmottes']]);
-  assert.deepEqual(await restoreAll(r, b), { added: 1, kept: count - 1, damaged: 0 });
-  assert.deepEqual(await restoreAll(r, b), { added: 0, kept: count, damaged: 0 });
+  assert.deepEqual(await restoreAll(r, b), { added: 1, kept: count - 1, damaged: 0, unsaid: 0 });
+  assert.deepEqual(await restoreAll(r, b), { added: 0, kept: count, damaged: 0, unsaid: 0 });
   assert.deepEqual(
     r.others.map(g => [g.name, g.drawing, g.entries.size]),
     [
@@ -1543,7 +1543,7 @@ test('code from before knows the first one only, and one it left behind is erase
     () =>
       app.sql(
         'DB',
-        `INSERT INTO dream_gardens SELECT 'autre', owner, pass, salt, iterations, recovery, data_key, token, gen, rev, keys_rev, idx, rotation, created, updated, deleted, root, ring, own FROM dream_gardens WHERE id='${id}'`,
+        `INSERT INTO dream_gardens SELECT 'autre', owner, pass, salt, iterations, recovery, data_key, token, gen, rev, keys_rev, idx, rotation, created, updated, deleted, root, ring, own, said FROM dream_gardens WHERE id='${id}'`,
       ),
     /UNIQUE/,
   );
@@ -1794,7 +1794,7 @@ test('how likely a dream is, shown to a guest: only then, and the server cannot 
     ),
     e = only(a);
   await a.save(e.id, e.version, { ...e.content, oddsShown: undefined }, []);
-  assert.deepEqual(await restoreBackup(a, b), { added: 0, kept: 1, damaged: 0 });
+  assert.deepEqual(await restoreBackup(a, b), { added: 0, kept: 1, damaged: 0, unsaid: 0 });
   await a.save(e.id, e.version + 1, { ...e.content }, []);
   await a.endAccess();
   assert.equal(only(a).content.oddsShown, true, 'another key, the same entry');
@@ -1901,11 +1901,11 @@ test('put elsewhere among the priorities since a backup, a dream does not come b
     mine = b.others.find(x => x.entries.some(e => e.content.title === 'Deux')),
     e = [...a.entries.values()].find(x => x.content.title === 'Un');
   await a.save(e.id, e.version, { ...e.content, rank: 'Oabcd' }, []);
-  assert.deepEqual(await restoreBackup(a, mine), { added: 0, kept: 2, damaged: 0 });
+  assert.deepEqual(await restoreBackup(a, mine), { added: 0, kept: 2, damaged: 0, unsaid: 0 });
   // Its words changed too: the one from before comes beside it, as ever.
   const now = a.entries.get(e.id);
   await a.save(e.id, now.version, { ...now.content, title: 'Un autre' }, []);
-  assert.deepEqual(await restoreBackup(a, mine), { added: 1, kept: 1, damaged: 0 });
+  assert.deepEqual(await restoreBackup(a, mine), { added: 1, kept: 1, damaged: 0, unsaid: 0 });
   const ranks = [...a.entries.values()].flatMap(x => x.content.rank ?? []);
   assert.equal(new Set(ranks).size, ranks.length, 'never two at the same place');
   await r.drop(a);
@@ -1924,12 +1924,12 @@ test('two backups, before and after a move, put back elsewhere: each dream once'
   await a.save(e.id, e.version, { ...e.content, rank: '!abcd' }, shotsOf(e.content));
   const after = await take(),
     b = await r.add({ name: 'Ailleurs' });
-  assert.deepEqual(await restoreBackup(b, before), { added: 3, kept: 0, damaged: 0 });
-  assert.deepEqual(await restoreBackup(b, after), { added: 0, kept: 3, damaged: 0 });
+  assert.deepEqual(await restoreBackup(b, before), { added: 3, kept: 0, damaged: 0, unsaid: 0 });
+  assert.deepEqual(await restoreBackup(b, after), { added: 0, kept: 3, damaged: 0, unsaid: 0 });
   // Another photo in the place of that one: it is another state of it, and comes back too.
   const now = a.entries.get(e.id);
   await a.save(e.id, now.version, now.content, [random(5000)]);
-  assert.deepEqual(await restoreBackup(b, await take()), { added: 1, kept: 2, damaged: 0 });
+  assert.deepEqual(await restoreBackup(b, await take()), { added: 1, kept: 2, damaged: 0, unsaid: 0 });
   await r.drop(a);
   await r.drop(b);
 });

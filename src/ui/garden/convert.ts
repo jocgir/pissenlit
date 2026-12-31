@@ -10,11 +10,25 @@ import { h, tx, type MessageKey } from '../lang.ts';
 import { go, redraw } from '../nav.ts';
 import { nameIn } from '../words.ts';
 import { forgetList, load, MINE } from '../store.ts';
-import { askDoor, startWith } from './door.ts';
+import { askDoor, comer, startWith } from './door.ts';
+import { begunOn } from './extras.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
 import { Half, moveIn, moveOut, placeOf, saveOrder, withGarden } from './source.ts';
-import { acceptLoss, lossAccepted, lossText } from './talk-loss.ts';
+import {
+  acceptLast,
+  acceptLoss,
+  acceptReactions,
+  endAccess,
+  keepTalk,
+  lastAccepted,
+  losing,
+  lossAccepted,
+  messagesOf,
+  reactionsAccepted,
+  reactText,
+  saidIn,
+} from './talk-loss.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
 
@@ -61,7 +75,7 @@ async function each(ids: string[], move: (id: string) => Promise<unknown>, say: 
 /** The dreams of a category in clear; those to sort are among them. */
 const held = (l: ListView, id: string): Dream[] => l.dreams.filter(d => placeIn(l.categories, d) === id);
 /** The dreams of the category it comes from go in, then that category goes away: the app's own is hidden, under its own name. */
-async function fill(g: Garden, say: Say, on: () => boolean): Promise<Left> {
+async function fill(g: Garden, say: Say, on: () => boolean, gen: number): Promise<Left> {
   const from = g.about.from!;
   let list = await now(),
     left: Left = { n: 0, why: '' };
@@ -70,7 +84,7 @@ async function fill(g: Garden, say: Say, on: () => boolean): Promise<Left> {
     left = await each(
       // Each goes after the one before: they keep the order of my priorities.
       ds.sort((a, b) => compareRanks(a.own!.rank, b.own!.rank)).map(d => d.id),
-      id => moveIn(id, {}, g),
+      id => moveIn(id, {}, g, gen),
       say,
       on,
     );
@@ -120,7 +134,7 @@ async function empty(g: Garden, say: Say, on: () => boolean): Promise<Left> {
     };
   if (g === all.root) {
     // It still opens the others: whoever could read it no longer can.
-    if ((await all.root.rings()).guest) await all.changing(g, null, () => g.endAccess());
+    if ((await all.root.rings()).guest) await all.changing(g, null, () => endAccess(g));
     await g.describe({ leaving: null, name: null, drawing: null });
     if (g.entries.size) return back();
     await all.stand(false);
@@ -192,18 +206,43 @@ async function watched(g: Garden, title: string, work: (say: Say, on: () => bool
     else await redraw();
   }
 }
-/** Goes on with what was begun: the dreams that are not in yet, or those not out yet. */
-export async function goOn(g: Garden): Promise<void> {
+/** Who will read the dreams that go in, in a sentence; empty for nobody. Plain text. */
+const seenThere = (who: Awaited<ReturnType<typeof comer>>): string =>
+  who ? tx(who.open ? 'cat.lockSeen' : 'cat.lockOffered', { name: who.name }) : '';
+/**
+ * Goes on with what was begun: the dreams that are not in yet, or those not out yet. `told`: who reads them, when its owner was
+ * asked just now; without it nothing was, and what was accepted earlier was for another move.
+ */
+export async function goOn(g: Garden, told?: string): Promise<void> {
   const name = nameOf(g);
   if (g.about.from) {
     // Begun on another day, or something was said since.
-    const more = held(await now(), g.about.from).filter(d => !lossAccepted(d));
-    if (more.length) {
-      if (!(await sure(tx('cat.lockOf', { name }), lossNotice(more), 'cat.goOn'))) return void (await redraw());
-      acceptLoss(more);
+    const all = held(await now(), g.about.from),
+      ask = told === undefined ? all : all.filter(d => !lossAccepted(d)),
+      lost = await during(() => losing(ask, g)),
+      react = all.filter(d => told === undefined || !reactionsAccepted(d)),
+      who = all.length ? await comer(g) : null,
+      seen = seenThere(who),
+      gen = ring()!.genOf(g.id) ?? g.gen;
+    // Someone may have been given access to it since: named even when nothing is lost.
+    if (lost.length || reactText(react) || seen !== (told ?? '')) {
+      const inner = `${lossNotice(lost, who?.mail)}${reactNotice(react)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}`;
+      if (inner && !(await sure(tx('cat.lockOf', { name }), inner, 'cat.goOn'))) return void (await redraw());
+      acceptLoss(lost);
+      acceptReactions(react);
     }
-    await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on), tx('cat.lockDone'));
-  } else await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));
+    // Those that can come along do.
+    keepTalk(ask.filter(d => !lost.includes(d)).map(d => d.id));
+    await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on, gen), tx('cat.lockDone'));
+  } else {
+    await during(() => g.loadTalk());
+    const more = [...g.entries.keys()].filter(id => !lastAccepted(id, g.talkOf(id)));
+    if (more.length || begunOn(g.entries.keys())) {
+      if (!(await sure(tx('cat.unlockOf', { name }), outNotice(g, more), 'cat.goOn'))) return void (await redraw());
+      for (const id of more) acceptLast(id, g.talkOf(id));
+    }
+    await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));
+  }
 }
 
 /** A question in a dialog; true for yes. `inner`: HTML. `grave`: it names what is in the garden, and « Cancel » is what Enter does. */
@@ -233,30 +272,49 @@ export function sure(title: string, inner: string, yes: MessageKey, grave = fals
   });
 }
 
-/** What goes with these dreams; empty without any message or reaction. */
-const lossNotice = (ds: Dream[]): string => (lossText(ds) ? `<p class="notice mt">${esc(lossText(ds))}</p>` : '');
+/** How many messages go with these dreams; empty without any. */
+const lossNotice = (ds: Dream[], mail = false): string =>
+  messagesOf(ds) ? `<p class="notice mt">${h('talk.lossAsk', { n: messagesOf(ds) })}${mail ? ' ' + h('garden.moveMail') : ''}</p>` : '';
+/** The same for their reactions, which never come along. */
+const reactNotice = (ds: Dream[]): string => (reactText(ds) ? `<p class="notice mt">${esc(reactText(ds))}</p>` : '');
+/** The same for those that go out of a locked category; HTML. */
+const outNotice = (g: Garden, ids: string[]): string => {
+  const n = saidIn(g, ids);
+  return (
+    (n ? `<p class="notice mt">${h('cat.unlockTalk', { n })}</p>` : '') +
+    (begunOn(g.entries.keys()) ? `<p class="notice mt">${h('garden.moveOutTyped')}</p>` : '')
+  );
+};
 /** Locks a category in clear, once its owner has read what it means. The first one: the garden is made with it. */
 export async function lockCategory(c: CategoryView, list: ListView): Promise<void> {
   const name = nameIn(list, c.id),
     drawing = isCategory(c.id) ? DRAWN[c.id][0] : c.drawing!,
-    ds = held(await now(), c.id);
+    ds = held(await now(), c.id),
+    // Begun before, and stopped: someone may have been given access to it since.
+    there = ring()?.every.find(x => x.about.from === c.id),
+    lost = await during(() => losing(ds, there)),
+    who = there && ds.length ? await comer(there) : null,
+    seen = seenThere(who),
+    kept = ds.filter(d => messagesOf([d]) && !lost.includes(d));
   const yes = await sure(
     tx('cat.lockOf', { name }),
-    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${lossNotice(ds)}<p class="notice mt">${h('cat.lockWarn')}</p>`,
+    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${kept.length ? `<p class="mt">${h('cat.lockTalk', { n: messagesOf(kept) })}</p>` : ''}${lossNotice(lost, who?.mail)}${reactNotice(ds)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}<p class="notice mt">${h('cat.lockWarn')}</p>`,
     'cat.lock',
   );
   if (!yes) return;
-  acceptLoss(ds);
+  acceptLoss(lost);
+  acceptReactions(ds);
+  keepTalk(kept.map(d => d.id));
   const about = { name, drawing, from: c.id };
   const begin = async (g: Garden): Promise<void> => {
     await beside(catOf(g), c.id);
-    if (isOpen(g)) await goOn(g);
+    if (isOpen(g)) await goOn(g, seen);
   };
   if (!list.own?.garden) return startWith(about, begin);
   if (!(await askDoor())) return;
   // Begun before, and stopped.
-  const there = ring()!.every.find(x => x.about.from === c.id);
-  if (there) await goOn(there);
+  const begun = ring()!.every.find(x => x.about.from === c.id);
+  if (begun) await goOn(begun, seen);
   else await begin(await addLocked(about));
 }
 /** Makes a locked category, once the garden is open. */
@@ -270,12 +328,15 @@ export async function addLocked(about: About): Promise<Garden> {
 export async function unlockCategory(g: Garden): Promise<void> {
   const name = nameOf(g),
     who = whoOf(g);
+  await during(() => g.loadTalk());
+  const talks = new Map([...g.entries.keys()].map(id => [id, g.talkOf(id)]));
   const yes = await sure(
     tx('cat.unlockOf', { name }),
-    `<p class="notice mt">${h('cat.unlockAsk', { n: g.entries.size })}</p>${who ? `<p class="mt">${h('cat.unlockGuest', { name: who })}</p>` : ''}<p class="mt">${h('cat.unlockBin', { days: GARDEN.binDays })}</p>`,
+    `<p class="notice mt">${h('cat.unlockAsk', { n: g.entries.size })}</p>${outNotice(g, [...talks.keys()])}${who ? `<p class="mt">${h('cat.unlockGuest', { name: who })}</p>` : ''}<p class="mt">${h('cat.unlockBin', { days: GARDEN.binDays })}</p>`,
     'cat.unlock',
   );
   if (!yes || !isOpen(g)) return;
+  for (const [id, talk] of talks) acceptLast(id, talk);
   // While it is on its way, the page says nothing more of it.
   if (!g.about.leaving) await during(() => g.describe({ from: null }));
   await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));

@@ -47,6 +47,8 @@ export const isOpen = (g: Garden | null | undefined): boolean => !!g && every().
 export const holder = (entry: string): Garden | undefined => every().find(g => g.entries.has(entry) || g.bin.has(entry));
 /** Whom one of mine is open to; for a guest, whose it is. */
 export const whoOf = (g: Garden): string => now?.guests.get(g.id)?.who ?? (now?.ring ? (now.ring.who.get(g.id) ?? '') : (now?.who ?? ''));
+/** The same, empty when it was read under another data key than the one in use: it may be someone else by now. */
+export const whoNow = (g: Garden): string => (g.owner && now?.ring && !now.ring.knows(g) ? '' : whoOf(g));
 /** Names of this page's own: the history says neither which category was seen nor, from one visit to another, how many. */
 const aliases = new Map<string, string>();
 export function catOf(g: Garden): string {
@@ -67,6 +69,9 @@ export const said = (e: unknown, unopened: MessageKey): Error => {
   // Once closed, nothing is named any more.
   if (e instanceof Damaged) return new Error(e.message && now ? tx('garden.damaged', { title: e.message }) : tx('garden.damagedAny'));
   if ((e as { code?: string })?.code === 'garden.tooLong') return new Error(tx('garden.tooLong'));
+  // Said by the page itself, the server not having been asked: without words.
+  if ((e as { code?: string })?.code === 'garden.changed' && !(e as Error).message)
+    return Object.assign(new Error(tx('garden.changed')), { code: 'garden.changed' });
   return e as Error;
 };
 export const closedError = (): Error => new Error(tx('garden.closed'));
@@ -201,7 +206,7 @@ export const forgetDrafts = (): void => {
 };
 type Sealed = [key: string, d: Omit<Kept, 'files'> & { types: string[] }][];
 function putAside(g: Garden): void {
-  if (!g.owner || !drafts.size) return;
+  if (!drafts.size) return;
   const all = [...drafts];
   drafts.clear();
   const x: Sealed = all.map(([k, { files, ...d }]) => [k, { ...d, types: files.map(f => f.type) }]);
@@ -212,19 +217,28 @@ function putAside(g: Garden): void {
   data.catch(() => {});
   sealed.push({ garden: g.id, data });
 }
-async function takeBack(g: Garden): Promise<void> {
-  for (const s of g.owner ? sealed.filter(y => y.garden === g.id) : [])
+/** Opens what waits for this one; what it gives puts it back in the forms, at once: only when that garden is the open one. */
+async function waiting(g: Garden): Promise<() => void> {
+  const back: (() => void)[] = [];
+  for (const s of sealed.filter(y => y.garden === g.id))
     try {
       const { draft, photos } = await g.openDraft<Sealed>(await s.data);
-      for (const [key, { types, ...d }] of draft) {
-        const files = types.map(type => new File([photos.shift()!], 'photo', { type }));
-        keepSecret(drafts.has(key) ? `${key}~${drafts.size}` : key, { ...d, files });
-      }
-      sealed = sealed.filter(y => y !== s);
+      back.push(() => {
+        // Given back already, or forgotten since.
+        if (!sealed.includes(s)) return;
+        for (const [key, { types, ...d }] of draft) {
+          const files = types.map(type => new File([photos.shift()!], 'photo', { type }));
+          keepSecret(drafts.has(key) ? `${key}~${drafts.size}` : key, { ...d, files });
+        }
+        sealed = sealed.filter(y => y !== s);
+      });
     } catch (e) {
       // It stays, for the next time.
       console.error(e);
     }
+  return () => {
+    for (const f of back) f();
+  };
 }
 
 // ---- Opening and closing ----
@@ -270,6 +284,10 @@ function offer(): void {
     if (on !== undefined) menu.value = all.some(([id]) => id === on) ? on : (all[0]?.[0] ?? menu.options[0].value);
   }
 }
+/** How long the discussions are waited for: without them, a list has no mark of what is new, and a dream's page asks again. */
+const HEARD = 3000;
+const hear = (all: Garden[]): Promise<unknown> =>
+  Promise.race([Promise.all(all.map(g => g.loadTalk().catch(() => {}))), new Promise(r => setTimeout(r, HEARD))]);
 /** What « no longer open to me » looks like. */
 const over = (e: unknown): boolean => e instanceof Unopened || (e as { code?: string }).code === 'garden.notFound';
 let besides: Promise<void> | null = null;
@@ -284,8 +302,13 @@ export function beside(): Promise<void> {
         if (o.mine?.garden !== at.g.id || at.guests.has(o.id)) return;
         try {
           const g = await openTheirs(wire, seen, o, { mine: at.g });
+          await hear([g]);
+          const back = await waiting(g);
           if (now !== at || at.guests.has(o.id)) g.close();
-          else at.guests.set(o.id, { g, who: o.name });
+          else {
+            at.guests.set(o.id, { g, who: o.name });
+            back();
+          }
         } catch (e) {
           if (!over(e)) throw e;
         }
@@ -300,15 +323,21 @@ export function beside(): Promise<void> {
 export async function opened(g: Garden, who = ''): Promise<void> {
   // One opened to me, while mine is open: beside it.
   if (!g.owner && now?.ring) {
-    now.guests.get(g.id)?.g.close();
-    now.guests.set(g.id, { g, who });
+    const at = now;
+    await hear([g]);
+    const back = await waiting(g);
+    if (now !== at) return g.close();
+    at.guests.get(g.id)?.g.close();
+    at.guests.set(g.id, { g, who });
+    back();
     left = null;
     return;
   }
-  let all: Ring | null = null;
+  let all: Ring | null = null,
+    back: () => void;
   try {
     all = g.owner ? await Ring.open(g) : null;
-    await takeBack(g);
+    [back] = await Promise.all([waiting(g), hear(all?.every ?? [g])]);
   } catch (e) {
     if (all) all.close();
     else g.close();
@@ -329,6 +358,8 @@ export async function opened(g: Garden, who = ''): Promise<void> {
   closeGarden();
   besides = null;
   now = { g, who, ring: all, guests, at: Date.now() };
+  // Once the one before has sealed its own: what is typed in one never goes with another.
+  back();
   left = null;
   watch(() => closeGarden(true));
   // A refusal shown a moment ago (the wrong passphrase) has been answered.
@@ -407,6 +438,7 @@ async function readAgain(at: Opened): Promise<void> {
           }),
         ),
       ]);
+      await hear([...(at.ring?.every ?? [at.g]), ...[...at.guests.values()].map(x => x.g)]);
     });
   } catch (e) {
     // No answer: what was read is still good. Otherwise it is no longer open to me.
@@ -416,6 +448,8 @@ async function readAgain(at: Opened): Promise<void> {
     // Signed out, in another tab or by the server.
     closeGarden(out);
     if (out) return;
+    // What a guest was writing there has nobody to go to.
+    if (!at.g.owner) sealed = sealed.filter(s => s.garden !== at.g.id);
     toast(tx('garden.gone'), 6000, true);
   }
 }
