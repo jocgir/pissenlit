@@ -162,6 +162,8 @@ export async function startChrome(base, session) {
     } else if (d.method === 'Page.javascriptDialogOpening') void cdp('Page.handleJavaScriptDialog', { accept: true }).catch(() => {});
   };
   await cdp('Page.enable');
+  // Chrome may take its window for hidden: timers slow down, and a dialog never says that it is closed.
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
   await cdp('Network.setCookie', { name: 'pl_session', value: session, url: base });
   await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TOOLS });
   return { pid: chrome.pid, dir };

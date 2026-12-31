@@ -767,9 +767,10 @@ export class Garden {
    * Saves an entry read at version `base` (0: a new one). Its photos are sent first, encrypted: until the entry is saved with
    * them, nothing has changed. Throws a Conflict, and changes nothing, when the entry is no longer the one read. Tried again
    * after a failure, a new one is saved once only when its `id` (of newId) and the photos are the same. `gen`: the data key of
-   * whoever was said to read it. No longer the one in use, nothing is sent (garden.changed): someone else would.
+   * whoever was said to read it. No longer the one in use, nothing is sent (garden.changed): someone else would. `last`: asked
+   * once all is ready, just before it goes; what it throws stops it.
    */
-  async save(id: string | null, base: number, what: Words, photos: PhotoItem[], gen?: number): Promise<string> {
+  async save(id: string | null, base: number, what: Words, photos: PhotoItem[], gen?: number, last?: () => Promise<void>): Promise<string> {
     const at = id ?? newId(),
       updated = new Date().toISOString(),
       sent: (Omit<Shot, 'is'> & { id: string; clear: Bytes | null; gen: number })[] = photos.map(asShot).map(({ is, ...more }) => ({
@@ -799,6 +800,7 @@ export class Garden {
         version = base + 1,
         data = await sealJson(this.#key, ['entry', this.id, this.gen, at, version], await pack(this.#mine.key, this.id, at, content));
       if (data.length > GARDEN.entryBytes) throw tooLong();
+      await last?.();
       return {
         send: { put: [{ id: at, version, data: b64(data), photos: content.photos }] },
         index: { ...this.#index, live: { ...this.#index.live, [at]: [version, await mark(data)] } },
@@ -819,8 +821,14 @@ export class Garden {
     const s = this.#sent.get(photo);
     return s?.entry === entry ? { id: s.id, gen: s.gen } : null;
   }
-  /** Saves as a new entry what could not be saved over another. Gives how many of its photos are no longer there. */
-  async saveCopy(what: Words, photos: PhotoItem[], id = newId()): Promise<{ id: string; missing: number }> {
+  /** Saves as a new entry what could not be saved over another. Gives how many of its photos are no longer there. `gen`, `last`: see save. */
+  async saveCopy(
+    what: Words,
+    photos: PhotoItem[],
+    id = newId(),
+    gen?: number,
+    last?: () => Promise<void>,
+  ): Promise<{ id: string; missing: number }> {
     const got: Shot[] = [];
     let missing = 0;
     for (const p of photos.map(asShot))
@@ -830,7 +838,7 @@ export class Garden {
         if (codeOf(e) !== 'garden.notFound') throw e;
         missing++;
       }
-    return { id: await this.save(id, 0, what, got), missing };
+    return { id: await this.save(id, 0, what, got, gen, last), missing };
   }
   /**
    * Puts an entry in the bin, as it was read: changed since, it is a Conflict. `heard`: the last message (its pos, 0: none) that was
@@ -920,11 +928,13 @@ export class Garden {
 
   /**
    * Invites someone: gives the code to hand to them, which the server never sees. `told`: the owner knows that they will read the
-   * messages there are (`hasTalk`); otherwise, when there are any, it is Untold.
+   * messages there are (`hasTalk`); otherwise, when there are any, it is Untold. `gen`: the data key it was asked under. No longer
+   * the one in use, nobody is invited (garden.changed): someone else may be there, whose way in this would take away.
    */
-  invite(who: Whom, told = false): Promise<string> {
+  invite(who: Whom, told = false, gen?: number): Promise<string> {
     return this.#turn(async () => {
       await this.#load();
+      if (gen !== undefined && this.gen !== gen) throw changed();
       await this.#listen();
       if (this.hasTalk && !told) throw new Untold();
       const code = newCode(),

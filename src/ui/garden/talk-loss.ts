@@ -4,6 +4,7 @@
 // been told how many messages go, nor any that came since. Its reactions never come along: they are told of, and accepted, apart
 // from its messages. The server refuses what was not (server/dreams.ts, server/garden.ts).
 import type { Dream, TalkView } from '../../../shared/api.ts';
+import type { GardenGuest } from '../../../shared/garden.ts';
 import { api } from '../api.ts';
 import { tx } from '../lang.ts';
 import { Unheard, type Garden, type Leaving } from './vault.ts';
@@ -27,13 +28,21 @@ export function acceptReactions(ds: Dream[]): void {
 export function keepTalk(ids: string[]): void {
   for (const id of ids) accepted.delete(id);
 }
-/** By dream, or by entry, where its owner was asked to move it, and the data key of whoever was then said to read it there. */
-const under = new Map<string, { garden: string; gen: number }>();
-export const askedUnder = (id: string, { id: garden }: Garden, gen: number): void => void under.set(id, { garden, gen });
-/** That key, for this move only; undefined when nothing was asked. */
-export function genAsked(id: string, g: Garden): number | undefined {
+/** What its owner was told of who reads a category: under which data key, and who (`reader`), or nobody: the first one comes in under the same key. */
+export interface Asked {
+  gen: number;
+  who: string;
+}
+/** Who reads a category, or will once they accept; the server does not say who was invited by an address. Empty: nobody. */
+export const reader = (u: GardenGuest | null | undefined): string =>
+  u?.state === 'open' || u?.state === 'invited' ? (u.byMail ? 'mail' : u.member) : '';
+/** By dream, or by entry, where its owner was asked to move it, and what was then said. */
+const under = new Map<string, { garden: string; asked: Asked }>();
+export const askedUnder = (id: string, { id: garden }: Garden, asked: Asked): void => void under.set(id, { garden, asked });
+/** That, for this move only; undefined when nothing was asked. */
+export function whatAsked(id: string, g: Garden): Asked | undefined {
   const is = under.get(id);
-  return is?.garden === g.id ? is.gen : undefined;
+  return is?.garden === g.id ? is.asked : undefined;
 }
 /** Whether its owner accepted to lose all there is; what is sent to the server then. */
 export const lossAccepted = (d: Dream): boolean => !d.own?.talk?.last || accepted.get(d.id) === d.own.talk.last;

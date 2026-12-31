@@ -41,7 +41,18 @@ import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
-import { acceptLast, acceptLoss, acceptReactions, askedUnder, keepTalk, losing, messagesOf, reactText } from './talk-loss.ts';
+import {
+  acceptLast,
+  acceptLoss,
+  acceptReactions,
+  askedUnder,
+  keepTalk,
+  losing,
+  messagesOf,
+  reactText,
+  reader,
+  type Asked,
+} from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -256,7 +267,7 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
       n = messagesOf(now),
       lost = !!n && (await reading(() => losing(now, g))).length > 0,
       who = await comer(g);
-    askedUnder(d.id, g, ring()!.genOf(g.id) ?? g.gen);
+    askedUnder(d.id, g, asOf(g, who));
     if (
       !asked([
         tx('garden.moveInAsk'),
@@ -277,7 +288,7 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     seen = willSee(who),
     // Whichever of the two is open to someone invited by an address.
     mail = !!who?.mail || !!ring()!.guests.get(from!.id)?.byMail;
-  askedUnder(d.id, g, ring()!.genOf(g.id) ?? g.gen);
+  askedUnder(d.id, g, asOf(g, who));
   if (kept && talk?.mute.length) throw new Error(tx('garden.moveMute', { n: talk.mute.length }));
   // Nothing is lost, and nobody else reads it there: there is nothing to ask.
   if (
@@ -302,6 +313,7 @@ const reading = <T>(ask: () => Promise<T>): Promise<T> =>
   });
 /** `mail`: invited by an address. */
 interface Comer {
+  who: string;
   name: string;
   open: boolean;
   mail: boolean;
@@ -311,10 +323,10 @@ export async function comer(g: Garden): Promise<Comer | null> {
   const all = ring()!;
   await reading(() => all.read());
   const u = all.guests.get(g.id);
-  return u?.state === 'open' || u?.state === 'invited'
-    ? { name: all.nameOf(g.id, u) || '?', open: u.state === 'open', mail: u.byMail }
-    : null;
+  return u && reader(u) ? { who: reader(u), name: all.nameOf(g.id, u) || '?', open: u.state === 'open', mail: u.byMail } : null;
 }
+/** What a question that names them says of this category; right after `comer`. */
+export const asOf = (g: Garden, who: Comer | null): Asked => ({ gen: ring()!.genOf(g.id) ?? g.gen, who: who?.who ?? '' });
 const willSee = (who: Comer | null): string => (who ? tx(who.open ? 'garden.moveSeen' : 'garden.moveOffered', { name: who.name }) : '');
 
 export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open', label: MessageKey = 'garden.pass'): string =>
