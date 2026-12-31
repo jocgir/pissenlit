@@ -10,6 +10,7 @@ import { accountRoute, authRoute, manageRoute } from '../../server/auth.ts';
 import * as categories from '../../server/categories.ts';
 import * as dreams from '../../server/dreams.ts';
 import * as garden from '../../server/garden.ts';
+import * as gardenTalk from '../../server/garden-talk.ts';
 import * as guests from '../../server/guests.ts';
 import { t } from '../../server/i18n.ts';
 import * as talk from '../../server/talk.ts';
@@ -105,6 +106,14 @@ on('PUT', '/garden/:id/guest', (env, req, b, { id }) => garden.accept(env, req, 
 on('POST', '/garden/:id/rotation', (env, req, b, { id }) => garden.startRotation(env, req, id, b));
 on('PUT', '/garden/:id/rotation', (env, req, b, { id }) => garden.rotateEntries(env, req, id, b));
 on('POST', '/garden/:id/rotation/finish', (env, req, b, { id }) => garden.finishRotation(env, req, id, b));
+on('PUT', '/garden/:id/rotation/messages', (env, req, b, { id }) => gardenTalk.rotateMessages(env, req, id, b));
+on('GET', '/garden/:id/messages', (env, req, b, { id }) => gardenTalk.messagesView(env, req, id));
+on('POST', '/garden/:id/messages', (env, req, b, { id }) => gardenTalk.say(env, req, id, b));
+on('POST', '/garden/:id/messages/erase', (env, req, b, { id }) => gardenTalk.erase(env, req, id, b));
+on('POST', '/garden/:id/messages/copies', (env, req, b, { id }) => gardenTalk.copies(env, req, id, b));
+on('GET', '/garden/:id/incoming', (env, req, b, { id }) => gardenTalk.incoming(env, req, id));
+on('PUT', '/garden/:id/entries/:entry/talk', (env, req, b, { id, entry }) => gardenTalk.close(env, req, id, entry, b));
+on('PUT', '/garden/:id/reads', (env, req, b, { id }) => gardenTalk.saveReads(env, req, id, b));
 
 const decoded = (v: string): string => {
   try {

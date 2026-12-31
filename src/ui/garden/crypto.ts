@@ -6,7 +6,7 @@
 //   a passkey's PRF secret --HKDF-SHA-256--> key --encrypts--> master key (the owner's passkey), or data key (the guest's)
 //   master key --encrypts--> the master key of each other locked category, which has its own data keys and its own guest
 //   master key --encrypts--> data key (one per « generation »; ending someone's access makes a new one)
-//   data key --encrypts--> the index, the entries, the photos; a journal, within its entry, is first under
+//   data key --encrypts--> the index, the entries, the photos, the messages of a discussion (said.ts); a journal, within its entry, is first under
 //     the master key, as is where the entry or the category comes from: it would tell a guest that there are others
 //   invitation code (in the link, or typed) --HKDF-SHA-256--> key --encrypts--> data key; then, for the guest, one of these:
 //     their passphrase --PBKDF2--> key, a passkey's secret --HKDF--> key, or their own garden's master key --encrypts--> data key
@@ -61,7 +61,9 @@ export type Place = readonly [
     | 'own'
     | 'about'
     | 'kept'
-    | 'seen',
+    | 'seen'
+    | 'message'
+    | 'reads',
   garden: string,
   ...more: (string | number)[],
 ];

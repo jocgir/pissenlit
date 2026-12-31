@@ -847,7 +847,7 @@ test('what no longer opens can be given up, and then the key can change', async 
   // One the index does not know is told as well.
   app.sql(
     'DB',
-    `INSERT INTO dream_garden_entries SELECT garden, gen, 'AAAAAAAAAAAAAAAA', 1, updated, NULL, data FROM dream_garden_entries WHERE id='${a.id}'`,
+    `INSERT INTO dream_garden_entries SELECT garden, gen, 'AAAAAAAAAAAAAAAA', 1, updated, NULL, data, 0 FROM dream_garden_entries WHERE id='${a.id}'`,
   );
   const h = await open();
   assert.deepEqual([...h.wrong.lost].sort(), [a.id, b.id, 'AAAAAAAAAAAAAAAA'].sort());
@@ -1543,7 +1543,7 @@ test('code from before knows the first one only, and one it left behind is erase
     () =>
       app.sql(
         'DB',
-        `INSERT INTO dream_gardens SELECT 'autre', owner, pass, salt, iterations, recovery, data_key, token, gen, rev, keys_rev, idx, rotation, created, updated, deleted, root, ring, own FROM dream_gardens WHERE id='${id}'`,
+        `INSERT INTO dream_gardens SELECT 'autre', owner, pass, salt, iterations, recovery, data_key, token, gen, rev, keys_rev, idx, rotation, created, updated, deleted, root, ring, own, said FROM dream_gardens WHERE id='${id}'`,
       ),
     /UNIQUE/,
   );

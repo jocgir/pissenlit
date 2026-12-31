@@ -29,7 +29,7 @@ import { displayName, needAccount, type Account } from './account.ts';
 import { fail, HttpError, inJson, json, now, rid } from './util.ts';
 import type { Body, Env } from './types.ts';
 
-type Blob = ArrayBuffer | number[];
+export type Blob = ArrayBuffer | number[];
 interface GardenRow {
   id: string;
   owner: string;
@@ -48,7 +48,7 @@ interface GardenRow {
   ring: Blob | null;
   own: Blob | null;
 }
-interface GuestRow {
+export interface GuestRow {
   garden: string;
   account: string;
   member: string;
@@ -70,24 +70,24 @@ const DAY = 86_400_000;
 const ago = (days: number): string => new Date(Date.now() - days * DAY).toISOString();
 
 // What a request may hold.
-const bad = (): never => fail(400, 'garden.bad');
+export const bad = (): never => fail(400, 'garden.bad');
 /** The fields of an object, refused when it has any other. */
-function only(x: unknown, fields: string[]): Record<string, unknown> {
+export function only(x: unknown, fields: string[]): Record<string, unknown> {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return bad();
   if (Object.keys(x).some(k => !fields.includes(k))) bad();
   return x as Record<string, unknown>;
 }
-const count = (x: unknown): number => (Number.isSafeInteger(x) && (x as number) > 0 ? (x as number) : bad());
-const gardenId = (x: unknown): string => (isGardenId(x) ? x : bad());
+export const count = (x: unknown): number => (Number.isSafeInteger(x) && (x as number) > 0 ? (x as number) : bad());
+export const gardenId = (x: unknown): string => (isGardenId(x) ? x : bad());
 /** Refuses a page from before, which would drop what it does not know of an entry. */
-const knows = (format: unknown): void => {
+export const knows = (format: unknown): void => {
   if (format !== GARDEN.format) fail(409, 'garden.oldPage');
 };
-function list<T>(x: unknown, max: number, one: (y: unknown) => T): T[] {
+export function list<T>(x: unknown, max: number, one: (y: unknown) => T): T[] {
   if (x === undefined) return [];
   return Array.isArray(x) && x.length <= max ? x.map(one) : bad();
 }
-function bytes(x: unknown): Uint8Array {
+export function bytes(x: unknown): Uint8Array {
   if (typeof x !== 'string' || !/^[\w-]+$/.test(x)) return bad();
   try {
     return Uint8Array.from(atob(x.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -105,7 +105,7 @@ const sealedKey = (x: unknown): Uint8Array => {
   return b[0] === 1 && b.length === KEY ? b : bad();
 };
 /** An index or an entry, encrypted: whole kilobytes. */
-const sealedText = (x: unknown, max: number): Uint8Array => {
+export const sealedText = (x: unknown, max: number): Uint8Array => {
   const b = bytes(x);
   return b[0] === 1 && b.length <= max && b.length > HEAD && (b.length - HEAD) % 1024 === 0 ? b : bad();
 };
@@ -117,7 +117,7 @@ function passSlot(x: unknown): { wrap: Uint8Array; salt: Uint8Array; iterations:
   return { wrap: sealedKey(p.wrap), salt, iterations };
 }
 
-function out(b: Blob): string {
+export function out(b: Blob): string {
   const u = new Uint8Array(b);
   let s = '';
   for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
@@ -137,16 +137,16 @@ const unhex = (s: string): number[] => (s.match(/../g) ?? []).map(x => Number.pa
  * The gardens in use, each with its real owner: one opened by another (`root`) is its root's owner's, and goes away with it.
  * What reads a garden for someone starts here.
  */
-const LIVE = `(SELECT g.*, COALESCE(r.owner, g.owner) whose FROM dream_gardens g LEFT JOIN dream_gardens r ON r.id=g.root
+export const LIVE = `(SELECT g.*, COALESCE(r.owner, g.owner) whose FROM dream_gardens g LEFT JOIN dream_gardens r ON r.id=g.root
   WHERE g.deleted IS NULL AND (g.root IS NULL OR (r.id IS NOT NULL AND r.deleted IS NULL)))`;
-type Live = GardenRow & { whose: string };
+export type Live = GardenRow & { whose: string };
 const live = async (env: Env, id: string): Promise<Live | null> =>
   env.DB.prepare(`SELECT * FROM ${LIVE} WHERE id=?`).bind(id).first<Live>();
 /** Without the garden's token: closed; and one opened by another is not even said to be there. */
 const locked = (g: Live): never => (g.root ? none() : fail(403, 'garden.locked'));
 const shows = async (req: Request, g: Live): Promise<boolean> => (await tokenHash(req).catch(() => '')) === g.token;
 /** My garden, opened: needed for anything that changes it. */
-async function opened(env: Env, req: Request, id: string): Promise<{ me: Account; g: Live }> {
+export async function opened(env: Env, req: Request, id: string): Promise<{ me: Account; g: Live }> {
   const me = await needAccount(env, req),
     g = await live(env, id);
   if (g?.whose !== me.id) return none();
@@ -155,7 +155,7 @@ async function opened(env: Env, req: Request, id: string): Promise<{ me: Account
 }
 
 /** Accepted, by any way, and not over: an invitation is erased once used, and only then. */
-const ACCEPTED = 'invite IS NULL AND ended IS NULL';
+export const ACCEPTED = 'invite IS NULL AND ended IS NULL';
 /** The id, among the guest's passkeys, of the envelope that their own garden opens: « : » is in no passkey's id. */
 const OWN = 'own:';
 
@@ -164,7 +164,7 @@ const OWN = 'own:';
  * accepts it; this alone once the address is erased. And, in place of the member, someone who is not invited as one. « : » is
  * in no account's nor member's id: code from before sees nobody there.
  */
-const MAIL = 'mail:';
+export const MAIL = 'mail:';
 /** An SQL condition: the row still says an address. Written so that the index on the accounts serves. */
 const ADDRESSED = `account>'${MAIL}' AND account<'mail;'`;
 /** What a row may say in place of its account and still mean me: my confirmed addresses. */
@@ -180,7 +180,7 @@ const asMe = async (env: Env, me: Account): Promise<string> => JSON.stringify((a
  * A guest still sees the garden: invited by an address, until the owner ends it; as a person of a group, while they are that
  * active person, in a group its owner is in too.
  */
-async function sees(env: Env, owner: string, guest: Pick<GuestRow, 'account' | 'member' | 'ended'>): Promise<boolean> {
+export async function sees(env: Env, owner: string, guest: Pick<GuestRow, 'account' | 'member' | 'ended'>): Promise<boolean> {
   if (guest.ended || !env.PL) return false;
   if (guest.member === MAIL) return true;
   // Not accepted yet by whoever has that address: the group's own word is enough to name them.
@@ -189,7 +189,7 @@ async function sees(env: Env, owner: string, guest: Pick<GuestRow, 'account' | '
   return !!at && (await reach(env, owner)).groups.includes(at.group_id);
 }
 /** A garden I may read, mine or opened to me; 404 otherwise. */
-async function readable(env: Env, req: Request, id: string): Promise<{ g: Live; mine: boolean }> {
+export async function readable(env: Env, req: Request, id: string): Promise<{ g: Live; mine: boolean }> {
   const me = await needAccount(env, req);
   const g = (await live(env, id)) || none();
   // One opened by another: only once it is, or the session alone would tell of it.
@@ -199,7 +199,7 @@ async function readable(env: Env, req: Request, id: string): Promise<{ g: Live; 
     .first<GuestRow>();
   return guest && (await sees(env, g.whose, guest)) ? { g, mine: false } : none();
 }
-const none = (): never => fail(404, 'garden.notFound');
+export const none = (): never => fail(404, 'garden.notFound');
 
 /**
  * Erases what was deleted more than 30 days ago, and the photos sent for an entry that was never saved: everyone's, since
@@ -214,8 +214,10 @@ async function sweep(env: Env): Promise<void> {
     env.DB.prepare('DELETE FROM dream_garden_photos WHERE kept=0 AND created<?').bind(ago(1)),
     env.DB.prepare(`DELETE FROM dream_garden_photos WHERE (garden, gen, entry) IN
       (SELECT garden, gen, id FROM dream_garden_entries WHERE deleted<?)`).bind(old),
+    env.DB.prepare(`DELETE FROM dream_garden_messages WHERE (garden, gen, entry) IN
+      (SELECT garden, gen, id FROM dream_garden_entries WHERE deleted<?)`).bind(old),
     env.DB.prepare('DELETE FROM dream_garden_entries WHERE deleted<?').bind(old),
-    ...['photos', 'entries', 'guests', 'keys'].map(t =>
+    ...['photos', 'messages', 'reads', 'entries', 'guests', 'keys'].map(t =>
       env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden IN (${gone})`).bind(old),
     ),
     env.DB.prepare(`DELETE FROM dream_gardens WHERE root IS NOT NULL AND id IN (${gone})`).bind(old),
@@ -488,7 +490,7 @@ export async function saveKeys(env: Env, req: Request, id: string, b: Body): Pro
 }
 
 /** The person who shows they opened the garden, its owner or its guest; `who`: what asks for it again in a statement. */
-async function openedByEither(env: Env, req: Request, id: string): Promise<{ guest: boolean; who: string; ask: unknown[] }> {
+export async function openedByEither(env: Env, req: Request, id: string): Promise<{ guest: boolean; who: string; ask: unknown[] }> {
   const { g, mine } = await readable(env, req, id),
     token = await tokenHash(req);
   if (mine) {
@@ -561,7 +563,7 @@ export async function entriesView(env: Env, req: Request, id: string): Promise<R
 /** POST /api/garden/:id/changes: entries written, deleted or brought back, with the index that says so. */
 export async function change(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const { g } = await opened(env, req, id),
-    x = only(b, ['format', 'gen', 'rev', 'index', 'put', 'remove', 'restore', 'forget']);
+    x = only(b, ['format', 'gen', 'rev', 'index', 'put', 'remove', 'restore', 'forget', 'heard']);
   knows(x.format);
   const gen = count(x.gen),
     rev = count(x.rev),
@@ -579,7 +581,11 @@ export async function change(env: Env, req: Request, id: string, b: Body): Promi
   const remove = list(x.remove, GARDEN.entries, gardenId),
     restore = list(x.restore, GARDEN.entries, gardenId),
     // Those may not be there: that can be what is wrong with them.
-    forget = list(x.forget, 5000, gardenId);
+    forget = list(x.forget, 5000, gardenId),
+    heard = list(x.heard, GARDEN.batch, y => {
+      const e = only(y, ['entry', 'last']);
+      return { entry: gardenId(e.entry), last: e.last === 0 ? 0 : count(e.last) };
+    });
   if (gen !== g.gen || rev !== g.rev) fail(409, 'garden.changed');
   // Read before the batch: what is read here only changes with the revision, which the batch asks for.
   const rows = await env.DB.prepare('SELECT id, version, deleted FROM dream_garden_entries WHERE garden=? AND gen=?')
@@ -600,8 +606,12 @@ export async function change(env: Env, req: Request, id: string, b: Body): Promi
     const have = new Set(there.results.map(p => [p.entry, p.id].join()));
     if (wanted.some(p => !have.has(p))) bad();
   }
-  const same = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND rev=? AND deleted IS NULL)',
-    ask = [id, gen, rev];
+  // Nothing said since what the owner accepted to lose: messages do not change the revision.
+  const since = `SELECT 1 FROM json_each(?) h JOIN dream_garden_messages m ON m.garden=? AND m.gen=? AND m.entry=json_extract(h.value, '$.entry')
+      AND m.pos>json_extract(h.value, '$.last')`,
+    said = [JSON.stringify(heard), id, gen];
+  const same = `EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND rev=? AND deleted IS NULL) AND NOT EXISTS (${since})`,
+    ask = [id, gen, rev, ...said];
   const mark = (deleted: string | null, ids: string[]): D1PreparedStatement =>
     env.DB.prepare(`UPDATE dream_garden_entries SET deleted=?, updated=? WHERE garden=? AND gen=? AND id ${inJson} AND ${same}`).bind(
       deleted,
@@ -639,6 +649,7 @@ export async function change(env: Env, req: Request, id: string, b: Body): Promi
     ...(forget.length
       ? [
           ['photos', 'entry'],
+          ['messages', 'entry'],
           ['entries', 'id'],
         ].map(([t, c]) =>
           env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen=? AND ${c} ${inJson} AND ${same}`).bind(
@@ -649,13 +660,20 @@ export async function change(env: Env, req: Request, id: string, b: Body): Promi
           ),
         )
       : []),
-    env.DB.prepare('UPDATE dream_gardens SET rev=rev+1, idx=?, updated=? WHERE id=? AND gen=? AND rev=? AND deleted IS NULL').bind(
-      index,
-      at,
-      ...ask,
-    ),
+    env.DB.prepare(
+      `UPDATE dream_gardens SET rev=rev+1, idx=?, updated=? WHERE id=? AND gen=? AND rev=? AND deleted IS NULL AND NOT EXISTS (${since})`,
+    ).bind(index, at, ...ask),
   ]);
-  if (!done.at(-1)!.meta.changes) fail(409, 'garden.changed');
+  if (!done.at(-1)!.meta.changes) {
+    if (
+      heard.length &&
+      (await env.DB.prepare(since)
+        .bind(...said)
+        .first())
+    )
+      fail(409, 'garden.talkNew');
+    fail(409, 'garden.changed');
+  }
   return json({ ok: true });
 }
 
@@ -744,8 +762,15 @@ export async function invite(env: Env, req: Request, id: string, b: Body): Promi
   const { me, g } = await opened(env, req, id);
   // A page from before invited anyone of the groups, and gave no proof.
   if (b.other !== undefined || b.proof === undefined) fail(409, 'garden.oldPage');
-  const x = only(b, ['member', 'email', 'again', 'gen', 'invite', 'proof', 'token']);
+  const x = only(b, ['member', 'email', 'again', 'gen', 'invite', 'proof', 'token', 'told']);
   if ([x.member, x.email, x.again].filter(y => y !== undefined).length !== 1 || (x.again !== undefined && x.again !== true)) bad();
+  // Someone new would read what was said here before: a page that does not say so to the owner is too old to invite them.
+  if (
+    x.told !== true &&
+    x.again === undefined &&
+    (await env.DB.prepare('SELECT 1 FROM dream_garden_messages WHERE garden=? AND gen=? LIMIT 1').bind(id, g.gen).first())
+  )
+    fail(409, 'garden.oldPage');
   const who = x.member !== undefined ? await partner(env, me, x.member) : x.email !== undefined ? await someone(env, me, x.email) : null,
     gen = count(x.gen),
     key = Uint8Array.from([...sealedKey(x.invite), ...unhex(await hashOf(x.proof))]),
@@ -894,9 +919,13 @@ export async function startRotation(env: Env, req: Request, id: string, b: Body)
     env.DB.prepare(`UPDATE dream_garden_guests SET ended=COALESCE(ended, ?), invite=NULL, wrap=NULL,
       account=CASE WHEN ${ADDRESSED} THEN '${MAIL}' ELSE account END WHERE garden=? AND ${begun}`).bind(now(), id, id, rotation),
     env.DB.prepare(`DELETE FROM dream_garden_keys WHERE garden=? AND guest=1 AND ${begun}`).bind(id, id, rotation),
-    ...['entries', 'photos'].map(t =>
+    ...['entries', 'photos', 'messages'].map(t =>
       env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen>? AND ${begun}`).bind(id, gen, id, rotation),
     ),
+    env.DB.prepare(`DELETE FROM dream_garden_reads WHERE garden=? AND guest=1 AND ${begun}`).bind(id, id, rotation),
+    // Of an entry that code from before erased without them: nothing shows them any more, and they would stop the change.
+    env.DB.prepare(`DELETE FROM dream_garden_messages WHERE garden=?1 AND gen=?2 AND EXISTS (SELECT 1 FROM dream_gardens WHERE id=?1 AND rotation=?3)
+      AND entry NOT IN (SELECT id FROM dream_garden_entries WHERE garden=?1 AND gen=?2)`).bind(id, gen, rotation),
   ]);
   if (!done[0].meta.changes) fail(409, 'garden.changed');
   return json({ rotation });
@@ -947,16 +976,27 @@ export async function finishRotation(env: Env, req: Request, id: string, b: Body
     (await all(`${entries} ORDER BY id`)) === (await all(`${entries}+1 ORDER BY id`)) &&
     (await all(`${photos} AND kept=1 ORDER BY id`)) === (await all(`${photos}+1 ORDER BY id`));
   if (!ready) fail(409, 'garden.changed');
-  const same = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND gen=? AND rev=? AND rotation=? AND deleted IS NULL)',
-    ask = [id, g.gen, rev, x.rotation];
+  // Messages change without the revision (one may be erased meanwhile): theirs are compared within the batch. The first
+  // statement does it, and leaves a mark that each of the others asks for: they are erased on the way, and would no longer be alike.
+  const settled = `${x.rotation}:ready`,
+    same = 'EXISTS (SELECT 1 FROM dream_gardens WHERE id=? AND rotation=?)',
+    ask = [id, settled],
+    without = (gen: string, other: string): string => `NOT EXISTS (SELECT 1 FROM dream_garden_messages m WHERE m.garden=?1 AND m.gen=${gen}
+      AND NOT EXISTS (SELECT 1 FROM dream_garden_messages n WHERE n.garden=m.garden AND n.gen=${other} AND n.id=m.id AND n.pos=m.pos))`;
   const done = await env.DB.batch([
-    ...['entries', 'photos'].map(t =>
+    env.DB.prepare(`UPDATE dream_gardens SET rotation=?5 WHERE id=?1 AND gen=?2 AND rev=?3 AND rotation=?4 AND deleted IS NULL
+      AND ${without('?2', '?2+1')} AND ${without('?2+1', '?2')}`).bind(id, g.gen, rev, x.rotation, settled),
+    // Closed or opened again since it was copied.
+    env.DB.prepare(`UPDATE dream_garden_entries SET closed=COALESCE((SELECT o.closed FROM dream_garden_entries o
+      WHERE o.garden=dream_garden_entries.garden AND o.gen=dream_garden_entries.gen-1 AND o.id=dream_garden_entries.id), 0)
+      WHERE garden=? AND gen=? AND ${same}`).bind(id, next, ...ask),
+    ...['entries', 'photos', 'messages'].map(t =>
       env.DB.prepare(`DELETE FROM dream_garden_${t} WHERE garden=? AND gen<? AND ${same}`).bind(id, next, ...ask),
     ),
     env.DB.prepare(`UPDATE dream_garden_photos SET kept=1 WHERE garden=? AND gen=? AND ${same}`).bind(id, next, ...ask),
     env.DB.prepare(`DELETE FROM dream_garden_guests WHERE garden=? AND ended IS NOT NULL AND ${same}`).bind(id, ...ask),
     env.DB.prepare(`UPDATE dream_gardens SET gen=gen+1, rev=rev+1, data_key=?, idx=?, rotation=NULL, updated=?
-      WHERE id=? AND gen=? AND rev=? AND rotation=? AND deleted IS NULL`).bind(key, index, now(), ...ask),
+      WHERE id=? AND rotation=?`).bind(key, index, now(), ...ask),
   ]);
   if (!done.at(-1)!.meta.changes) fail(409, 'garden.changed');
   return json({ ok: true });

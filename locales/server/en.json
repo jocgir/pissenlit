@@ -49,6 +49,8 @@
   "garden.notPartner": "Your groups do not say that this person is your partner. Reload the page, then use “Invite someone else…” if this is what you want.",
   "garden.guestTaken": "The garden is already open to someone. End that access first.",
   "garden.devicesMax": "At most {max} devices can open the garden. Remove one first.",
+  "garden.talkFull": "Your locked categories have no room for more messages. Erase some first.",
+  "garden.talkNew": "There is a new message in this dream's discussion. Nothing was changed: read it, then try again.",
   "mail.appName": "Pissenlit",
   "dream.changed": "This dream was changed on another device. Reload the page and try again.",
   "garden.oldPage": "This page is too old to change the garden. Copy your text, then reload the page."
