@@ -363,11 +363,24 @@ test('between locked categories: with its messages when both are open to the sam
   await letIn(other);
   await all.root.closeTalk(e, false);
   await dreamAt(e);
+  // Stopped before the copy, then as the first one goes: it is whole where it was, and only there or to be gone on with.
+  let first = true;
+  for (const [words, method] of [
+    ['/messages/copies', 'POST'],
+    ['/changes', 'POST'],
+  ]) {
+    await page(`const real = window.fetch; let copied = ${words === '/messages/copies'};
+      window.fetch = async (u, o) => { const s = String(u); if (copied && o?.method === '${method}' && s.endsWith('${words}')) throw new TypeError('offline'); const r = await real(u, o); if (s.endsWith('/messages/copies')) copied = true; return r; };
+      ${first ? MOVE('Nos cabanes') : "q('#toast').textContent = ''; save(); "} await until(() => q('#toast').textContent && !q('#dreamForm').inert); await settled(); window.fetch = real`);
+    first = false;
+    assert.equal(heard((await now()).root, e).length, 2, words);
+  }
   // One more is said while they are copied: it comes along too.
-  await page(`${CHOOSE('Nos cabanes')} hold('/messages/copies'); save(); await asked('/messages/copies')`);
+  await (await theirs()).say(e, 'Et des moufles');
+  await page(`asks.length = 0; hold('/messages/copies'); save(); await asked('/messages/copies')`);
   await (await theirs()).say(e, 'Attends, encore un mot');
   const asks = await page(`free('/messages/copies'); ${MOVED} return asks`);
-  assert.match(asks[0], /Les 2 messages de sa discussion viennent avec lui, chiffrés[\s\S]*Fanny peut lire/);
+  assert.match(asks[0], /Les 3 messages de sa discussion viennent avec lui, chiffrés[\s\S]*Fanny peut lire/);
   const then = await now(),
     there = then.others.find(g => g.id === other.id),
     [x] = byTitle(there, 'Traverser un lac gelé');
@@ -375,8 +388,10 @@ test('between locked categories: with its messages when both are open to the sam
   assert.deepEqual(heard(there, x.id), [
     ['me', 'Avec une luge'],
     ['them', 'Et un chien'],
+    ['them', 'Et des moufles'],
     ['them', 'Attends, encore un mot'],
   ]);
+  assert.equal(byTitle(there, 'Traverser un lac gelé').length, 1);
 });
 
 test('out of a locked category: how many messages stay behind is said, and none becomes readable', { skip }, async () => {
@@ -385,9 +400,21 @@ test('out of a locked category: how many messages stay behind is said, and none 
   await root.say(e, 'Pieds nus');
   await (await theirs()).say(e, 'Sur le sable');
   await dreamAt(e);
-  const asks = await page(`${MOVE('Voyages')} ${MOVED} return asks`);
+  // One more once it was asked: it does not go, and nothing is left in clear.
+  const clear = async () => (await J.call('GET', '/list')).dreams.filter(d => d.title === 'Danser en juillet').length;
+  await page(`${CHOOSE('Voyages')} hold('/api/dreams'); save(); await asked('/api/dreams')`);
+  await (await theirs()).say(e, 'Au lever du jour');
+  assert.match(
+    await page(
+      `free('/api/dreams'); await until(() => q('#toast').textContent && !q('#dreamForm').inert); await settled(); return q('#toast').textContent`,
+    ),
+    /discussion|message/,
+  );
+  assert.equal(await clear(), 0);
+  assert.equal(heard((await now()).root, e).length, 3);
+  const asks = await page(`asks.length = 0; save(); ${MOVED} return asks`);
   assert.match(asks[0], /sauvegarde|lisible/);
-  assert.match(asks[0], /Les 2 messages de sa discussion ne le suivent pas : ils ne deviennent jamais lisibles/);
+  assert.match(asks[0], /Les 3 messages de sa discussion ne le suivent pas : ils ne deviennent jamais lisibles/);
   assert.equal((await J.call('GET', '/list')).dreams.filter(d => d.title === 'Danser en juillet').length, 1);
   assert.equal(app.sql('DB', "SELECT COUNT(*) n FROM dream_messages WHERE text IN ('Pieds nus','Sur le sable')")[0].n, 0);
 });
