@@ -321,7 +321,9 @@ const changed = (e: Open): boolean => {
   return now !== e.base || (!now && e.raw !== null);
 };
 /** « Save » can be pressed once there is something to save. Greyed out, it is still found by a screen reader. */
-const savable = (e: Open): boolean => changed(e) || !!e.theirs || e.asked;
+const savable = (e: Open): boolean => changed(e) || !!e.theirs || e.asked || proposed(e);
+/** A panel that offers something where nothing was said, today for a day not known, say: saved by a button or a key only, until touched. */
+const proposed = (e: Open): boolean => !!e.f.panel && e.was === '' && holds(e) !== plain('');
 function light(e: Open): void {
   if (e.box) $('[data-save]', e.box).setAttribute('aria-disabled', String(!savable(e)));
 }
@@ -451,8 +453,8 @@ function bind(e: Open, box: HTMLElement): void {
       if (e.pointed && panel && !panel.asks && panel.whole?.(box, ev.target as Element)) void commit(e, true);
     };
   }
-  // A name typed and not chosen yet is told to nobody (people.ts), and is something to lose.
-  if (panel?.holds) box.addEventListener('input', () => setTimeout(() => light(e)), true);
+  // A name typed and not chosen yet, or taken away, is told to nobody (people.ts), and is something to lose.
+  if (panel?.holds) for (const on of ['input', 'keydown', 'click']) box.addEventListener(on, () => setTimeout(() => light(e)), true);
   box.onpointerdown = () => {
     e.pointed = true;
   };
@@ -466,7 +468,7 @@ function bind(e: Open, box: HTMLElement): void {
     // On an iPad, a choice or a button that is touched takes the focus away and does not get it, once the finger is up; a menu
     // of the device does as it closes.
     if (e.held && (!to || to.contains(box))) return;
-    leave(e);
+    leave(e, true);
   });
   $('[data-save]', box).onclick = () => {
     if (savable(e)) void commit(e, true);
@@ -491,12 +493,12 @@ function keyed(e: Open, ev: KeyboardEvent): void {
     void commit(e, true);
   }
 }
-/** What becomes of it when it is left; nothing while a question it asked is on screen. */
-function leave(e: Open): void {
+/** What becomes of it when it is left, `keys`: by the focus; nothing while a question it asked is on screen. */
+function leave(e: Open, keys = false): void {
   if ($('dialog[open]')) return;
   if (e.f.panel?.asks) {
-    // Changed meanwhile, or come back to: it stays.
-    const idle = (): boolean => !!e.box && !e.stuck && !e.saving && !savable(e);
+    // Changed meanwhile, or come back to, as when what the focus was on is taken away: it stays.
+    const idle = (): boolean => !!e.box && !e.stuck && !e.saving && !savable(e) && !(keys && e.box.contains(document.activeElement));
     if (idle()) void released().then(() => idle() && !$('dialog[open]') && close(e, false));
     return;
   }
@@ -561,7 +563,7 @@ async function commit(e: Open, back = false): Promise<void> {
       await released();
       close(e, back);
     };
-  if (!savable(e)) return shut();
+  if (!savable(e) || (!back && e.raw === null && !changed(e) && !e.theirs && !e.asked)) return shut();
   let v = read(e);
   if (v === undefined) {
     if (f.text) e.stuck = tx('inplace.empty');
@@ -575,7 +577,11 @@ async function commit(e: Open, back = false): Promise<void> {
   }
   // What another device put there is on screen: only a button chooses between the two.
   if (e.theirs && !back) return;
-  if (e.theirs) e.was = e.theirs.v;
+  if (e.theirs) {
+    e.was = e.theirs.v;
+    // What was there is no longer what it was drawn with: refused, it is still to save.
+    e.base = '';
+  }
   // The same as what another device put there.
   if (!f.panel?.asks && !e.asked && plain(v) === plain(e.was)) return shut();
   const away = !!f.away?.(v, d);
@@ -787,7 +793,8 @@ document.addEventListener('click', e => {
     place = on.closest<HTMLElement>('main [data-field]') ?? (line && $('[data-field]', line)),
     was = press;
   press = null;
-  if (on.closest('.inplace, dialog')) return;
+  // Where it was when it was pressed: what is touched may be gone since, as someone taken away.
+  if (e.composedPath().some(x => x instanceof Element && x.matches('.inplace, dialog'))) return;
   // Some phones leave the keyboard in the field when something else is touched.
   for (const x of [...live]) if (x.box && !x.stuck) leave(x);
   if (!place) return;

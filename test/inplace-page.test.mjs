@@ -559,6 +559,59 @@ test('who sees it: left with nothing changed, it closes; changed, only its butto
   assert.equal((await now()).own.shares.length, 1);
 });
 
+test('who sees it: someone added then taken away again leaves it open, by the finger, the mouse and the keyboard', { skip }, async () => {
+  await size(1200, 850);
+  await call('PUT', '/dreams/' + id, { audience: 'some', shares: [] });
+  await open();
+  const x = "q('.inplace .pick .x')";
+  await pen('seen');
+  for (const by of [ipad, click, on => page(`${on}.focus()`).then(() => key('Enter'))]) {
+    await page("pick('.inplace', 'Fanny')");
+    assert.equal(await lit(), true);
+    await by(x);
+    await sleep(200);
+    assert.equal(await opened(), 'seen');
+    assert.equal(await lit(), false);
+  }
+  // A name typed, then emptied by Escape: nothing to save any more.
+  await page("q('.inplace [data-typed]').focus(); type('.inplace [data-typed]', 'Fa')");
+  assert.equal(await lit(), true);
+  await key('Escape');
+  await key('Escape');
+  assert.equal(await page("return q('.inplace [data-typed]').value"), '');
+  assert.equal(await lit(), false);
+});
+
+test('a dream come true on a day not known: today is offered, saved by the button and not by leaving it', { skip }, async () => {
+  await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020' });
+  app.sql('DB', `UPDATE dreams SET done_on=NULL WHERE id='${id}'`);
+  await open();
+  await pen('on:');
+  assert.equal(await lit(), true);
+  await ipad(ELSEWHERE);
+  await shut();
+  assert.equal((await now()).times[0].on, '');
+  await pen('on:');
+  await ipad("q('.inplace [data-save]')");
+  await shut();
+  assert.match((await now()).times[0].on, /^\d{4}-\d\d-\d\d$/);
+});
+
+test('replaced what another device put there, by what was there before, and refused: it is still to save', { skip }, async () => {
+  await pen('title');
+  await call('PUT', '/dreams/' + id, { title: 'Ailleurs' });
+  await put('title', 'Ici');
+  await key('Enter');
+  await page("await until(() => q('.inplace .err'))");
+  await put('title', 'Un phare');
+  await page(`window.net ??= fetch; window.fetch = (u, o) => o?.method === 'PUT' ? Promise.resolve(new Response(JSON.stringify({ error: 'non' }), { status: 429 })) : net(u, o);
+    q('.inplace [data-save]').click(); await wait(300)`);
+  assert.equal(await lit(), true);
+  await page("window.fetch = net; q('.inplace [data-save]').click()");
+  await shut();
+  assert.equal((await now()).title, 'Un phare');
+});
+
 test('captures: « Save » greyed out, then lit', { skip: skip || !process.env.SHOTS }, async () => {
   for (const [name, width, height] of [
     ['ordi', 1200, 850],
