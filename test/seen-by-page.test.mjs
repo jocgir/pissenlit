@@ -243,8 +243,8 @@ async function reading() {
   ])
     out.dreams[t] =
       await page(`(await until(() => entry(${JSON.stringify(t)}))).click(); window.write ??= []; await until(() => q('h1')?.textContent === ${JSON.stringify(t)} && q('.dream')); await settled();
-      // Its discussion apart: one of them writes there (garden-talk-page.test.mjs).
-      write.push(!!q('#say')); q('#talk').remove();
+      // Its discussion and its reactions apart: one of them writes and reacts there (garden-talk-page, garden-reactions-page).
+      write.push(!!q('#say') && !!q('#reactions [data-react-to]'), !!q('#say') || !!q('#reactions *')); for (const x of ['#talk', '#reactions']) q(x).remove();
       const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #reactions, #addNote, .arrange').length };
       history.back(); await until(() => q('#order')?.innerHTML); return r;`);
   out.write = await page('return write');
@@ -266,8 +266,8 @@ test('the category and its dreams are to the letter what the guest reads on thei
   assert.deepEqual(
     [mine.write, theirs.write],
     [
-      [false, false, false],
-      [true, true, true],
+      [false, false, false, false, false, false],
+      [true, true, true, true, true, true],
     ],
   );
   assert.deepEqual({ ...mine, write: null }, { ...theirs, write: null });
@@ -290,7 +290,7 @@ test('an age is what its guest reads, with the year that was saved: never worked
   const BORN = '1982-02-28',
     title = 'Traverser un lac gelé',
     born = (who, date) => app.sql('PL', `UPDATE accounts SET birth_date=${date ? `'${date}'` : 'NULL'} WHERE id='acc-${who}'`),
-    dream = `(await until(() => entry(${JSON.stringify(title)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(title)} && q('.dream')); await settled(); q('#talk').remove();`,
+    dream = `(await until(() => entry(${JSON.stringify(title)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(title)} && q('.dream')); await settled(); for (const x of ['#talk', '#reactions']) q(x).remove();`,
     read = `${exact} ${dream} return { is: await exact('.dream', 0), says: q('.dream').innerText, all: ${all} };`,
     both = async () => {
       await as('jules');
