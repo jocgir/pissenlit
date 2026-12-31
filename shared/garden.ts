@@ -30,6 +30,7 @@ export const GARDEN = {
   allTalkBytes: 60_000_000,
   /** Messages in one answer, encrypted again in one request, and copied in one: a value or more each, and D1 takes 100. */
   talkPage: 200,
+  talkPageBytes: 400_000,
   talkBatch: 40,
   talkCopies: 25,
   /** How far someone has read, encrypted. */
@@ -212,8 +213,11 @@ export type InviteInput = Whom & {
   proof: string;
   /** What the guest will show to set their passphrase: derived from the data key, which the invitation opens. */
   token: string;
-  /** There are messages here, which whoever comes will read, and the owner was told. Without it, they are not invited. */
-  told?: true;
+  /**
+   * Whether the owner was told that there are messages here, which whoever comes will read. When there are and they were not, nobody
+   * is invited; absent, the page is from before there were any.
+   */
+  told?: boolean;
 };
 /** My partner, as a person of one of my groups; anyone, by an address; or whoever already is the guest, once more. */
 export type Whom = { member: string } | { email: string } | { again: true };

@@ -95,8 +95,9 @@ export const sealJson = (key: CryptoKey, what: Place, x: unknown): Promise<Bytes
   full.set(text);
   return seal(key, what, full);
 };
-export const unsealJson = async <T>(key: CryptoKey, what: Place, sealed: Bytes): Promise<T> =>
-  JSON.parse(new TextDecoder().decode(await unseal(key, what, sealed)));
+/** `strict`: what is not text is refused, rather than mended into other words. */
+export const unsealJson = async <T>(key: CryptoKey, what: Place, sealed: Bytes, strict = false): Promise<T> =>
+  JSON.parse(new TextDecoder('utf-8', { fatal: strict }).decode(await unseal(key, what, sealed)));
 /** What tells some encrypted bytes from any others, for the index. */
 export const mark = async (sealed: Bytes): Promise<string> => b64(new Uint8Array(await subtle.digest('SHA-256', sealed)).subarray(0, 16));
 

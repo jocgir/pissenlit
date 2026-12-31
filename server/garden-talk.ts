@@ -57,20 +57,30 @@ export async function messagesView(env: Env, req: Request, id: string): Promise<
     after = Number.isSafeInteger(from) && from >= 0 ? from : bad(),
     entries = `SELECT id FROM dream_garden_entries WHERE garden=?1 AND gen=?2 ${mine ? '' : 'AND deleted IS NULL'}`,
     seen = `garden=?1 AND gen=?2 AND entry IN (${entries})`;
-  const [rows, all, closed, reads] = await env.DB.batch([
+  const [now, rows, all, closed, reads] = await env.DB.batch([
+    env.DB.prepare('SELECT gen FROM dream_gardens WHERE id=?').bind(id),
     env.DB.prepare(`SELECT id, entry, pos, guest, since, how, created, data FROM dream_garden_messages WHERE ${seen} AND pos>?3
       ORDER BY pos LIMIT ${GARDEN.talkPage + 1}`).bind(id, g.gen, after),
     env.DB.prepare(`SELECT pos FROM dream_garden_messages WHERE ${seen} ORDER BY pos`).bind(id, g.gen),
     env.DB.prepare(`${entries} AND closed=1`).bind(id, g.gen),
     env.DB.prepare('SELECT data FROM dream_garden_reads WHERE garden=? AND guest=?').bind(id, Number(!mine)),
   ]);
-  const messages = rows.results as unknown as Row[],
-    more = messages.length > GARDEN.talkPage,
+  // The key changed since: what is under the one before is gone, which must not read as « nothing was said ».
+  if ((now.results as { gen: number }[])[0]?.gen !== g.gen) fail(409, 'garden.changed');
+  const found = rows.results as unknown as Row[],
+    messages: Row[] = [];
+  let size = 0;
+  for (const m of found.slice(0, GARDEN.talkPage)) {
+    size += new Uint8Array(m.data).length;
+    if (messages.length && size > GARDEN.talkPageBytes) break;
+    messages.push(m);
+  }
+  const more = found.length > messages.length,
     is = (reads.results as { data: Blob }[])[0];
   return json({
     gen: g.gen,
     shared: !mine || !!(await present(env, g)),
-    messages: messages.slice(0, GARDEN.talkPage).map(m => ({ ...m, data: out(m.data) })),
+    messages: messages.map(m => ({ ...m, data: out(m.data) })),
     more,
     there: more ? [] : (all.results as { pos: number }[]).map(m => m.pos),
     closed: more ? [] : (closed.results as { id: string }[]).map(e => e.id),
@@ -106,7 +116,9 @@ export async function say(env: Env, req: Request, id: string, b: Body): Promise<
     // Asked last: the groups are in another database, and cannot be part of what follows.
     other = await present(env, g);
   const lately = 'SELECT COUNT(*) FROM dream_sends WHERE account=? AND at>?',
-    here = 'garden=g.id AND gen=g.gen';
+    here = 'garden=g.id AND gen=g.gen',
+    // Those of a guest since their access began: not what someone else had said before.
+    theirs = guest ? 'AND since=gen' : '';
   if (other && gen === g.gen) {
     const [r] = await env.DB.batch([
       // All checked as it is written: closed, deleted, or an access over a moment before, nothing goes in.
@@ -114,7 +126,7 @@ export async function say(env: Env, req: Request, id: string, b: Body): Promise<
         SELECT g.id, g.gen, ?, e.id, g.said+1, ?, g.gen, 0, ?, ?, ? FROM ${LIVE} g JOIN dream_garden_entries e ON e.garden=g.id AND e.gen=g.gen
         WHERE g.id=? AND g.gen=? AND e.id=? AND e.deleted IS NULL AND e.closed=0 AND ${who}
           AND EXISTS (SELECT 1 FROM dream_garden_guests WHERE ${here} AND account=? AND ${ACCEPTED})
-          AND (SELECT COUNT(*) FROM dream_garden_messages WHERE ${here} AND entry=e.id AND guest=?) < ${GARDEN.messages}
+          AND (SELECT COUNT(*) FROM dream_garden_messages WHERE ${here} AND entry=e.id AND guest=? ${theirs}) < ${GARDEN.messages}
           AND ${room(data.length, 'g.whose')}
           AND (${lately}) < ${LIMITS.messagesMinute} AND (${lately}) < ${LIMITS.messagesDay}
         ON CONFLICT DO NOTHING`).bind(
@@ -149,7 +161,7 @@ export async function say(env: Env, req: Request, id: string, b: Body): Promise<
   if (there && there.entry === entry && !!there.guest === guest && out(there.data) === x.data) return json({ ok: true });
   if (there || gen !== g.gen) fail(409, 'garden.changed');
   const e =
-    await env.DB.prepare(`SELECT closed, (SELECT COUNT(*) FROM dream_garden_messages WHERE garden=?1 AND gen=?2 AND entry=?3 AND guest=?4) n
+    await env.DB.prepare(`SELECT closed, (SELECT COUNT(*) FROM dream_garden_messages WHERE garden=?1 AND gen=?2 AND entry=?3 AND guest=?4 ${theirs}) n
     FROM dream_garden_entries WHERE garden=?1 AND gen=?2 AND id=?3 AND deleted IS NULL`)
       .bind(id, gen, entry, Number(guest))
       .first<{ closed: number; n: number }>();
@@ -341,14 +353,14 @@ export async function rotateMessages(env: Env, req: Request, id: string, b: Body
       return { id: gardenId(m.id), data: sealedText(m.data, GARDEN.messageBytes) };
     });
   if (!messages.length) bad();
-  // As big: a change of key adds nothing.
+  // Its size may change: whoever wrote it may have sealed it another way. What bounds each of them is above.
   const r = await env.DB.prepare(`WITH x(id, data) AS (VALUES ${messages.map(() => '(?,?)').join(',')})
     INSERT INTO dream_garden_messages (garden, gen, id, entry, pos, guest, since, how, created, bytes, data)
     SELECT m.garden, m.gen+1, m.id, m.entry, m.pos, m.guest, m.since, m.how, m.created, length(x.data), x.data
     FROM x JOIN dream_garden_messages m ON m.id=x.id JOIN dream_gardens g ON g.id=m.garden AND g.gen=m.gen
-    WHERE g.id=? AND g.rotation=? AND length(x.data)<=m.bytes
+    WHERE g.id=? AND g.rotation=?
       AND EXISTS (SELECT 1 FROM dream_garden_entries e WHERE e.garden=m.garden AND e.gen=m.gen+1 AND e.id=m.entry)
-    ON CONFLICT (garden, gen, id) DO UPDATE SET data=excluded.data`)
+    ON CONFLICT (garden, gen, id) DO UPDATE SET bytes=excluded.bytes, data=excluded.data`)
     .bind(...messages.flatMap(m => [m.id, m.data]), g.id, rotation)
     .run();
   if (r.meta.changes !== messages.length) fail(409, 'garden.changed');

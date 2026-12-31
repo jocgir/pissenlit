@@ -3,15 +3,18 @@
 // handed over.
 //
 // The file: « PLGARDEN » · the header's length (4 bytes) · the header (JSON: the keys as the server keeps them, the index,
-// the ids and sizes) · the entries and the photos, one after the other. Nothing in it is in clear but ids, sizes and times.
+// the ids and sizes) · the entries and the photos, one after the other · the messages of their discussions, when there are any:
+// a list like the server's, each encrypted (format 2; without any, format 1 as before). Nothing in it is in clear but ids, sizes,
+// times, and whether each message is its owner's or a guest's.
 // With several locked categories: « PLGARDNS » · a header's length · the header (their sizes) · such a file for each, the root
 // first. Those after it have no passphrase in theirs: their master key is encrypted by the root's.
-import { GARDEN, isGardenId, type GardenView, type PassSlot } from '../../../shared/garden.ts';
+import { GARDEN, isGardenId, type GardenView, type PassSlot, type SealedMessage } from '../../../shared/garden.ts';
 import type { Drawing } from '../../../shared/dream.ts';
 import { b64, mark, newId, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
 import { ageless, type Content, same, shotsOf, unplaced, type Shot } from './content.ts';
 import type { Ring } from './ring.ts';
-import { masterOf, openEntries, type Entry, type Garden, type Index, type Secret } from './vault.ts';
+import { openAll } from './said.ts';
+import { Damaged, masterOf, openEntries, type Entry, type Garden, type Heard, type Index, type Secret } from './vault.ts';
 
 const MAGIC = 'PLGARDEN',
   SEVERAL = 'PLGARDNS';
@@ -19,8 +22,10 @@ interface Part {
   id: string;
   size: number;
 }
+/** 2 with messages: a page that does not know them says that it cannot read the file, rather than leave them out. */
+type Format = 1 | 2;
 interface Header {
-  format: 1;
+  format: Format;
   made: string;
   id: string;
   gen: number;
@@ -33,6 +38,8 @@ interface Header {
   index: string;
   entries: (Part & { version: number })[];
   photos: Part[];
+  /** The size of what holds the messages, after everything else. */
+  talk?: number;
 }
 /** Not a backup, or a part of one. */
 export class NotBackup extends Error {}
@@ -50,7 +57,8 @@ export async function makeBackup(ring: Pick<Ring, 'root' | 'others' | 'broken' |
   // One made on another device since.
   await ring.read();
   const { others, broken } = ring;
-  const first = await copyOf(root, { pass: v.pass, recovery: v.recovery });
+  const { file: first, format } = await copyOf(root, { pass: v.pass, recovery: v.recovery });
+  let highest = format;
   const rings = (await root.rings()).others,
     files = [first];
   if (rings.length !== others.length + broken) throw Object.assign(new Error(), { code: 'garden.changed' });
@@ -58,16 +66,22 @@ export async function makeBackup(ring: Pick<Ring, 'root' | 'others' | 'broken' |
   for (const g of others) {
     const ring = rings.find(o => o.id === g.id)?.ring;
     if (!ring) throw Object.assign(new Error(), { code: 'garden.changed' });
-    files.push(await copyOf(g, { ring }));
+    const { file, format } = await copyOf(g, { ring });
+    files.push(file);
+    if (format > highest) highest = format;
   }
-  return framed(SEVERAL, { format: 1, sizes: files.map(f => f.size) }, files);
+  return framed(SEVERAL, { format: highest, sizes: files.map(f => f.size) }, files);
 }
-async function copyOf(g: Garden, keys: Pick<Header, 'pass' | 'recovery' | 'ring'>): Promise<Blob> {
+async function copyOf(g: Garden, keys: Pick<Header, 'pass' | 'recovery' | 'ring'>): Promise<{ file: Blob; format: Format }> {
   // The bin stays behind: a backup is of what the garden shows.
   const { dataKey, index, entries, photos } = await g.sealedCopy(),
-    kept = entries.map(e => ({ ...e, data: unb64(e.data) }));
+    kept = entries.map(e => ({ ...e, data: unb64(e.data) })),
+    { gen, messages } = await g.sealedTalk(new Set(kept.map(e => e.id)));
+  // Under another data key than the entries, they would not open.
+  if (gen !== index.gen) throw Object.assign(new Error(), { code: 'garden.changed' });
+  const talk = messages.length ? new TextEncoder().encode(JSON.stringify(messages)) : null;
   const header: Header = {
-    format: 1,
+    format: talk ? 2 : 1,
     made: new Date().toISOString(),
     id: g.id,
     gen: index.gen,
@@ -77,8 +91,12 @@ async function copyOf(g: Garden, keys: Pick<Header, 'pass' | 'recovery' | 'ring'
     index: index.index,
     entries: kept.map(e => ({ id: e.id, version: e.version, size: e.data.length })),
     photos: photos.map(p => ({ id: p.id, size: p.data.length })),
+    ...(talk ? { talk: talk.length } : {}),
   };
-  return framed(MAGIC, header, [...kept.map(e => e.data), ...photos.map(p => p.data)]);
+  return {
+    file: framed(MAGIC, header, [...kept.map(e => e.data), ...photos.map(p => p.data), ...(talk ? [talk] : [])]),
+    format: header.format,
+  };
 }
 
 export interface Backup {
@@ -90,7 +108,9 @@ export interface Backup {
   /** The other locked categories of the file. */
   others: Backup[];
   entries: Entry[];
-  /** What is damaged in the file: entries, or their index. */
+  /** By entry, what was said of it. */
+  talk: Map<string, Heard[]>;
+  /** What is damaged in the file: entries, messages, or the index. */
   lost: number;
   /** Says which entry this is, and which state of it: its bytes. */
   mark(id: string): string;
@@ -125,10 +145,11 @@ async function headOf<T>(file: Blob, magic: string): Promise<{ head: T; at: numb
 }
 /** Opens a backup and checks its entries; each photo is checked when it is read. */
 export async function openBackup(file: Blob, s: Secret): Promise<Backup> {
-  const several = await headOf<{ format: 1; sizes: number[] }>(file, SEVERAL),
+  const several = await headOf<{ format: Format; sizes: number[] }>(file, SEVERAL),
     { sizes, format } = several?.head ?? { sizes: [file.size], format: 1 };
   let at = several?.at ?? 0;
-  if (format !== 1 || !Array.isArray(sizes) || !sizes.length || !sizes.every(n => Number.isSafeInteger(n) && n > 0)) bad();
+  if ((format !== 1 && format !== 2) || !Array.isArray(sizes) || !sizes.length || !sizes.every(n => Number.isSafeInteger(n) && n > 0))
+    bad();
   if (at + sizes.reduce((a, b) => a + b, 0) !== file.size) bad();
   const [first, ...rest] = sizes.map(n => file.slice(at, (at += n)));
   let root: { id: string; key: CryptoKey } | undefined;
@@ -161,14 +182,17 @@ async function openOne(file: Blob, masterFor: (head: Header) => Promise<CryptoKe
   const { head, at: start } = (await headOf<Header>(file, MAGIC)) ?? bad();
   const parts = (x: unknown): x is Part[] =>
     Array.isArray(x) && x.every(p => isGardenId(p?.id) && Number.isSafeInteger(p.size) && p.size > 0 && p.size <= GARDEN.photoBytes);
-  if (head?.format !== 1 || !isGardenId(head.id) || !parts(head.entries) || !parts(head.photos)) bad();
+  const { format, talk: size = 0 } = head ?? {};
+  if ((format !== 1 && format !== 2) || !Number.isSafeInteger(size) || size < 0) bad();
+  if (!isGardenId(head.id) || !parts(head.entries) || !parts(head.photos)) bad();
   let at = start;
   const place = new Map<string, Blob>();
   for (const p of [...head.entries, ...head.photos]) {
     place.set(p.id, file.slice(at, at + p.size));
     at += p.size;
   }
-  if (at !== file.size) bad();
+  const words = file.slice(at, at + size);
+  if (at + size !== file.size) bad();
   const master = await masterFor(head),
     key = await useDataKey(await unseal(master, ['data', head.id, head.gen], unb64(head.dataKey))),
     sealed = await Promise.all(head.entries.map(async e => ({ id: e.id, version: e.version, data: await read(place.get(e.id)!) }))),
@@ -185,6 +209,7 @@ async function openOne(file: Blob, masterFor: (head: Header) => Promise<CryptoKe
     noIndex = 1;
   }
   const { entries, lost } = await openEntries(key, master, head.id, head.gen, { live: index, bin: {} }, sealed);
+  const { talk, mute } = await talkIn(words, key, head);
   return {
     made: head.made,
     origin: head.id,
@@ -192,7 +217,8 @@ async function openOne(file: Blob, masterFor: (head: Header) => Promise<CryptoKe
     drawing,
     others: [],
     entries,
-    lost: lost.length + noIndex,
+    talk,
+    lost: lost.length + noIndex + mute,
     mark: id => marks.get(id) ?? '',
     photo: async id => {
       const b = place.get(id);
@@ -202,12 +228,31 @@ async function openOne(file: Blob, masterFor: (head: Header) => Promise<CryptoKe
   };
 }
 
+/** The messages of a file, by entry, in order; and how many do not open. */
+async function talkIn(file: Blob, key: CryptoKey, head: Header): Promise<{ talk: Backup['talk']; mute: number }> {
+  const talk: Backup['talk'] = new Map();
+  if (!file.size) return { talk, mute: 0 };
+  let all: unknown;
+  try {
+    all = JSON.parse(await file.text());
+  } catch {}
+  if (!Array.isArray(all)) return { talk, mute: 1 };
+  const there = new Set(head.entries.map(e => e.id)),
+    good = all.filter(
+      (m): m is SealedMessage => isGardenId(m?.id) && there.has(m.entry) && Number.isSafeInteger(m.pos) && typeof m.data === 'string',
+    ),
+    { said } = await openAll(key, head.id, head.gen, good);
+  for (const { id, entry, guest, text, at } of said.sort((a, b) => a.pos - b.pos))
+    talk.set(entry, [...(talk.get(entry) ?? []), { from: id, guest, text, at }]);
+  return { talk, mute: all.length - said.length };
+}
+
 /** What an entry says, but for where it stands and where it comes from; its photos by what they are of, without their ids. */
 const saying = (c: Content): Content => ({ ...unplaced(c), photos: [], memoryPhotos: [], timed: {}, credits: {}, origin: undefined });
 const about = (c: Content): string => JSON.stringify(shotsOf(c).map(({ is: _, ...of }) => of));
-/** Whether an entry put back before, from another backup of the same one, is this one: only its place changed in between. */
-async function again(g: Garden, b: Backup, e: Entry, from: string): Promise<boolean> {
-  for (const { content: c } of g.entries.values()) {
+/** The entry put back before from another backup of the same one, when it is this one: only its place changed in between. */
+async function again(g: Garden, b: Backup, e: Entry, from: string): Promise<string | undefined> {
+  for (const { id, content: c } of g.entries.values()) {
     if (
       !c.origin?.startsWith(from) ||
       c.origin.includes('/without/') ||
@@ -218,40 +263,44 @@ async function again(g: Garden, b: Backup, e: Entry, from: string): Promise<bool
     try {
       let n = 0;
       while (n < c.photos.length && b64(await g.photo(c.photos[n])) === b64(await b.photo(e.content.photos[n]))) n++;
-      if (n === c.photos.length) return true;
+      if (n === c.photos.length) return id;
     } catch (x) {
       // One of them does not open: not known to be the same.
       if (!(x instanceof Unopened)) throw x;
     }
   }
-  return false;
+  return undefined;
 }
+/** Why messages cannot be there, whatever is done again: the rest still comes back. */
+const NEVER = ['talk.full', 'garden.talkFull'];
 
 /**
  * Puts back what a garden no longer has, and only adds: an entry changed since the backup stays as it is, and the one of the
- * backup comes beside it. Done again (or again after it stopped halfway), it adds nothing twice.
+ * backup comes beside it. Done again (or again after it stopped halfway), it adds nothing twice. The messages come back with
+ * their entries, those of an entry that is still there too; not when `talk` is false. `unsaid`: how many could not.
  */
 export async function restoreBackup(
   g: Garden,
   b: Backup,
   progress: (done: number, total: number) => void = () => {},
-): Promise<{ added: number; kept: number; damaged: number }> {
+  talk = true,
+): Promise<Restored> {
   let added = 0,
     kept = 0,
-    damaged = b.lost;
+    damaged = b.lost,
+    unsaid = 0;
   await g.load();
-  const origins = new Set([...g.entries.values()].map(e => e.content.origin));
+  const origins = new Map([...g.entries.values()].map(e => [e.content.origin, e.id]));
   for (const [i, e] of b.entries.entries()) {
     const whole = e.content.origin ?? `${b.origin}/${e.id}/${e.version}/${b.mark(e.id)}`,
       own = b.origin === g.id ? g.entries.get(e.id) : undefined;
     // A version's number says little: an older garden went on from there with other words, and one only put elsewhere among the
     // priorities, or whose years were worked out again since, is the same one.
-    if (
-      (own && same(unplaced(ageless(own.content)), unplaced(ageless(e.content)))) ||
-      origins.has(whole) ||
-      (await again(g, b, e, whole.split('/').slice(0, 2).join('/') + '/'))
-    )
-      kept++;
+    let at =
+      own && same(unplaced(ageless(own.content)), unplaced(ageless(e.content)))
+        ? own.id
+        : (origins.get(whole) ?? (await again(g, b, e, whole.split('/').slice(0, 2).join('/') + '/')));
+    if (at) kept++;
     else {
       const photos: Shot[] = [],
         missing: string[] = [];
@@ -265,12 +314,13 @@ export async function restoreBackup(
         }
       // Without some of its photos, it stands for that only: another copy may still bring them.
       const origin = missing.length ? `${whole}/without/${missing.join()}` : whole;
-      if (origins.has(origin)) kept++;
+      at = origins.get(origin);
+      if (at) kept++;
       else {
         const { rank } = e.content,
           // Beside the one it was, never at the very same place.
           taken = !!rank && [...g.entries.values()].some(x => x.content.rank === rank);
-        await g.save(
+        at = await g.save(
           null,
           0,
           { ...e.content, oddsShown: undefined, origin, ...(taken ? { rank: rank + newId().slice(0, 4) } : {}) },
@@ -279,12 +329,39 @@ export async function restoreBackup(
         added++;
       }
     }
+    const all = (talk && b.talk.get(e.id)) || [];
+    if (all.length)
+      try {
+        await g.bringSaid(at, { backup: b.origin }, all);
+      } catch (x) {
+        if (!(x instanceof Damaged) && !NEVER.includes((x as { code?: string }).code ?? '')) throw x;
+        unsaid += all.length;
+      }
     progress(i + 1, b.entries.length);
   }
   if (b.name && !g.name) await g.describe({ name: b.name, drawing: b.drawing });
-  return { added, kept, damaged };
+  return { added, kept, damaged, unsaid };
 }
 
+interface Restored {
+  added: number;
+  kept: number;
+  damaged: number;
+  unsaid: number;
+}
+/** Which locked category here is the one a file holds. */
+const placeOf = ({ every }: Ring, { origin }: Backup): Garden | undefined =>
+  every.find(g => g.id === origin) ?? every.find(g => g.about.origin === origin);
+/** Who would read the messages of a file, or could once they accept, where they come back; empty for nobody. */
+export async function whoReads(ring: Ring, b: Backup): Promise<string> {
+  await ring.read();
+  const names = [b, ...b.others].flatMap(x => {
+    const g = x.talk.size ? placeOf(ring, x) : undefined,
+      u = g && ring.guests.get(g.id);
+    return u && u.state !== 'ended' ? [ring.nameOf(g.id, u) || '?'] : [];
+  });
+  return [...new Set(names)].join(', ');
+}
 /**
  * Puts back all that a file holds: each locked category in the one it was, else in a new one. The file's root goes in this one
  * when that is empty, says nothing and is open to nobody: never beside other dreams that someone else may read. Done again, it
@@ -294,8 +371,9 @@ export async function restoreAll(
   ring: Ring,
   b: Backup,
   progress: (done: number, total: number) => void = () => {},
-): Promise<{ added: number; kept: number; damaged: number }> {
-  const sum = { added: 0, kept: 0, damaged: 0 },
+  talk = true,
+): Promise<Restored> {
+  const sum = { added: 0, kept: 0, damaged: 0, unsaid: 0 },
     all = [b, ...b.others],
     total = all.reduce((n, x) => n + x.entries.length, 0);
   let done = 0;
@@ -305,13 +383,13 @@ export async function restoreAll(
       alone = x === b && !(await root.rings()).guest,
       // Put back in the root by a page from before, which did not write it there.
       before = alone && [...root.entries.values()].some(e => e.content.origin?.startsWith(x.origin + '/')),
-      there = ring.every.find(g => g.id === x.origin) ?? ring.every.find(g => g.about.origin === x.origin) ?? (before ? root : undefined),
+      there = placeOf(ring, x) ?? (before ? root : undefined),
       free = alone && !root.entries.size && !root.name && !root.about.origin,
       g = there ?? (free ? root : await ring.add({ name: x.name, drawing: x.drawing, origin: x.origin }));
     if (!there && free) await root.describe({ origin: x.origin });
-    const r = await restoreBackup(g, x, n => progress(done + n, total));
+    const r = await restoreBackup(g, x, n => progress(done + n, total), talk);
     done += x.entries.length;
-    for (const k of ['added', 'kept', 'damaged'] as const) sum[k] += r[k];
+    for (const k of ['added', 'kept', 'damaged', 'unsaid'] as const) sum[k] += r[k];
     // It holds something again.
     if (g === ring.root && r.added) await ring.stand(true);
   }

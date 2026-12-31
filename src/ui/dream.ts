@@ -12,6 +12,7 @@ import { refused, writes } from './api.ts';
 import { decryptOf, garden, holder, mine, onClose, whoOf } from './garden/open.ts';
 import { dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
+import { bindLockedTalk } from './garden/talk.ts';
 import { h, tx } from './lang.ts';
 import { discard } from './inbox.ts';
 import { bindInPlace, editable, editing, letGo, unsaved } from './inplace.ts';
@@ -407,7 +408,8 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       void turn(dream ? { ...d, times: [] } : d, shown(d));
       if (own) arrange($('#arrange'), d, shown(d), arranged);
     };
-  bindTalk(p, d, list);
+  if (secret) bindLockedTalk(p, d);
+  else bindTalk(p, d, list);
   const here = location.hash;
   /** Turns to the photos of a time; `add`: then asks for more of them. */
   const turnTo = (id: string, add = false): void => {

@@ -27,6 +27,17 @@ export interface Heard extends Words {
   from: string;
   guest: 0 | 1;
 }
+/** The discussion of an entry at one moment, to go elsewhere with it. */
+export interface Leaving {
+  messages: Heard[];
+  /** The ids of those that do not open: they cannot be copied. */
+  mute: string[];
+  /** The pos of the last one of either; 0 for none. Something said later is after it. */
+  last: number;
+  closed: boolean;
+}
+/** Someone is invited where there are messages, and the owner was not told that they will read them. */
+export class Untold extends Error {}
 /** Messages that do not open: they stay in the way of a change of data key until their owner gives them up, by their ids. */
 export class Unheard extends Error {
   ids: string[];
@@ -54,7 +65,7 @@ export async function openSaid(key: CryptoKey, garden: string, gen: number, m: S
   const { id, entry, pos, guest, since, how } = m;
   let x: Partial<Words> | null;
   try {
-    x = await unsealJson<Partial<Words> | null>(key, placeOf(garden, gen, m), unb64(m.data));
+    x = await unsealJson<Partial<Words> | null>(key, placeOf(garden, gen, m), unb64(m.data), true);
   } catch {
     throw new Unopened();
   }

@@ -14,7 +14,7 @@ import { askDoor, startWith } from './door.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
 import { Half, moveIn, moveOut, placeOf, saveOrder, withGarden } from './source.ts';
-import { acceptLoss, lossAccepted, messagesOf } from './talk-loss.ts';
+import { acceptLast, acceptLoss, endAccess, keepTalk, lastAccepted, losing, lossAccepted, messagesOf, saidIn } from './talk-loss.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
 
@@ -120,7 +120,7 @@ async function empty(g: Garden, say: Say, on: () => boolean): Promise<Left> {
     };
   if (g === all.root) {
     // It still opens the others: whoever could read it no longer can.
-    if ((await all.root.rings()).guest) await all.changing(g, null, () => g.endAccess());
+    if ((await all.root.rings()).guest) await all.changing(g, null, () => endAccess(g));
     await g.describe({ leaving: null, name: null, drawing: null });
     if (g.entries.size) return back();
     await all.stand(false);
@@ -197,13 +197,22 @@ export async function goOn(g: Garden): Promise<void> {
   const name = nameOf(g);
   if (g.about.from) {
     // Begun on another day, or something was said since.
-    const more = held(await now(), g.about.from).filter(d => !lossAccepted(d));
-    if (more.length) {
-      if (!(await sure(tx('cat.lockOf', { name }), lossNotice(more), 'cat.goOn'))) return void (await redraw());
-      acceptLoss(more);
+    const more = held(await now(), g.about.from).filter(d => !lossAccepted(d)),
+      lost = await during(() => losing(more, g));
+    if (lost.length) {
+      if (!(await sure(tx('cat.lockOf', { name }), lossNotice(lost), 'cat.goOn'))) return void (await redraw());
+      acceptLoss(lost);
     }
     await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on), tx('cat.lockDone'));
-  } else await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));
+  } else {
+    await during(() => g.loadTalk());
+    const more = [...g.entries.keys()].filter(id => !lastAccepted(id, g.talkOf(id)));
+    if (more.length) {
+      if (!(await sure(tx('cat.unlockOf', { name }), outNotice(g, more), 'cat.goOn'))) return void (await redraw());
+      for (const id of more) acceptLast(id, g.talkOf(id));
+    }
+    await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));
+  }
 }
 
 /** A question in a dialog; true for yes. `inner`: HTML. `grave`: it names what is in the garden, and « Cancel » is what Enter does. */
@@ -235,18 +244,28 @@ export function sure(title: string, inner: string, yes: MessageKey, grave = fals
 
 /** How many messages go with these dreams; empty without any. */
 const lossNotice = (ds: Dream[]): string => (messagesOf(ds) ? `<p class="notice mt">${h('talk.lossAsk', { n: messagesOf(ds) })}</p>` : '');
+/** The same for those that go out of a locked category; HTML. */
+const outNotice = (g: Garden, ids: Iterable<string>): string => {
+  const n = saidIn(g, ids);
+  return n ? `<p class="notice mt">${h('cat.unlockTalk', { n })}</p>` : '';
+};
 /** Locks a category in clear, once its owner has read what it means. The first one: the garden is made with it. */
 export async function lockCategory(c: CategoryView, list: ListView): Promise<void> {
   const name = nameIn(list, c.id),
     drawing = isCategory(c.id) ? DRAWN[c.id][0] : c.drawing!,
-    ds = held(await now(), c.id);
+    ds = held(await now(), c.id),
+    // Begun before, and stopped: someone may have been given access to it since.
+    there = ring()?.every.find(x => x.about.from === c.id),
+    lost = await during(() => losing(ds, there)),
+    kept = ds.filter(d => d.own?.talk && !lost.includes(d));
   const yes = await sure(
     tx('cat.lockOf', { name }),
-    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${lossNotice(ds)}<p class="notice mt">${h('cat.lockWarn')}</p>`,
+    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${kept.length ? `<p class="mt">${h('cat.lockTalk', { n: messagesOf(kept) })}</p>` : ''}${lossNotice(lost)}<p class="notice mt">${h('cat.lockWarn')}</p>`,
     'cat.lock',
   );
   if (!yes) return;
-  acceptLoss(ds);
+  acceptLoss(lost);
+  keepTalk(kept.map(d => d.id));
   const about = { name, drawing, from: c.id };
   const begin = async (g: Garden): Promise<void> => {
     await beside(catOf(g), c.id);
@@ -255,8 +274,8 @@ export async function lockCategory(c: CategoryView, list: ListView): Promise<voi
   if (!list.own?.garden) return startWith(about, begin);
   if (!(await askDoor())) return;
   // Begun before, and stopped.
-  const there = ring()!.every.find(x => x.about.from === c.id);
-  if (there) await goOn(there);
+  const begun = ring()!.every.find(x => x.about.from === c.id);
+  if (begun) await goOn(begun);
   else await begin(await addLocked(about));
 }
 /** Makes a locked category, once the garden is open. */
@@ -270,12 +289,15 @@ export async function addLocked(about: About): Promise<Garden> {
 export async function unlockCategory(g: Garden): Promise<void> {
   const name = nameOf(g),
     who = whoOf(g);
+  await during(() => g.loadTalk());
+  const talks = new Map([...g.entries.keys()].map(id => [id, g.talkOf(id)]));
   const yes = await sure(
     tx('cat.unlockOf', { name }),
-    `<p class="notice mt">${h('cat.unlockAsk', { n: g.entries.size })}</p>${who ? `<p class="mt">${h('cat.unlockGuest', { name: who })}</p>` : ''}<p class="mt">${h('cat.unlockBin', { days: GARDEN.binDays })}</p>`,
+    `<p class="notice mt">${h('cat.unlockAsk', { n: g.entries.size })}</p>${outNotice(g, talks.keys())}${who ? `<p class="mt">${h('cat.unlockGuest', { name: who })}</p>` : ''}<p class="mt">${h('cat.unlockBin', { days: GARDEN.binDays })}</p>`,
     'cat.unlock',
   );
   if (!yes || !isOpen(g)) return;
+  for (const [id, talk] of talks) acceptLast(id, talk);
   // While it is on its way, the page says nothing more of it.
   if (!g.about.leaving) await during(() => g.describe({ from: null }));
   await watched(g, tx('cat.unlockOf', { name }), (say, on) => empty(g, say, on), tx('cat.unlockDone'));

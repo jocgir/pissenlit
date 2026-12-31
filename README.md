@@ -150,9 +150,11 @@ are in [server/talk.ts](server/talk.ts), tested in [test/talk.test.mjs](test/tal
 | brought back | as it was |
 | erased for good | erased with it |
 | done | goes on |
-| moved into a locked category | erased for good, once its owner has been told how many messages go. The server refuses to erase the readable dream if one came since. One already in the bin keeps its messages, readable, until it is erased |
+| moved into a locked category | encrypted with it, when all its messages are from its owner or from whoever the category is open to; otherwise erased for good, once its owner has been told how many messages go. The server refuses to erase the readable dream if one came since. One already in the bin keeps its messages, readable, until it is erased |
+| moved out of a locked category | stays encrypted with the original, in the bin, then is erased with it, once its owner has been told how many messages go: it never becomes readable |
 
-The texts are not encrypted in the database: whoever administers it can read them. The garden's are.
+The texts are not encrypted in the database: whoever administers it can read them. The garden's are: see « The discussion of a
+locked dream », below.
 
 ## The garden
 
@@ -178,13 +180,16 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
 - **Locking a category** moves its dreams in one by one, as below, then the category in clear goes away; unlocking does the
   opposite, and its dreams come back private. Stopped halfway, each dream is whole on one side, and the category's page
   offers to go on ([src/ui/garden/convert.ts](src/ui/garden/convert.ts)). What is in the bin does not move: readable dreams
-  stay readable there, encrypted ones stay encrypted.
+  stay readable there, encrypted ones stay encrypted. The question says how many discussion messages come along, and how many
+  are lost.
 - **A dream moved into it** is encrypted, saved, read again and compared; only then is the readable one erased, for good. A
   backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
+  Before any move to a category that someone else reads, or will once they accept their invitation, the question names them.
 
 It never appears in the sharing, the secret link or the text copy. In « See as… », what is open to someone is shown only while
 the garden is open, drawn on the device from the very function that draws the guest's page
-([src/ui/garden/seen-by.ts](src/ui/garden/seen-by.ts)): without the journal nor the priorities. The person is recognized by the
+([src/ui/garden/seen-by.ts](src/ui/garden/seen-by.ts)): without the journal nor the priorities, and with the
+discussion as they read it, where nothing can be done. The person is recognized by the
 ids of their places in the groups, never by a name; one invited by an address is not recognized, and that is said. Closed, one line,
 the same for everyone, says that there may be more to see; none when the garden is hidden from the list. Everything in one of its dreams (title,
 text, since when, status, steps, journal, memory, credits, photos, priority, likelihood) is encrypted by the browser, with WebCrypto, before it
@@ -227,7 +232,7 @@ is sent.
   a later one: nothing is written over it until its owner accepts it.
 - **One other person** may read each one. The page offers the owner's partner by name, as the groups' organizers declared
   them; that access also ends when they are no longer in a group together. It names nobody else of the groups: anyone else is
-  invited by an e-mail address, read again before going on, needs no group, and reads until the owner ends it. Only an account
+  invited by an e-mail address, read again before going on, needs no group, and reads, and writes in the discussions, until the owner ends it. Only an account
   that has confirmed that address can accept. A couple that changes later neither gives nor ends an access.
   - The owner gives them a link, or shows its QR code, by another way than Pissenlit: « Send the link » opens the owner's own
     mail or messages. It holds a code that opens the data key once, for seven days. It is after the address's `#`, so the
@@ -247,8 +252,29 @@ is sent.
     server nor its size tells. Likewise, when they show their priorities, each dream's position is in the encrypted index, always
     four characters, blank when nothing is shown; that choice goes off with the access. They could tell that an entry was written again, not why. Ending the access cuts them off at once,
     then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
+- **The discussion of a locked dream** is that of any shared dream, between the owner and the guest
+  ([src/ui/garden/talk.ts](src/ui/garden/talk.ts), [server/garden-talk.ts](server/garden-talk.ts)). Each writes, and erases
+  their own messages; the owner erases any one and closes it. While nobody else has access it is not shown, except to the owner
+  if messages remain. 300 messages for each person in a dream.
+  - Each message is encrypted by the data key, bound to its category, its dream, its author and the key it was written under
+    ([src/ui/garden/said.ts](src/ui/garden/said.ts)). What is being typed waits in the page's memory, encrypted as soon as the
+    garden closes, never in the browser's storage. With the garden closed, nothing tells that something is new.
+  - What the server knows of a message: that it exists, on which entry, whether it is the owner's or the guest's, the time, its
+    size by whole kilobytes. It also knows that a discussion is closed, and when someone marks messages as read, not which.
+    When a dream moves with its messages, it sees where they come from, and does not keep it.
+  - Someone new reads what was said before: the owner is told how many messages there are before inviting. The messages of
+    someone who no longer has access stay, signed « Someone who had access before », never by the next one's name. A message that
+    was copied, with its dream or from a backup, says so.
+  - A message that does not open is told of, never hidden. It keeps the key from changing at the end of an access, and its
+    dream from moving with its discussion, until the owner accepts to erase it. The access itself is cut off at once.
+  - **Its limits.** Both people hold the same data key; the server alone tells whose a message is. With the server's help,
+    either could therefore pass one off as the other's. Alone, the owner can change what the guest is shown to have written, since it
+    is the owner's page that encrypts everything again when the key changes; the guest cannot do the same. The server can hide a
+    message, change their order, or give back an erased one until the key next changes.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
-  for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.
+  for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing. It holds
+  the discussions; when someone else would read them where they come back, the page names them and asks first. A copy with messages
+  does not open in a page from before the locked discussions.
 - **It closes** after fifteen minutes without a gesture, on screen or not (5, 30, 60, or only when the app is closed, by
   choice on each device), or when the page is left. Keys and texts are only ever in the page's memory.
 - **A page of an older version** left open can read it and change nothing: it would drop what it does not know.

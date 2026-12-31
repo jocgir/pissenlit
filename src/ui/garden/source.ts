@@ -2,7 +2,19 @@
 // any dream (store.ts sends here what is the garden's). Nothing here is sent in clear, but what leaves the garden on purpose.
 import { imageType } from '../../../shared/image.ts';
 import { readyAnyhow } from '../photo.ts';
-import type { CategoryView, Deleted, Dream, DreamInput, EraseInput, ListView, Photo, Step, Time, TimeInput } from '../../../shared/api.ts';
+import type {
+  CategoryView,
+  Deleted,
+  Dream,
+  DreamInput,
+  EraseInput,
+  ListView,
+  Photo,
+  Step,
+  TalkView,
+  Time,
+  TimeInput,
+} from '../../../shared/api.ts';
 import {
   compareRanks,
   FIRST,
@@ -23,7 +35,7 @@ import {
 import { clip, safeUrl } from '../../../shared/text.ts';
 import { api, upload } from '../api.ts';
 import { aged } from '../birth.ts';
-import { dropDraft } from '../drafts.ts';
+import { dropDraft, readDraft } from '../drafts.ts';
 import { tx } from '../lang.ts';
 import { photosOf, today } from '../words.ts';
 import { ageless, clean, forGuest, shotsOf, toldOf, type Again, type Content, type Credit, type Shot } from './content.ts';
@@ -33,11 +45,14 @@ import {
   catOf,
   decrypt,
   decrypted,
+  draftOf,
+  dropSecret,
   type Pic,
   garden,
   holder,
   isOpen,
   keepPicture,
+  keepSecret,
   mine,
   nameOf,
   ofCat,
@@ -46,8 +61,8 @@ import {
   said,
   shown,
 } from './open.ts';
-import { lossAccepted, lossOf } from './talk-loss.ts';
-import { Conflict, Damaged, unsure, type Entry, type Garden } from './vault.ts';
+import { lastAccepted, lossAccepted, lossOf } from './talk-loss.ts';
+import { Conflict, Damaged, unsure, type Entry, type Garden, type Heard, type Leaving } from './vault.ts';
 
 /** Another device changed the same thing of a dream (or deleted it: null) since it was read here. */
 export class Changed extends Error {
@@ -106,6 +121,8 @@ export function toDream({ id, content }: Entry, g: Garden, guest = !g.owner): Dr
     photos: photos(false),
     memoryPhotos: photos(true),
     created: c.created,
+    // For whoever is here, never on « See as… ».
+    ...(guest === !g.owner && g.hasTalk && g.talkOf(id).unread ? { unread: true } : {}),
     ...(!guest
       ? {
           own: {
@@ -468,7 +485,7 @@ export function sortPhotos(id: string, order: string[]): Promise<Dream> {
   const rank = (s: Shot): number => (order.includes(s.is as string) ? order.indexOf(s.is as string) : order.length);
   return withShots(id, l => l.sort((a, b) => rank(a) - rank(b)));
 }
-export const remove = (id: string): Promise<void> => doing(holder(id), g => g.remove(id, g.entries.get(id)?.version ?? 0));
+export const remove = (id: string): Promise<void> => doing(holder(id), g => g.remove(id, g.entries.get(id)?.version ?? 0, null));
 export const restore = (id: string): Promise<void> =>
   doing(holder(id), async g => {
     await g.restore(id);
@@ -546,14 +563,14 @@ function fromDream(d: Dream): Next {
 const at = (id: string): string => '/dreams/' + encodeURIComponent(id);
 /** My dreams in clear, as the server has them now. */
 const inClear = async (): Promise<Dream[]> => (await api<ListView>('GET', '/list')).dreams;
-/** Erases a dream in clear, only as it was read; true when it is gone. */
-async function erase(d: Dream): Promise<boolean> {
+/** Erases a dream in clear, only as it was read; true when it is gone. `talk`: its last message, lost or copied. */
+async function erase(d: Dream, talk = lossOf(d)): Promise<boolean> {
   const b: EraseInput = {
     updated: d.own!.updated,
     notes: d.own!.notes.map(n => n.id),
     photos: photosIn(d).map(p => p.id),
     times: others(d).map(t => t.id),
-    talk: lossOf(d),
+    talk,
   };
   try {
     await api('POST', at(d.id) + '/erase', b);
@@ -598,9 +615,41 @@ const words = (c: Content): string => {
 };
 const sayOf = (t: Again | Time): string => J([t.on, t.thanks, t.memory]);
 
+/** Said by the page itself: with a code, so that it is not taken for the absence of an answer. */
+const refused = (key: 'talk.lossNew' | 'garden.moveMute', params = {}): Error => Object.assign(new Error(tx(key, params)), { code: key });
+/** What was said of a dream in clear, to come along with it; null when its owner accepted to lose it, or nothing was. */
+async function comingWith(g: Garden, d: Dream): Promise<{ all: Heard[]; last: string | null; closed: boolean } | null> {
+  if (lossAccepted(d)) return null;
+  const { kept, messages, last } = await g.incoming({ dream: d.id });
+  // Someone else wrote since the question.
+  if (!kept) throw refused('talk.lossNew');
+  return {
+    all: messages.map(m => ({ from: m.id, guest: m.guest, text: m.text, at: m.created })),
+    last: last as string | null,
+    closed: (await api<TalkView>('GET', at(d.id) + '/talk')).closed,
+  };
+}
 /**
- * A dream goes into the garden: encrypted and saved, then read again from the server and compared, words and photos; only then
- * is the one in clear erased, for good. Stopped anywhere, one of the two is whole, and doing it again finishes it.
+ * The same for an entry, all read at one moment; `along` is false when its owner accepted to lose it. Back in clear (no `to`), no
+ * message ever goes along: what was not accepted stops it.
+ */
+async function leavingWith(from: Garden, id: string, to?: Garden): Promise<Leaving & { along: boolean }> {
+  const talk = await from.leaving(id);
+  if (lastAccepted(id, talk)) return { ...talk, along: false };
+  if (!to || !(await to.incoming({ garden: from.id, of: id })).kept) throw refused('talk.lossNew');
+  if (talk.mute.length) throw refused('garden.moveMute', { n: talk.mute.length });
+  return { ...talk, along: true };
+}
+/** A message being typed goes where its dream does, encrypted like the rest. */
+function typedToo(from: string, to: string): void {
+  const text = String(readDraft('talk:' + from)?.text ?? draftOf('page:' + from)?.fields.talk ?? '');
+  if (text) keepSecret('page:' + to, { fields: { talk: text }, files: [] });
+}
+
+/**
+ * A dream goes into the garden: encrypted and saved, then read again from the server and compared, words and photos, and its
+ * messages when they come along; only then is the one in clear erased, for good. Stopped anywhere, one of the two is whole, and
+ * doing it again finishes it.
  */
 export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Promise<Dream> =>
   doing(into, async g => {
@@ -608,8 +657,8 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
       const d = (await inClear()).find(x => x.id === id);
       if (!d) throw new Error(tx('dream.gone'));
       if (replaced(d, b)) throw new Changed(d);
-      if (!lossAccepted(d)) throw new Error(tx('talk.lossNew'));
-      const from = fromDream(d);
+      const talk = await comingWith(g, d),
+        from = fromDream(d);
       // Nothing of it may be cut short by what the garden makes sure of.
       const cut = (a: { source: string | null }, c?: Credit): boolean => a.source !== (c?.source ?? null);
       if (
@@ -627,14 +676,26 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         if (!r.ok) throw new Error(tx('common.serverDown'));
         shots.push({ ...s, is: new Uint8Array(await r.arrayBuffer()) });
       }
-      const made = await comeIn(g, what, shots);
+      const made = await comeIn(g, what, shots),
+        halfway = (e: unknown): Error => new Error(tx('garden.moveHalf', { why: said(e, 'garden.closed').message }));
+      if (talk)
+        try {
+          if (talk.all.length) await g.bringSaid(made.id, { dream: id }, talk.all);
+          if (talk.closed) await g.closeTalk(made.id, true);
+        } catch (e) {
+          // Without an answer, they may be there: done again, it goes on from here.
+          if (unsure(e) && !(e instanceof Damaged)) throw halfway(e);
+          await g.remove(made.id, made.version, null);
+          throw e;
+        }
       let gone: boolean;
       try {
-        gone = await erase(d);
+        gone = await erase(d, talk ? talk.last : lossOf(d));
       } catch (e) {
-        throw new Error(tx('garden.moveHalf', { why: (e as Error).message }));
+        throw halfway(e);
       }
       if (gone) {
+        typedToo(id, made.id);
         dropDraft(id);
         dropDraft('page:' + id);
         dropDraft('talk:' + id);
@@ -644,15 +705,28 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         for (const [n, s] of shots.entries()) keepPicture(g, made.content.photos[n], s.is as Bytes);
         return toDream(made, g);
       }
+      // Only its discussion changed: what was made is the same dream, and only the rest is done again.
+      const next = i < 3 && (await inClear()).find(x => x.id === id),
+        but = (x: Dream): string => J({ ...x, unread: null, own: { ...x.own, talk: null } });
+      if (next && but(next) === but(d)) {
+        const no = await comingWith(g, next).then(
+          () => null,
+          (e: unknown) => e,
+        );
+        if (!no) continue;
+        // What was said since cannot come along: its owner is asked again, and what was made does not stay beside it.
+        if (!unsure(no)) await g.remove(made.id, made.version, null);
+        throw no;
+      }
       // Changed on another device since it was read: what was made goes to the garden's bin, and it is done again.
-      await g.remove(made.id, made.version);
+      await g.remove(made.id, made.version, null);
       if (i === 3) throw new Changed(d);
     }
   });
 
 /**
  * An entry goes from one locked category to another, each with its own key and its own guest: encrypted and saved there, read
- * again, and only then does the first go, to the bin of the category it was in.
+ * again, with its messages when they come along, and only then does the first go, to the bin of the category it was in.
  */
 export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dream> =>
   doing(holder(id), async from => {
@@ -661,6 +735,8 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     if (!e || !to) throw new Changed(null);
     const is = toDream(e, from);
     if (replaced(is, b) || (base && clash(is, b, base))) throw new Changed(is);
+    // Before anything is made there.
+    await leavingWith(from, id, to);
     const shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
     // Another one may read it there: how likely it is, is shown again only if one says so. Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
@@ -670,18 +746,31 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
       shots,
     );
     try {
-      await from.remove(id, e.version);
+      for (let i = 1; ; i++) {
+        const { messages, along, last, closed } = await leavingWith(from, id, to);
+        if (along && messages.length) await to.bringSaid(made.id, { garden: from.id, of: id }, messages);
+        if (closed) await to.closeTalk(made.id, true);
+        try {
+          await from.remove(id, e.version, last);
+          break;
+        } catch (x) {
+          // Something was said meanwhile: it comes along too, or its owner is asked.
+          if (i === 3 || (x as { code?: string }).code !== 'garden.talkNew') throw x;
+        }
+      }
     } catch (x) {
       // Without an answer, it may be in the bin already.
       if (unsure(x) && !(x instanceof Conflict)) await from.load();
       if (!from.bin.has(id)) {
         // Changed since on another device, or not removed: it stays where it was, once.
-        await to.remove(made.id, made.version);
+        await to.remove(made.id, made.version, null);
         if (x instanceof Conflict) throw new Changed(x.theirs && toDream(x.theirs, from));
         throw x;
       }
     }
     if (!isOpen(to)) throw new Unopened();
+    typedToo(id, made.id);
+    dropSecret('page:' + id);
     for (const [n, s] of shots.entries()) keepPicture(to, made.content.photos[n], s.is as Bytes);
     return toDream(made, to);
   });
@@ -697,7 +786,7 @@ const outside = async (bytes: Bytes): Promise<Blob> => {
 };
 /**
  * An entry leaves the garden: a private dream is made with all of it, read again, and only then does the entry go, to the
- * garden's bin. Stopped before, what was made in clear is erased.
+ * garden's bin, with its messages: they never become readable. Stopped before, what was made in clear is erased.
  */
 export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream> =>
   doing(holder(id), async g => {
@@ -705,7 +794,8 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
     if (!e) throw new Changed(null);
     const was = toDream(e, g);
     if (replaced(was, b) || (base && clash(was, b, base))) throw new Changed(was);
-    const // Every field, so that all of it is as the server will keep it.
+    const { last } = await leavingWith(g, id),
+      // Every field, so that all of it is as the server will keep it.
       c = {
         ...patched(e.content, { ...was, times: undefined, category: undefined, custom: null, ...b }),
         oddsShown: undefined,
@@ -827,7 +917,7 @@ export const moveOut = (id: string, b: DreamInput, base?: Dream): Promise<Dream>
       if (!whole) throw new Error(tx('garden.outFailed'));
       d = is!;
       removing = true;
-      await g.remove(id, e.version);
+      await g.remove(id, e.version, last);
     } catch (x) {
       // Without an answer, the entry may be in the bin already. As long as it is not known, nothing is erased.
       if (removing && unsure(x) && !(x instanceof Conflict) && !(x instanceof Unopened))

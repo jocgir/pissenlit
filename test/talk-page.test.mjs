@@ -216,7 +216,7 @@ test('a dream with messages goes into a locked category only once its owner know
   await page('said.length = 0; save(); await until(() => said.length); await until(() => q(".dream")); await settled()');
   assert.ok((await page('return said[0]')).includes(fr('talk.lossAsk', { n: 3 })));
   assert.deepEqual(kept('Verrou'), []);
-  assert.equal(await page("return !!q('#talk')"), false);
+  assert.equal(await page("return q('#talk').hidden"), true);
   assert.equal(app.sql('DB', `SELECT id FROM dreams WHERE id='${D.Verrou}'`).length, 0);
 });
 

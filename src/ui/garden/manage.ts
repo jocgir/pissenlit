@@ -10,13 +10,14 @@ import { known, navLinks } from '../session.ts';
 import { longDate, today } from '../words.ts';
 import { GARDEN, type GardenGuest, type GuestView, type Whom } from '../../../shared/garden.ts';
 import { go, redraw } from '../nav.ts';
-import { makeBackup, NotBackup, openBackupWith, restoreAll } from './backup.ts';
+import { makeBackup, NotBackup, openBackupWith, restoreAll, whoReads } from './backup.ts';
 import { sure, unlockCategory } from './convert.ts';
 import { newCode } from './crypto.ts';
 import { drawDevices, nameDevice, words } from './device.ts';
 import { ask } from './passkey.ts';
 import { inviteLink } from '../invite.ts';
 import { toldOf } from './content.ts';
+import { endAccess } from './talk-loss.ts';
 import { qrPicture } from './qr.ts';
 import { revealBox } from './reveal.ts';
 import {
@@ -30,6 +31,7 @@ import {
   type Garden,
   type Secret,
   Unread,
+  Untold,
   unsure,
   type Wire,
 } from './vault.ts';
@@ -573,9 +575,16 @@ function drawBackup(): void {
   );
   $('#gBackup').onclick = e =>
     attempt(e.currentTarget as HTMLButtonElement, async () => {
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(await makeBackup(all, (await readGardens(wire)).mine));
-      if (all.broken) toast(tx('garden.backupWithout', { n: all.broken }), 10_000, true);
+      const a = document.createElement('a'),
+        file = await makeBackup(all, (await readGardens(wire)).mine);
+      for (const g of all.every) await g.loadTalk();
+      a.href = URL.createObjectURL(file);
+      // Said, never left out in silence.
+      const mute = all.every.reduce((n, g) => n + [...g.entries.keys()].reduce((m, id) => m + g.talkOf(id).mute.length, 0), 0),
+        without = [all.broken && tx('garden.backupWithout', { n: all.broken }), mute && tx('garden.backupMute', { n: mute })].filter(
+          Boolean,
+        );
+      if (without.length) toast(without.join(' '), 10_000, true);
       a.download = `pissenlit-${today()}.bin`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
@@ -610,19 +619,27 @@ function drawRestore(): void {
           throw e instanceof NotBackup ? new Error(tx('garden.notBackup')) : e;
         });
         if (mine() !== g) return;
+        // Someone reads, or will, where its messages come back: they may be of a time before them.
+        const who = await whoReads(all, b).catch(e => {
+          throw said(e, 'garden.closed');
+        });
+        if (mine() !== g) return;
+        const talk = !who || confirm(tx('garden.restoreTalk', { name: who }));
         // From here on, some of it may be back.
         if (u) u.says = tx('garden.midRestore');
-        const r = await restoreAll(all, b, say).catch(e => {
+        const r = await restoreAll(all, b, say, talk).catch(e => {
           // Closed meanwhile: the door says that it may not be whole. Else, it is not about the secret of the copy.
           if (mine() === g) throw said(e, 'garden.closed');
         });
         if (!r || mine() !== g) return;
         const what =
-          tx('garden.restored', { added: r.added, kept: r.kept }) + (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : '');
+          tx('garden.restored', { added: r.added, kept: r.kept }) +
+          (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : '') +
+          (r.unsaid ? ' ' + tx('garden.restoredTalk', { n: r.unsaid }) : '');
         // Said by the door too, should the garden close as soon as this ends.
         if (u) u.says = what;
         if (f.isConnected) location.replace(at());
-        toast(what, 8000, !!r.damaged);
+        toast(what, 8000, !!(r.damaged || r.unsaid));
       },
       'garden.wrongCopy',
     ).then(() => {
@@ -651,6 +668,8 @@ async function guest(g: Garden): Promise<void> {
     if (host.isConnected) $('p', host).textContent = (e as Error).message;
     return;
   }
+  // For the question before someone is invited; asked again then.
+  if (v && !v.guest) await g.loadTalk().catch(() => {});
   if (!host.isConnected || !v) return;
   const u = v.guest,
     ids = partners.flatMap(p => p.ids);
@@ -687,10 +706,10 @@ async function guest(g: Garden): Promise<void> {
 const message = (email?: string): string =>
   `${tx('garden.sendText', { days: GARDEN.inviteDays })}${email ? ` ${tx('garden.sendAs', { email })}` : ''}`;
 /** `name`: what I call them; kept, encrypted, for someone invited by an address. */
-/** How many of its dreams show how likely they are, said before someone is invited to read them. Plain text. */
+/** How many of its dreams show how likely they are, and how many messages there are, said before someone is invited. Plain text. */
 const alsoRead = (g: Garden): string => {
   const n = [...g.entries.values()].filter(e => toldOf(e.content)).length;
-  return n ? tx('odds.someSeen', { n }) + ' ' : '';
+  return (n ? tx('odds.someSeen', { n }) + ' ' : '') + (g.hasTalk ? tx('garden.talkInvite', { n: g.talkCount }) + ' ' : '');
 };
 const inviteNow = (
   g: Garden,
@@ -704,7 +723,9 @@ const inviteNow = (
   attempt(b, async () => {
     const email = 'email' in who ? who.email : undefined,
       all = ring()!,
-      was = all.named(g);
+      was = all.named(g),
+      // Said in the question before this one; or they read all of it already.
+      told = u && u.state === 'open' ? true : !u && g.hasTalk;
     if (email) await all.call(g, name);
     const now: GardenGuest | null = email
       ? { member: '', byMail: true, name: '', state: 'invited' }
@@ -712,12 +733,21 @@ const inviteNow = (
         ? { member: who.member, byMail: false, name, state: 'invited' }
         : u && { ...u, state: 'invited' };
     const code = await all
-      .changing(g, now, () => g.invite(who))
+      .changing(g, now, () =>
+        g.invite(who, told).catch(e => {
+          if (!(e instanceof Untold)) throw e;
+          // None were known when the question was asked.
+          if (!confirm(`${tx('garden.talkInvite', { n: g.talkCount })}\n\n${tx('garden.talkInviteAsk')}`)) throw e;
+          return g.invite(who, true);
+        }),
+      )
       .catch(async e => {
-        if (email && !unsure(e)) await all.call(g, was).catch(() => {});
-        throw e;
+        if (email && (!unsure(e) || e instanceof Untold)) await all.call(g, was).catch(() => {});
+        if (!(e instanceof Untold)) throw e;
+        return null;
       });
     if (!host.isConnected) return;
+    if (!code) return guest(g);
     const link = inviteLink(g.id, code),
       shares = typeof navigator.share === 'function',
       words = message(email),
@@ -786,9 +816,13 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, pa
     void attempt(e.currentTarget as HTMLButtonElement, async () => {
       try {
         await ring()!.changing(g, null, () =>
-          g.endAccess((n, total) => {
-            if ($('#gEnding')) $('#gEnding').textContent = tx('garden.ending', { n, total });
-          }, gen),
+          endAccess(
+            g,
+            (n, total) => {
+              if ($('#gEnding')) $('#gEnding').textContent = tx('garden.ending', { n, total });
+            },
+            gen,
+          ),
         );
         // Nobody to recognise any more.
         await ring()

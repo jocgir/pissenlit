@@ -1,14 +1,55 @@
-// The discussion of a dream that goes into a locked category is erased with its readable version: it holds other people's
-// words, which are not its owner's to keep there. Never without their owner having been told how many messages go, nor any that
-// came since: the server refuses then (server/dreams.ts, eraseDream).
-import type { Dream } from '../../../shared/api.ts';
+// What becomes of a discussion when its dream changes place. Into a locked category it comes along when everyone who wrote is its
+// owner or whoever that category is open to; otherwise it holds other people's words, which are not its owner's to keep there, and
+// it is erased with what it came from. Out of one it is erased too: it never becomes readable. Never without its owner having
+// been told how many messages go, nor any that came since: the server refuses then (server/dreams.ts, server/garden.ts).
+import type { Dream, TalkView } from '../../../shared/api.ts';
+import { api } from '../api.ts';
+import { tx } from '../lang.ts';
+import { Unheard, type Garden, type Leaving } from './vault.ts';
 
-/** By dream, the last message its owner accepted to lose. */
+/** By dream, or by entry, the last message its owner accepted to lose. */
 const accepted = new Map<string, string>();
 export const messagesOf = (ds: Dream[]): number => ds.reduce((n, d) => n + (d.own?.talk?.count ?? 0), 0);
 export function acceptLoss(ds: Dream[]): void {
   for (const d of ds) if (d.own?.talk) accepted.set(d.id, d.own.talk.last);
 }
+/** Its messages come along, as its owner was told: one accepted to be lost, for another place, no longer is. */
+export function keepTalk(ids: string[]): void {
+  for (const id of ids) accepted.delete(id);
+}
 /** Whether its owner accepted to lose all there is; what is sent to the server then. */
 export const lossAccepted = (d: Dream): boolean => !d.own?.talk || accepted.get(d.id) === d.own.talk.last;
 export const lossOf = (d: Dream): string | null => (d.own?.talk && lossAccepted(d) ? d.own.talk.last : null);
+/** Those whose messages cannot come along. `g`: where they go; without it, a category not made yet, which nobody else reads. */
+export async function losing(ds: Dream[], g?: Garden): Promise<Dream[]> {
+  const out: Dream[] = [];
+  for (const d of ds.filter(x => x.own?.talk)) {
+    const kept = g
+      ? (await g.incoming({ dream: d.id })).kept
+      : (await api<TalkView>('GET', `/dreams/${encodeURIComponent(d.id)}/talk`)).messages.every(m => m.mine);
+    if (!kept) out.push(d);
+  }
+  return out;
+}
+
+/** How many messages these entries have, with those that do not open. */
+export const saidIn = (g: Garden, ids: Iterable<string>): number =>
+  [...ids].reduce((n, id) => n + g.talkOf(id).messages.length + g.talkOf(id).mute.length, 0);
+/** The same for entries, by the place of the last message, whether it opens or not. */
+export const acceptLast = (id: string, { last }: Pick<Leaving, 'last'>): void => void accepted.set(id, String(last));
+export const lastAccepted = (id: string, { last }: Pick<Leaving, 'last'>): boolean => !last || accepted.get(id) === String(last);
+
+/**
+ * Ends an access. Messages that do not open are in the way of the new key: they are given up only once their owner says so. The
+ * access itself is over whatever is answered.
+ */
+export async function endAccess(g: Garden, progress?: (done: number, total: number) => void, from = g.gen): Promise<void> {
+  for (;;)
+    try {
+      return await g.endAccess(progress, from);
+    } catch (e) {
+      if (!(e instanceof Unheard)) throw e;
+      if (!confirm(tx('garden.talkEndAsk', { n: e.ids.length }))) throw new Error(tx('garden.talkEndLeft'));
+      await g.eraseSaid(e.ids);
+    }
+}

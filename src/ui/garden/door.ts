@@ -23,21 +23,24 @@ import {
   catOf,
   closeGarden,
   garden,
+  holder,
   isOpen,
   mine,
   nameOf,
   ofCat,
   opened,
   ring,
+  said,
   theirs,
   waits,
   whoOf,
 } from './open.ts';
+import { during } from './lock.ts';
 import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
-import { acceptLoss, messagesOf } from './talk-loss.ts';
+import { acceptLast, acceptLoss, keepTalk, losing, messagesOf } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -229,20 +232,53 @@ export async function askInto(): Promise<string | null> {
 export async function mayMove(d: Dream, to: string): Promise<string | null> {
   const into = isLocked(to) && !mine() ? await askInto() : to;
   if (!into) return null;
-  const secret = inGarden(d);
-  if (!isLocked(into)) return !secret || confirm(tx('garden.moveOutAsk')) ? into : null;
-  const g = ofCat(into),
-    who = g && whoOf(g);
-  if (!secret) {
+  const secret = inGarden(d),
+    from = secret ? holder(d.id) : undefined,
     // Read again: what was said since this page was drawn goes too.
-    forgetList();
-    const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
-      n = messagesOf(now);
-    if (!confirm(tx('garden.moveInAsk') + (n ? '\n\n' + tx('talk.lossAsk', { n }) : ''))) return null;
-    acceptLoss(now);
+    talk = from && (await reading(() => from.leaving(d.id))),
+    left = talk ? talk.messages.length + talk.mute.length : 0;
+  if (!isLocked(into)) {
+    if (secret && !asked([tx('garden.moveOutAsk'), left && tx('garden.moveOutTalk', { n: left })])) return null;
+    if (talk) acceptLast(d.id, talk);
     return into;
   }
-  return !who || confirm(tx('garden.moveSeen', { name: who })) ? into : null;
+  const g = ofCat(into);
+  // Turned off meanwhile: the move says so.
+  if (!g) return into;
+  if (!secret) {
+    forgetList();
+    const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
+      n = messagesOf(now),
+      lost = !!n && (await reading(() => losing(now, g))).length > 0;
+    if (!asked([tx('garden.moveInAsk'), n && tx(lost ? 'talk.lossAsk' : 'garden.moveTalk', { n }), await willSee(g)])) return null;
+    if (lost) acceptLoss(now);
+    else keepTalk([d.id]);
+    return into;
+  }
+  const kept = !left || (await reading(() => g.incoming({ garden: from!.id, of: d.id }))).kept,
+    seen = await willSee(g);
+  if (kept && talk?.mute.length) throw new Error(tx('garden.moveMute', { n: talk.mute.length }));
+  // Nothing is lost, and nobody else reads it there: there is nothing to ask.
+  if ((!kept || seen) && !asked([!seen && tx('garden.moveAsk'), left && tx(kept ? 'garden.moveTalk' : 'talk.lossAsk', { n: left }), seen]))
+    return null;
+  if (kept) keepTalk([d.id]);
+  else acceptLast(d.id, talk!);
+  return into;
+}
+const asked = (all: (string | 0 | false)[]): boolean => confirm(all.filter(Boolean).join('\n\n'));
+/** What is asked of the garden before a question; it does not close meanwhile. */
+const reading = <T>(ask: () => Promise<T>): Promise<T> =>
+  during(ask).catch(e => {
+    throw said(e, 'garden.closed');
+  });
+/** Who reads what goes in this one, or will once they accept; empty for nobody. */
+async function willSee(g: Garden): Promise<string> {
+  const all = ring()!;
+  await reading(() => all.read());
+  const u = all.guests.get(g.id);
+  return u?.state === 'open' || u?.state === 'invited'
+    ? tx(u.state === 'open' ? 'garden.moveSeen' : 'garden.moveOffered', { name: all.nameOf(g.id, u) || '?' })
+    : '';
 }
 
 export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open', label: MessageKey = 'garden.pass'): string =>

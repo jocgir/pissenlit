@@ -64,8 +64,10 @@ import {
   openSaid,
   sealSaid,
   Unheard,
+  Untold,
   type Bound,
   type Heard,
+  type Leaving,
   type Reads,
   type Said,
 } from './said.ts';
@@ -827,10 +829,11 @@ export class Garden {
     return { id: await this.save(id, 0, what, got), missing };
   }
   /**
-   * Puts an entry in the bin, as it was read: changed since, it is a Conflict. `heard`: the last message (its pos, 0: none) whose
-   * loss its owner accepted; one said since refuses it all (garden.talkNew), and is for the owner to read, not to be tried again.
+   * Puts an entry in the bin, as it was read: changed since, it is a Conflict. `heard`: the last message (its pos, 0: none) that was
+   * copied, or whose loss its owner accepted; one said since refuses it all (garden.talkNew), and is not tried again here. Null:
+   * whatever was said stays with it, and nothing depends on it.
    */
-  async remove(id: string, base: number, heard?: number): Promise<void> {
+  async remove(id: string, base: number, heard: number | null): Promise<void> {
     const when = new Date().toISOString();
     await this.#change(async () => {
       if (this.bin.has(id)) return null;
@@ -838,7 +841,7 @@ export class Garden {
       if (now?.version !== base) throw new Conflict(now ?? null);
       const { [id]: line, ...live } = this.#index.live;
       return {
-        send: { remove: [id], ...(heard === undefined ? {} : { heard: [{ entry: id, last: heard }] }) },
+        send: { remove: [id], ...(typeof heard !== 'number' ? {} : { heard: [{ entry: id, last: heard }] }) },
         index: { ...this.#index, live, bin: { ...this.#pruned(), [id]: [line[0], line[1], when] } },
         done: () => {
           this.entries.delete(id);
@@ -913,11 +916,13 @@ export class Garden {
 
   /**
    * Invites someone: gives the code to hand to them, which the server never sees. `told`: the owner knows that they will read the
-   * messages there are (`hasTalk`); without it, the server refuses when there are any.
+   * messages there are (`hasTalk`); otherwise, when there are any, it is Untold.
    */
   invite(who: Whom, told = false): Promise<string> {
     return this.#turn(async () => {
       await this.#load();
+      await this.#listen();
+      if (this.hasTalk && !told) throw new Untold();
       const code = newCode(),
         raw = await unseal(this.#mine.key, ['data', this.id, this.gen], unb64(this.#dataKey)),
         invite = await lockWithCode(code, ['invite', this.id, this.gen], raw),
@@ -926,7 +931,7 @@ export class Garden {
       await this.#wire.call(
         'POST',
         path(this.id, '/guest'),
-        { ...who, gen: this.gen, invite, proof: await codeProof(code, this.id), token, ...(told ? { told } : {}) } satisfies InviteInput,
+        { ...who, gen: this.gen, invite, proof: await codeProof(code, this.id), token, told } satisfies InviteInput,
         this.#mine.token,
       );
       return code;
@@ -1096,6 +1101,8 @@ export class Garden {
         if (!this.#data) throw new Unopened();
         const there = new Set(last.there);
         for (const m of said) this.#said.set(m.id, m);
+        // Its answer was lost, and it is there: the same words said again are another message.
+        for (const [entry, { send }] of this.#sending) if (this.#said.has(send.id)) this.#sending.delete(entry);
         for (const m of sealed) if (mute.includes(m.id)) this.#mute.set(m.id, m);
         for (const all of [this.#said, this.#mute]) for (const [id, m] of all) if (!there.has(m.pos)) all.delete(id);
         const have = new Set([...this.#said.values(), ...this.#mute.values()].map(m => m.pos));
@@ -1127,7 +1134,8 @@ export class Garden {
   }
   /** Whether it is mine; the other person's who is there now; or, for either of us, that of someone who had access before. */
   #byOf = ({ guest, since }: Bound): 'me' | 'them' | 'before' =>
-    !guest ? (this.owner ? 'me' : 'them') : since !== this.gen ? 'before' : this.owner ? 'them' : 'me';
+    // Their access over, they are no longer who is there, even before the key has changed.
+    !guest ? (this.owner ? 'me' : 'them') : since !== this.gen || !this.#shared ? 'before' : this.owner ? 'them' : 'me';
   /** The discussion of an entry, as it was last read. */
   talkOf(entry: string): Talk {
     const messages = [...this.#said.values()]
@@ -1146,9 +1154,12 @@ export class Garden {
       last: Math.max(0, ...[...messages, ...mute].map(m => m.pos)),
     };
   }
-  /** Whether anything was said in any of them. */
+  /** How many messages there are in all of them, those that do not open and those of the bin too. */
+  get talkCount(): number {
+    return this.#said.size + this.#mute.size;
+  }
   get hasTalk(): boolean {
-    return this.#said.size + this.#mute.size > 0;
+    return this.talkCount > 0;
   }
   /** All that does not open, of whatever entry. */
   get mute(): string[] {
@@ -1185,13 +1196,16 @@ export class Garden {
   /** Erases messages for good: mine, or any for the owner, those that do not open too. */
   eraseSaid(ids: string[]): Promise<void> {
     return this.#turn(async () => {
-      await this.#wire.call('POST', path(this.id, '/messages/erase'), { ids }, this.#token);
-      for (const id of ids) {
-        const is = this.#said.get(id);
-        // The server leaves what is not a guest's own.
-        if (!this.owner && (!is || this.#byOf(is) !== 'me')) continue;
-        this.#said.delete(id);
-        this.#mute.delete(id);
+      for (let i = 0; i < ids.length; i += 1000) {
+        const lot = ids.slice(i, i + 1000);
+        await this.#wire.call('POST', path(this.id, '/messages/erase'), { ids: lot }, this.#token);
+        for (const id of lot) {
+          const is = this.#said.get(id);
+          // The server leaves what is not a guest's own.
+          if (!this.owner && (!is || this.#byOf(is) !== 'me')) continue;
+          this.#said.delete(id);
+          this.#mute.delete(id);
+        }
       }
     });
   }
@@ -1209,7 +1223,8 @@ export class Garden {
       if (pos <= (this.#reads[entry] ?? 0)) return;
       this.#reads = furthest(this.#reads, { [entry]: pos });
       for (let i = 1; ; i++) {
-        const there = Object.entries(this.#reads).filter(([id]) => this.entries.has(id) || this.bin.has(id)),
+        // Not of those deleted: they would add up without end. Brought back, one is new again.
+        const there = Object.entries(this.#reads).filter(([id]) => this.entries.has(id)),
           data = b64(await sealJson(...this.#readsAt, Object.fromEntries(there)));
         try {
           await this.#wire.call('PUT', path(this.id, '/reads'), { was: this.#marks, data } satisfies ReadsInput, this.#token);
@@ -1234,9 +1249,13 @@ export class Garden {
       this.#mine.token,
     );
   }
-  /** The messages of an entry, to be copied elsewhere with it. */
-  heardOf(entry: string): Heard[] {
-    return this.talkOf(entry).messages.map(({ id, guest, text, at }) => ({ from: id, guest, text, at }));
+  /** The discussion of an entry as the server has it now, all of it read at once, to go elsewhere with it. */
+  leaving(entry: string): Promise<Leaving> {
+    return this.#turn(async () => {
+      await this.#listen();
+      const { messages, mute, last, closed } = this.talkOf(entry);
+      return { messages: messages.map(({ id, guest, text, at }) => ({ from: id, guest, text, at })), mute, last, closed };
+    });
   }
   /**
    * Copies messages to an entry that is here: with a dream that moves, or from a backup (`backup`: which garden it was of). Done
@@ -1298,23 +1317,31 @@ export class Garden {
   /** For a backup: the messages of these entries as the server has them, still encrypted, and only those that open. */
   sealedTalk(entries: ReadonlySet<string>): Promise<{ gen: number; messages: SealedMessage[]; mute: string[] }> {
     return this.#turn(async () => {
-      const sealed = (await this.#allSealed()).filter(m => entries.has(m.entry)),
-        { mute } = await openAll(this.#key, this.id, this.gen, sealed);
-      return { gen: this.gen, messages: sealed.filter(m => !mute.includes(m.id)), mute };
+      for (let i = 1; ; i++)
+        try {
+          const sealed = (await this.#allSealed()).filter(m => entries.has(m.entry)),
+            { mute } = await openAll(this.#key, this.id, this.gen, sealed);
+          return { gen: this.gen, messages: sealed.filter(m => !mute.includes(m.id)), mute };
+        } catch (e) {
+          // The data key changed on another device meanwhile.
+          if (codeOf(e) !== 'garden.changed' || i === TRIES) throw e;
+          await this.#load();
+        }
     });
   }
 
   /**
    * Something not saved yet, encrypted under the master key: it outlives a change of data key, not the page. The key is taken
-   * at once, for a draft still waiting for its photos when the garden closes.
+   * at once, for a draft still waiting for its photos when the garden closes. A guest's, a message, is under the data key: it
+   * ends with their access.
    */
   async sealDraft(draft: Promise<{ x: unknown; photos: Bytes[] }>): Promise<Bytes[]> {
-    const { key } = this.#mine,
+    const key = this.#master?.key ?? this.#key,
       { x, photos } = await draft;
     return Promise.all([sealJson(key, ['draft', this.id, 0], x), ...photos.map((p, i) => seal(key, ['draft', this.id, i + 1], p))]);
   }
   async openDraft<T>(sealed: Bytes[]): Promise<{ draft: T; photos: Bytes[] }> {
-    const { key } = this.#mine;
+    const key = this.#master?.key ?? this.#key;
     return {
       draft: await unsealJson<T>(key, ['draft', this.id, 0], sealed[0]),
       photos: await Promise.all(sealed.slice(1).map((p, i) => unseal(key, ['draft', this.id, i + 1], p))),
@@ -1476,5 +1503,5 @@ interface SealedPhoto {
   entry: string;
   data: Bytes;
 }
-export type { Content, Heard, Index, PhotoItem, Said };
-export { masterOf, openSaid, Unheard };
+export type { Content, Heard, Index, Leaving, PhotoItem, Said };
+export { masterOf, openSaid, Unheard, Untold };

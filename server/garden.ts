@@ -764,13 +764,17 @@ export async function invite(env: Env, req: Request, id: string, b: Body): Promi
   if (b.other !== undefined || b.proof === undefined) fail(409, 'garden.oldPage');
   const x = only(b, ['member', 'email', 'again', 'gen', 'invite', 'proof', 'token', 'told']);
   if ([x.member, x.email, x.again].filter(y => y !== undefined).length !== 1 || (x.again !== undefined && x.again !== true)) bad();
-  // Someone new would read what was said here before: a page that does not say so to the owner is too old to invite them.
+  if (x.told !== undefined && typeof x.told !== 'boolean') bad();
+  // Someone new would read what was said here before, and so would one who never came in: a page that does not say so to the
+  // owner is too old to invite them.
   if (
     x.told !== true &&
-    x.again === undefined &&
-    (await env.DB.prepare('SELECT 1 FROM dream_garden_messages WHERE garden=? AND gen=? LIMIT 1').bind(id, g.gen).first())
+    (await env.DB.prepare(`SELECT 1 FROM dream_garden_messages WHERE garden=?1 AND gen=?2
+      AND NOT (?3 AND EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=?1 AND gen=?2 AND invite IS NULL)) LIMIT 1`)
+      .bind(id, g.gen, Number(x.again === true))
+      .first())
   )
-    fail(409, 'garden.oldPage');
+    fail(409, x.told === undefined ? 'garden.oldPage' : 'garden.changed');
   const who = x.member !== undefined ? await partner(env, me, x.member) : x.email !== undefined ? await someone(env, me, x.email) : null,
     gen = count(x.gen),
     key = Uint8Array.from([...sealedKey(x.invite), ...unhex(await hashOf(x.proof))]),

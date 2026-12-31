@@ -8,9 +8,10 @@ import './keys.mjs';
 import { startApp } from './server.mjs';
 import { LIMITS, UNKNOWN } from '../shared/dream.ts';
 import { GARDEN, TOKEN_HEADER } from '../shared/garden.ts';
-import { b64, newCode, newId, random, sealJson, unb64, Unopened, useDataKey } from '../src/ui/garden/crypto.ts';
+import { b64, newCode, newId, random, seal, sealJson, unb64, Unopened, useDataKey } from '../src/ui/garden/crypto.ts';
 import { copyId, openSaid, sealSaid } from '../src/ui/garden/said.ts';
-import { acceptInvite, createGarden, Damaged, openMine, openTheirs, readGardens, Unheard } from '../src/ui/garden/vault.ts';
+import { acceptInvite, createGarden, Damaged, openMine, openTheirs, readGardens, Unheard, Untold } from '../src/ui/garden/vault.ts';
+import { makeBackup, NotBackup, openBackupWith, restoreAll, restoreBackup, whoReads } from '../src/ui/garden/backup.ts';
 import { Ring } from '../src/ui/garden/ring.ts';
 
 const PASS = 'quatre canards sous la pluie',
@@ -55,6 +56,36 @@ const J = wire('jules'),
   F = wire('fanny'),
   M = wire('max'),
   S = wire('sam');
+/** The data keys the pages use, taken as they come in: for what a guest could seal by hand. */
+const keys = [],
+  importKey = crypto.subtle.importKey.bind(crypto.subtle);
+crypto.subtle.importKey = async (...a) => {
+  const k = await importKey(...a);
+  if (a[2] === 'AES-GCM' && a[1].length === 32) keys.push(k);
+  return k;
+};
+/** A message that no page writes, from whoever is a guest there: `clear` as it is, without padding. */
+async function byHand(w, g, entry, clear) {
+  const [m] = (await w.call('GET', `/garden/${g.id}/messages`)).messages,
+    mid = newId();
+  let key;
+  for (const k of keys)
+    await openSaid(k, g.id, g.gen, m).then(
+      () => (key = k),
+      () => {},
+    );
+  assert.ok(key);
+  const data = b64(await seal(key, ['message', g.id, g.gen, entry, mid, 'guest', g.gen, 0], clear));
+  await w.call('POST', `/garden/${g.id}/messages`, { format: GARDEN.format, gen: g.gen, id: mid, entry, data }, w.token);
+  return mid;
+}
+/** `{at, text}` in exactly 1 KB, filled with one byte. */
+const packed = byte => {
+  const clear = new Uint8Array(1024).fill(byte);
+  clear.set(Buffer.from('{"at":"2026-01-02T03:04:05.000Z","text":"'));
+  clear.set(Buffer.from('"}'), 1022);
+  return clear;
+};
 const content = title => ({ title, text: '', since: UNKNOWN, status: 'someday', created: '2026-01-02T03:04:05.000Z' });
 const refused = (code, p) => assert.rejects(p, e => e.code === code || assert.fail(`${e.code ?? e} instead of ${code}`));
 const said = (g, e) => g.talkOf(e).messages.map(m => [m.by, m.text]);
@@ -448,7 +479,13 @@ test('the end of an access, stopped at every step and done again: nothing is los
 test('someone new is told of by their own words only, and comes once the owner knows what they will read', async () => {
   const g = await open();
   partner('m-max');
-  await refused('garden.oldPage', g.invite({ member: 'm-max' }));
+  await assert.rejects(g.invite({ member: 'm-max' }), Untold);
+  // Messages that its page did not know of yet are read first; and the server refuses all the same, without a word of an old version.
+  const fresh = await openMine(J, device(), (await readGardens(J)).mine, { passphrase: PASS });
+  await assert.rejects(fresh.invite({ member: 'm-max' }), Untold);
+  const ask = told => ({ member: 'm-max', gen: g.gen, invite: b64(random(77)), proof: b64(random(32)), token: b64(random(32)), ...told });
+  await refused('garden.changed', J.call('POST', `/garden/${id}/guest`, ask({ told: false }), J.token));
+  await refused('garden.oldPage', J.call('POST', `/garden/${id}/guest`, ask({}), J.token));
   const x = await letIn(g, M, 'm-max', true);
   await x.say(first, WORDS[3]);
   const by = g => g.talkOf(first).messages.map(m => m.by);
@@ -630,11 +667,11 @@ test('from one locked category to another: only for the same two people', async 
   const to = await a.save(null, 0, content('Venu'), []),
     source = { garden: g.id, of: here };
   assert.deepEqual(await a.incoming(source), { count: 2, kept: false, last: g.talkOf(here).last, messages: [] });
-  await refused('garden.changed', a.bringSaid(to, source, g.heardOf(here)));
+  await refused('garden.changed', a.bringSaid(to, source, (await g.leaving(here)).messages));
   assert.equal(rows(`garden='${a.id}'`).length, 0, 'all of them, or none');
   await letIn(a, F, 'm-fanny');
   assert.equal((await a.incoming(source)).kept, true);
-  await a.bringSaid(to, source, g.heardOf(here));
+  await a.bringSaid(to, source, (await g.leaving(here)).messages);
   assert.deepEqual(said(a, to), said(g, here));
   assert.deepEqual(rows(`garden='${a.id}'`, 'how, since'), [
     { how: 1, since: 1 },
@@ -655,7 +692,7 @@ test('from a backup: shown as copies, never as the present guest’s; what is st
     [here] = [...g.entries.values()].filter(e => e.content.title === 'Venu').map(e => e.id),
     { gen, messages, mute } = await g.sealedTalk(new Set([here]));
   assert.deepEqual([gen, messages.length, mute], [g.gen, 2, []]);
-  const all = g.heardOf(here),
+  const all = (await g.leaving(here)).messages,
     n = rows().length;
   await g.bringSaid(here, { backup: id }, all);
   assert.equal(rows().length, n);
@@ -705,6 +742,271 @@ test('an entry given up, or erased after 30 days, takes its messages; one left w
   assert.deepEqual((await open()).mute, []);
 });
 
+test('a message a guest sealed by hand never holds back the end of their access', async () => {
+  const g = await open(),
+    x = await letIn(g, M, 'm-max', true);
+  await x.say(first, 'Encore là');
+  // Longer once sealed again as a page does.
+  const long = await byHand(M, g, first, packed(97));
+  await g.loadTalk();
+  assert.equal(g.talkOf(first).messages.at(-1).id, long);
+  const was = rows(`id='${long}'`, 'bytes')[0].bytes;
+  await g.endAccess();
+  const [now] = rows(`id='${long}'`, 'bytes, length(data) n');
+  assert.ok(now.bytes > was);
+  assert.equal(now.bytes, now.n, 'counted as it is');
+  assert.equal((await open()).talkOf(first).messages.at(-1).text, 'a'.repeat(981));
+  // Not text: it does not open, and is named, so that it can be given up.
+  const h = await open(),
+    y = await letIn(h, M, 'm-max', true);
+  await y.say(first, 'Encore là');
+  const bad = await byHand(M, h, first, packed(0xff));
+  await assert.rejects(h.endAccess(), e => e instanceof Unheard && e.ids.join() === bad);
+  await h.eraseSaid([bad]);
+  const { gen } = h;
+  await h.endAccess();
+  assert.equal((await open()).gen, gen + 1);
+});
+
+test('read while the key changes elsewhere: read again, never « nothing was said »', async () => {
+  const g = await open(),
+    n = rows().length;
+  await letIn(g, M, 'm-max', true);
+  const elsewhere = await open(),
+    all = [];
+  // Many readings around the very moment it changes.
+  hook = (m, p) => {
+    if (p.endsWith('/finish'))
+      for (let i = 0; i < 60; i++)
+        setTimeout(
+          () => all.push(fetch(`${app.base}/api/garden/${id}/messages`, { headers: { cookie: 'pl_session=t-jules' } }).then(r => r.json())),
+          i / 2,
+        );
+  };
+  const { gen } = g;
+  await g.endAccess();
+  hook = null;
+  await new Promise(r => setTimeout(r, 200));
+  for (const p of await Promise.all(all)) assert.ok(p.code === 'garden.changed' || p.messages.length > 0, JSON.stringify(p).slice(0, 80));
+  // A page that is told so reads the new key, for what it shows as for a backup.
+  assert.equal(elsewhere.gen, gen);
+  const kept = await elsewhere.sealedTalk(new Set([first, second]));
+  assert.deepEqual([kept.gen, kept.messages.length, kept.mute], [gen + 1, rows(`entry IN ('${first}','${second}')`).length, []]);
+  const late = await open();
+  let once = true;
+  hook = async (m, p) => {
+    if (!once || !p.includes('/messages?')) return;
+    once = false;
+    await letIn(elsewhere, M, 'm-max', true);
+    await elsewhere.endAccess();
+  };
+  await late.loadTalk();
+  hook = null;
+  assert.deepEqual([late.gen, late.talkCount], [gen + 2, n]);
+});
+
+test('of what leaves, all is of one moment, and says what does not open; what is said since stops the erasing', async () => {
+  const g = await open(),
+    x = await letIn(g, M, 'm-max', true),
+    e = await g.save(null, 0, content('Partant'), []);
+  await x.say(e, 'Encore là');
+  const bad = await byHand(M, g, e, packed(0xff)),
+    is = await g.leaving(e);
+  assert.deepEqual([is.messages.map(m => m.text), is.mute, is.closed], [['Encore là'], [bad], false]);
+  assert.equal(is.last, rows(`id='${bad}'`)[0].pos, 'what does not open counts too');
+  await x.say(e, 'Attends !');
+  await refused('garden.talkNew', g.remove(e, g.entries.get(e).version, is.last));
+  const { last } = await g.leaving(e);
+  await g.remove(e, g.entries.get(e).version, last);
+  assert.equal(g.entries.has(e), false);
+  await g.eraseSaid([bad]);
+});
+
+test('without an answer, then read: the same words said on purpose are another message', async () => {
+  const g = await open(),
+    n = rows().length;
+  let lost = true;
+  afterwards = (m, p) => {
+    if (lost && m === 'POST' && p.endsWith('/messages')) throw new Error('no answer');
+  };
+  await assert.rejects(g.say(first, 'Deux fois'));
+  lost = false;
+  afterwards = null;
+  await g.loadTalk();
+  await g.say(first, 'Deux fois');
+  assert.equal(rows().length, n + 2);
+});
+
+test('what an earlier guest said does not use up the present one’s', async () => {
+  const g = await open(),
+    [v] = (await readGardens(M)).others,
+    x = await openTheirs(M, device(), v, THEIRS),
+    fill = since =>
+      app.sql(
+        'DB',
+        `WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<${GARDEN.messages}) INSERT INTO dream_garden_messages
+        SELECT '${id}', ${g.gen}, printf('plein%011d', n), '${first}', 0, 1, ${since}, 0, '', 1, x'01' FROM c`,
+      ),
+    empty = () => app.sql('DB', "DELETE FROM dream_garden_messages WHERE id LIKE 'plein%'");
+  fill(1);
+  await x.say(first, 'Encore là');
+  empty();
+  fill(g.gen);
+  await refused('talk.full', x.say(first, 'Encore là'));
+  empty();
+});
+
+test('an access that is over is « before », even before the key has changed', async () => {
+  const g = await open();
+  assert.ok(g.talkOf(first).messages.some(m => m.by === 'them'));
+  hook = (m, p) => {
+    if (p.endsWith('/finish')) throw Object.assign(new Error('stop'), { code: 'stop' });
+  };
+  await assert.rejects(g.endAccess());
+  hook = null;
+  const h = await open();
+  assert.equal(h.gen, g.gen);
+  assert.ok(h.talkOf(first).messages.some(m => m.by === 'before'));
+  assert.ok(!h.talkOf(first).messages.some(m => m.by === 'them'));
+  await h.endAccess();
+});
+
+test('invited again before they came, the messages said of since are told of too', async () => {
+  const g = await open();
+  partner('m-max');
+  await g.invite({ member: 'm-max' }, true);
+  await assert.rejects(g.invite({ again: true }), Untold);
+  const again = { again: true, gen: g.gen, invite: b64(random(77)), proof: b64(random(32)), token: b64(random(32)), told: false };
+  await refused('garden.changed', J.call('POST', `/garden/${id}/guest`, again, J.token));
+  await g.invite({ again: true }, true);
+  await g.endAccess();
+});
+
+test('read marks do not add up without end, many messages are erased, and a page of long ones is cut', async () => {
+  const g = await open(),
+    e = await g.save(null, 0, content('Lu'), []);
+  await g.readTalk(e, 1);
+  await g.remove(e, g.entries.get(e).version, 0);
+  let marks;
+  const real = J.call;
+  J.call = (m, p, b, t) => {
+    if (p.endsWith('/reads')) marks = b;
+    return real(m, p, b, t);
+  };
+  await g.readTalk(first, g.talkOf(first).last + 1);
+  J.call = real;
+  assert.ok(marks);
+  const h = await open();
+  // Its mark is gone: brought back, what is there would be new again.
+  await h.restore(e, h.bin.get(e).version);
+  partner('m-max');
+  await letIn(h, M, 'm-max', true).then(x => x.say(e, 'Encore là'));
+  await h.loadTalk();
+  assert.equal(h.talkOf(e).unread, true);
+
+  const sizes = [];
+  J.call = (m, p, b, t) => {
+    if (p.endsWith('/erase')) sizes.push(b.ids.length);
+    return real(m, p, b, t);
+  };
+  await h.eraseSaid(Array.from({ length: 5001 }, newId));
+  J.call = real;
+  assert.deepEqual(sizes, [1000, 1000, 1000, 1000, 1000, 1]);
+
+  app.sql(
+    'DB',
+    `WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM c WHERE n<100) INSERT INTO dream_garden_messages
+      SELECT '${id}', ${h.gen}, printf('plein%011d', n), '${first}', 90000+n, 0, 1, 0, '', 13000, zeroblob(13000) FROM c`,
+  );
+  const page = await J.call('GET', `/garden/${id}/messages?after=90000`);
+  assert.deepEqual([page.messages.length, page.more], [30, true]);
+  const k = await open();
+  assert.equal(k.mute.length, 100, 'and the rest follows');
+  await k.eraseSaid(k.mute);
+  await k.endAccess();
+});
+
+/** The head of a copy: how long it is, then what it says. */
+const headOf = async file => {
+  const bytes = Buffer.from(await file.arrayBuffer()),
+    at = bytes.indexOf('{');
+  let depth = 0,
+    end = at;
+  do depth += bytes[end] === 0x7b ? 1 : bytes[end] === 0x7d ? -1 : 0;
+  while (++end && depth);
+  return { bytes, head: JSON.parse(bytes.subarray(at, end)), end };
+};
+test('a copy: with messages it says so by its format, and it all comes back once, as copies', async () => {
+  const a = await createGarden(S, device(), PASS, newCode()),
+    e = await a.save(null, 0, content('Seul'), []),
+    silent = await a.save(null, 0, content('Sans un mot'), []),
+    ring = await Ring.open(a),
+    copy = async () => makeBackup(ring, (await readGardens(S)).mine),
+    before = await copy();
+  // Without any message it is the same as before, and any page reads it.
+  const old = await headOf(before);
+  assert.deepEqual([old.head.format, 'talk' in old.head], [1, false]);
+  const words = [
+    { from: newId(), guest: 0, text: 'Copie du début', at: '2026-01-02T03:04:05.000Z' },
+    { from: newId(), guest: 1, text: 'Copie de la suite', at: '2026-01-03T03:04:05.000Z' },
+  ];
+  await a.bringSaid(e, { backup: 'AAAAAAAAAAAAAAAA' }, words);
+  const file = await copy(),
+    { bytes, head, end } = await headOf(file);
+  assert.deepEqual([head.format, head.talk > 0], [2, true]);
+  assert.ok(!bytes.includes('Copie du') && !bytes.includes('Sans un mot'));
+  // Nothing of it is missing: nothing is added.
+  const b = await openBackupWith(file, PASS);
+  assert.deepEqual(
+    b.talk.get(e).map(m => [m.guest, m.text]),
+    words.map(m => [m.guest, m.text]),
+  );
+  assert.deepEqual(await restoreAll(ring, b), { added: 0, kept: 2, damaged: 0, unsaid: 0 });
+  assert.equal(a.talkOf(e).messages.length, 2);
+  // Erased since, they come back on the dream that is still there; and only once.
+  await a.eraseSaid(a.talkOf(e).messages.map(m => m.id));
+  assert.deepEqual(await restoreAll(ring, b, () => {}, false), { added: 0, kept: 2, damaged: 0, unsaid: 0 });
+  assert.equal(a.talkOf(e).messages.length, 0, 'not when it is not wanted');
+  for (let i = 0; i < 2; i++) await restoreAll(ring, b);
+  assert.deepEqual(said(a, e), [
+    ['me', words[0].text],
+    ['before', words[1].text],
+  ]);
+  assert.equal(await whoReads(ring, b), '');
+  // The dream gone for good, both come back; stopped before the messages, done again, still once.
+  await a.remove(e, a.entries.get(e).version, null);
+  app.sql('DB', `DELETE FROM dream_garden_messages WHERE entry='${e}'; DELETE FROM dream_garden_entries WHERE id='${e}'`);
+  await a.load();
+  await a.forget();
+  hook = (m, p) => {
+    if (p.endsWith('/copies')) throw Object.assign(new Error('stop'), { code: 'stop' });
+  };
+  await assert.rejects(restoreBackup(a, b));
+  hook = null;
+  assert.deepEqual(await restoreBackup(a, b), { added: 0, kept: 2, damaged: 0, unsaid: 0 });
+  const back = [...a.entries.values()].filter(x => x.content.title === 'Seul');
+  assert.equal(back.length, 1);
+  assert.equal(a.talkOf(back[0].id).messages.length, 2);
+  assert.equal(a.talkOf(silent).messages.length, 0);
+  // A copy of before still opens.
+  assert.deepEqual(await restoreAll(ring, await openBackupWith(before, PASS)), { added: 0, kept: 2, damaged: 0, unsaid: 0 });
+  // One message changed in the file, or all of them unreadable: the rest is good, and it is said.
+  const text = JSON.parse(bytes.subarray(bytes.length - head.talk)),
+    swapped = text.map((m, i) => (i ? m : { ...m, guest: 1 - m.guest })),
+    whole = Buffer.from(JSON.stringify(swapped));
+  assert.equal(whole.length, head.talk);
+  const bad = await openBackupWith(new Blob([bytes.subarray(0, bytes.length - head.talk), whole]), PASS);
+  assert.deepEqual([bad.lost, [...bad.talk.values()].flat().length], [1, 1]);
+  const none = await openBackupWith(new Blob([bytes.subarray(0, bytes.length - head.talk), Buffer.alloc(head.talk, 1)]), PASS);
+  assert.deepEqual([none.lost, none.talk.size, none.entries.length], [1, 0, 2]);
+  // Cut short, or of a format to come: not a copy that this page reads.
+  await assert.rejects(openBackupWith(new Blob([bytes.subarray(0, -3)]), PASS), NotBackup);
+  const later = Buffer.from(bytes);
+  later[bytes.indexOf('"format":2') + 9] = 0x33;
+  await assert.rejects(openBackupWith(new Blob([later]), PASS), NotBackup);
+  assert.ok(end < bytes.length);
+});
+
 test('no word of a discussion ever went through the network of the garden or into its tables', () => {
   assert.ok(traffic.length > 300);
   const kept = ['messages', 'reads', 'entries'].flatMap(t =>
@@ -712,7 +1014,7 @@ test('no word of a discussion ever went through the network of the garden or int
     ),
     // The readable discussion's words are in its own table only, and in what its owner reads to move them.
     clear = traffic.filter(t => !t.includes('"kept"'));
-  for (const word of [...WORDS, 'Deux fois', 'Attends !', 'Juste avant', 'Encore là', 'Copie 1', 'Page 1', PASS, THEIRS]) {
+  for (const word of [...WORDS, 'Deux fois', 'Attends !', 'Juste avant', 'Encore là', 'Copie 1', 'Copie du', 'Page 1', PASS, THEIRS]) {
     assert.ok(!clear.some(t => t.includes(word)), `${word} on the network`);
     assert.ok(!kept.some(t => t.includes(word)), `${word} in the database`);
   }
