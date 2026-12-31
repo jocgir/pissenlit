@@ -1,4 +1,5 @@
 {
+  "garden-talk-page.test.mjs": 135,
   "inplace-page.test.mjs": 85,
   "manage-page.test.mjs": 77,
   "manage-page-2.test.mjs": 76,
@@ -9,6 +10,7 @@
   "quick-page.test.mjs": 57,
   "seen-by-page.test.mjs": 52,
   "garden.test.mjs": 48,
+  "garden-talk.test.mjs": 47,
   "gif-page.test.mjs": 46,
   "garden-page.test.mjs": 44,
   "garden-page-2.test.mjs": 43,

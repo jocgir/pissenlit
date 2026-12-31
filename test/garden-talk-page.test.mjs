@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
 import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
@@ -169,7 +170,7 @@ test('new: a dot on the dream, its category and the list of the other, gone once
   await visit(`${site}/?1#`, '.tiles');
   const closed = await page(`await settled(); return ${kept}`);
   assert.equal(await page("return document.querySelectorAll('.dot').length"), 0);
-  assert.ok(!/phare|lampe/.test(closed));
+  nothingOf(['phare', 'lampe'], closed, 'closed');
   await at('c=garden');
   const dots = `[...document.querySelectorAll('.dot')].map(e => e.closest('li, a')?.querySelector('b')?.textContent)`;
   assert.deepEqual(await page(`await until(() => q('.dot')); return ${dots}`), ['Dormir dans un phare']);
@@ -179,7 +180,10 @@ test('new: a dot on the dream, its category and the list of the other, gone once
     'Dormir dans un phare',
   ]);
   await shot('04-point-categorie', '.tile .dot');
-  await page(`await go('d=${id}', '.said'); q('.said:last-of-type').scrollIntoView(); await settled(); await wait(200); await settled()`);
+  await page(`await go('d=${id}', '.said'); q('.said:last-of-type').scrollIntoView(); await settled()`);
+  // Read once it is seen, which the page is told in its own time.
+  for (let i = 0; i < 40 && (await now()).root.talkOf(id).unread; i++) await page('await wait(100)');
+  await page('await settled()');
   assert.equal(await page("await go('c=garden', '.list'); await settled(); return document.querySelectorAll('.dot').length"), 0);
   assert.equal((await now()).root.talkOf(id).unread, false);
   // The same for her, on the line of « Shared with me ».
@@ -207,8 +211,8 @@ test('what is being typed: never in the browser’s storage; there again once th
       q('[data-shut]').click(); await until(() => q('#gPass')); await settled(); const closed = ${kept};
       q('#gPass').value = ${JSON.stringify(pass)}; q('#gPass').closest('form').querySelector('.btn').click(); await until(() => q('#say')); await settled();
       const back = q('#say textarea').value; type('#say textarea', ''); return { typed, closed, back }`);
-    assert.ok(!/marmottes/.test(r.typed), `${who}: ${r.typed}`);
-    assert.ok(!/marmottes|train de nuit|couverture|phare/.test(r.closed), who);
+    nothingOf('marmottes', r.typed, `${who}, typed`);
+    nothingOf(['marmottes', 'train de nuit', 'couverture', 'phare'], r.closed, `${who}, closed`);
     assert.equal(r.back, TYPED, who);
   }
 });
@@ -493,7 +497,7 @@ test('a copy holds the discussions; put back, they are copies, and whoever would
   await page(`const make = URL.createObjectURL; URL.createObjectURL = b => ((window.copy = b), make.call(URL, b)); HTMLAnchorElement.prototype.click = function () { if (!this.download) this.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); };
     q('#gBackup').click(); await until(() => window.copy); await settled()`);
   const file = await page('return btoa(Array.from(new Uint8Array(await copy.arrayBuffer()), b => String.fromCharCode(b)).join(""))');
-  assert.ok(!Buffer.from(file, 'base64').includes('train de nuit'));
+  nothingOf('train de nuit', Buffer.from(file, 'base64'), 'the copy');
   const { root } = await now(),
     was = heard(root, id),
     [x] = byTitle(root, 'Dormir dans un phare');
@@ -768,7 +772,8 @@ test('locking goes on: whoever was given access since is named, even when nothin
 
 /**
  * A finger as Safari has it on an iPhone or an iPad (test/inplace-page.test.mjs): the mouse's events come once it is up, to what is
- * under it then, and the focus goes to nothing. `meanwhile`: what happens before it is up; `then`, before the click.
+ * under it then, and the focus goes to nothing. `meanwhile`: what happens before it is up; `then`, before the click. The page waits
+ * 400 ms for that click (CLICK, src/ui/garden/talk.ts), and `then` alone may take as long here: that wait, and no other, is longer.
  */
 const ipad = (on, meanwhile = '', then = '') =>
   page(`const e = ${on}; e.scrollIntoView({ block: 'center' }); await wait(60);
@@ -776,7 +781,10 @@ const ipad = (on, meanwhile = '', then = '') =>
     const finger = { ...at, pointerType: 'touch', pointerId: 7, isPrimary: true };
     e.dispatchEvent(new PointerEvent('pointerdown', finger));
     await wait(40); ${meanwhile}
+    const later = window.setTimeout;
+    window.setTimeout = (f, ms, ...x) => later(f, ms === 400 ? 4000 : ms, ...x);
     (e.isConnected ? e : document.body).dispatchEvent(new PointerEvent('pointerup', finger));
+    window.setTimeout = later;
     await wait(40); ${then}
     const under = document.elementFromPoint(at.clientX, at.clientY);
     if (!e.isConnected || !(e.contains(under) || under?.contains(e))) return 'gone';
@@ -1095,15 +1103,16 @@ test('on a phone and a computer, in every language', { skip }, async () => {
   const { root } = await now();
   await openTo('fanny', F, root);
   await (await theirs()).say(id, 'Un mot de plus');
-  for (const [w, high] of [
-    [375, 667],
-    [1280, 800],
-  ]) {
-    await size(w, high);
-    for (const f of readdirSync(new URL('../locales/ui/', import.meta.url))) {
-      await cookie('lang', f.replace('.json', ''));
-      await dreamAt(id);
-      await page("await until(() => q('.said') && q('#say'))");
+  for (const f of readdirSync(new URL('../locales/ui/', import.meta.url))) {
+    await cookie('lang', f.replace('.json', ''));
+    for (const [w, high] of [
+      [375, 667],
+      [1280, 800],
+    ]) {
+      await size(w, high);
+      // Only the styles know the size: the page is turned to it, and loaded at each in one language.
+      if (w === 375 || f === 'fr.json') await dreamAt(id);
+      await page(`await until(() => innerWidth === ${w} && q('.said') && q('#say'))`);
       assert.deepEqual(
         await page(
           "return [document.documentElement.scrollWidth <= innerWidth, [...q('#talk').querySelectorAll('*')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)]",
