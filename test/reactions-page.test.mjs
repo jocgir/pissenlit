@@ -62,7 +62,7 @@ before(async () => {
   site = app.base.replace('127.0.0.1', 'localhost');
   await call('GET', '/list');
   await call('PUT', '/list', { shares: [{ kind: 'group', id: 'PG' }] });
-  for (const t of ['Aurores', 'Piano', 'Fjord', 'Voile', 'Clavier', 'Langues', 'Perdu']) await plant(t);
+  for (const t of ['Aurores', 'Piano', 'Fjord', 'Voile', 'Clavier', 'Langues', 'Perdu', 'Tablette']) await plant(t);
   list = (await call('GET', '/shared', undefined, 't-fanny'))[0].id;
   await startChrome(site, 't-jules');
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
@@ -155,6 +155,94 @@ test('a long press on a message opens the row, and lets one copy it; not once th
   // Mine still goes, by its pill.
   await page("q('.said .pill').click(); (await until(() => q('.reacting [data-unreact]'))).click(); await until(() => !q('.said .pill'))");
   assert.deepEqual(rows('Fjord'), []);
+});
+
+/**
+ * A finger as Safari has it on an iPad or an iPhone, which Chrome's own does not do (test/inplace-page.test.mjs): the mouse's
+ * events come once it is up, and the focus goes to no button, but to what holds it and may have the focus, or nowhere.
+ */
+const ipad = on =>
+  page(`const e = ${on}; e.scrollIntoView({ block: 'nearest' });
+    const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+    const finger = { ...at, pointerType: 'touch', pointerId: 7, isPrimary: true };
+    e.dispatchEvent(new PointerEvent('pointerdown', finger));
+    await wait(40);
+    e.dispatchEvent(new PointerEvent('pointerup', finger));
+    await wait(60);
+    if (e.dispatchEvent(new MouseEvent('mousedown', at))) {
+      const to = e.closest('textarea, [tabindex]');
+      if (to) to.focus({ preventScroll: true }); else document.activeElement.blur();
+    }
+    e.dispatchEvent(new MouseEvent('mouseup', at));
+    e.dispatchEvent(new MouseEvent('click', { ...at, detail: 1 }));
+    await wait(80)`);
+const open = () => page("return !!q('.reacting')");
+
+test('on an iPad, where the focus goes to no button: the row and its « + » stay, and what is touched is chosen', { skip }, async () => {
+  await say('Tablette', 'Viens voir');
+  // Without the window's own focus, the page is told of none.
+  await cdp('Emulation.setFocusEmulationEnabled', { enabled: true });
+  // The page itself may have the focus, once the keyboard was given back to it.
+  for (const holds of [false, true]) {
+    await as('t-fanny');
+    await visit(hers('Tablette'), '#reactions .react', '.said .react');
+    if (holds) await page("q('main').tabIndex = -1");
+    for (const [where, on] of [
+      ['#reactions', null],
+      ['.said', 'message'],
+    ]) {
+      const button = `q('${where} .react')`;
+      // From what one was typing: the keyboard goes away, and the window may change its size.
+      await ipad("q('#say textarea')");
+      await ipad(button);
+      assert.equal(await open(), true, where);
+      await page("dispatchEvent(new Event('resize')); await wait(50)");
+      assert.equal(await open(), true, `the keyboard put away, ${holds}`);
+      await ipad("q('.reacting .hint')");
+      await ipad("q('.reacting [data-more]')");
+      assert.equal(await page("return q('.reacting [data-all]').hidden"), false);
+      assert.equal(await outside(), false);
+      await page('document.activeElement.blur(); await wait(50)');
+      await ipad(`q('.reacting [data-emoji="🌈"]')`);
+      await page(`await until(() => !q('.reacting') && q('${where} .pill.mine')); await settled()`);
+      assert.equal(rows('Tablette').filter(r => r === 'acc-fanny 🌈').length, on ? 2 : 1);
+      // Its own button closes it, and does not open it again; the same for a pill, whose × takes it away.
+      await ipad(button);
+      await ipad(button);
+      assert.equal(await open(), false, `closed by its button, ${holds}`);
+      await ipad(`q('${where} .pill')`);
+      await ipad(`q('${where} .pill')`);
+      assert.equal(await open(), false, `closed by its pill, ${holds}`);
+      await ipad(`q('${where} .pill')`);
+      await ipad("q('.reacting b')");
+      if (!on) continue;
+      for (const w of ['.said', '#reactions']) {
+        if (!(await open())) await ipad(`q('${w} .pill')`);
+        await ipad("q('[data-unreact]')");
+        await page(`await until(() => !q('.reacting') && !q('${w} .pill')); await settled()`);
+      }
+      assert.deepEqual(rows('Tablette'), []);
+    }
+    // Pressed long: the finger goes up on an open row, then the focus goes away.
+    await ipad("q('#say textarea')");
+    await center("q('.said')");
+    await touch('touchStart', await middle("q('.said .text')"));
+    await page("await until(() => q('.reacting [data-copy]')); await wait(100)");
+    await touch('touchEnd');
+    await page(`await wait(60); ${holds ? "q('main').focus({ preventScroll: true })" : 'document.activeElement.blur()'}; await wait(80)`);
+    assert.equal(await open(), true, `pressed long, ${holds}`);
+    await ipad("q('.reacting [data-more]')");
+    await ipad(`q('.reacting [data-emoji="🌈"]')`);
+    await page("await until(() => !q('.reacting') && q('.said .pill.mine')); await settled()");
+    assert.deepEqual(rows('Tablette'), ['acc-fanny 🌈']);
+    await ipad("q('.said .pill')");
+    await ipad("q('[data-unreact]')");
+    await page("await until(() => !q('.said .pill')); await settled()");
+    // A finger elsewhere closes it.
+    await ipad("q('.said .react')");
+    await ipad("q('.dream h1')");
+    assert.equal(await open(), false);
+  }
 });
 
 test('by the keyboard: opened, chosen, closed, and back where one was', { skip }, async () => {

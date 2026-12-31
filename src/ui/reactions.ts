@@ -44,7 +44,7 @@ function focusBack(key: string, emoji = ''): void {
   if (to?.matches('main')) to.tabIndex = -1;
   to?.focus({ preventScroll: true });
 }
-/** Opens a small panel beside `from`, closed by a touch elsewhere, Escape, or the focus that leaves it; and gives what closes it. */
+/** Opens a small panel beside `from`, closed by a touch elsewhere, Escape, or the focus that goes elsewhere; and gives what closes it. */
 function float(from: HTMLElement, label: string, html: string): { el: HTMLElement; close: () => void } {
   over?.close();
   const el = document.createElement('div'),
@@ -71,7 +71,8 @@ function float(from: HTMLElement, label: string, html: string): { el: HTMLElemen
   over = { el, from, close };
   if (from.hasAttribute('aria-expanded')) from.setAttribute('aria-expanded', 'true');
   place();
-  addEventListener('resize', () => close(), { signal });
+  // The keyboard of a phone that goes away changes the window too: it follows what it is about.
+  addEventListener('resize', place, { signal });
   addEventListener(
     'pointerdown',
     e => {
@@ -92,7 +93,8 @@ function float(from: HTMLElement, label: string, html: string): { el: HTMLElemen
   );
   el.addEventListener('focusout', e => {
     const to = e.relatedTarget as Node | null;
-    if (to && !el.contains(to) && !again(to)) close();
+    // On an iPad or an iPhone, a button that is touched does not get the focus: it goes nowhere, or to the page around.
+    if (to && !to.contains(el) && !el.contains(to) && !again(to)) close();
   });
   return { el, close: () => close() };
 }
