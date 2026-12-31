@@ -1,9 +1,10 @@
 // « Manage », one thing at a time, in a Chrome without a window: what a password manager sees of each screen, « back » and a
 // reload between the steps, a garden that closes on one of them, and what is said when no answer comes. Run: npm test
-import { test, before, after, beforeEach } from 'node:test';
+import { before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { test } from './halves.mjs';
 import './keys.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';

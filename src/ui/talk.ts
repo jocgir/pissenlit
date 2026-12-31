@@ -1,6 +1,6 @@
 // The discussion on a shared dream's page: what was said, by whom, and who will read it, said before anything is written. Words
 // only, always escaped. Nothing of it exists for a dream of a locked category, behind the secret link, nor for one to sort.
-import type { Dream, ListView, Message, TalkView } from '../../shared/api.ts';
+import type { Dream, ListView, Message, Reaction, ReactionInput, TalkView } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { api } from './api.ts';
@@ -8,6 +8,7 @@ import { $, $$, busy, esc, toast } from './dom.ts';
 import { dropDraft, keepDraft, readDraft } from './drafts.ts';
 import { inGarden } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
+import { closeReactions, showReactions, type Reactions } from './reactions.ts';
 import { already, arriving, seenTalk, type Place } from './store.ts';
 import { namesOf } from './words.ts';
 
@@ -21,24 +22,37 @@ addEventListener('hashchange', () => {
   kept = live = null;
 });
 const at = (id: string, more = ''): string => `/dreams/${encodeURIComponent(id)}/talk${more}`;
+const reactAt = (id: string, more = ''): string => `/dreams/${encodeURIComponent(id)}/reactions${more}`;
+/** Once each of these has been on screen. */
+function onScreen(all: Element[], then: () => void): void {
+  const left = new Set(all);
+  const eye = new IntersectionObserver(l => {
+    for (const x of l) if (x.isIntersecting && left.delete(x.target)) eye.unobserve(x.target);
+    if (left.size) return;
+    eye.disconnect();
+    then();
+  });
+  for (const x of all) eye.observe(x);
+}
 const draftOf = (id: string): string => 'talk:' + id;
 const when = (s: string): string =>
   new Intl.DateTimeFormat(locale(lang()), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s));
 
+const none = (p: Place, d: Dream): boolean =>
+  inGarden(d) || !!d.own?.inbox || p.kind === 'link' || p.kind === 'garden' || (p.kind === 'as' && p.id === 'link');
 /** Its place on the page; empty until it is read, and when there is none. */
-export const talkPlace = (p: Place, d: Dream): string =>
-  inGarden(d) || d.own?.inbox || p.kind === 'link' || p.kind === 'garden' || (p.kind === 'as' && p.id === 'link')
-    ? ''
-    : '<section id="talk" hidden></section>';
+export const talkPlace = (p: Place, d: Dream): string => (none(p, d) ? '' : '<section id="talk" hidden></section>');
+/** The same for the reactions to the dream itself, read with it. */
+export const reactionPlace = (p: Place, d: Dream): string => (none(p, d) ? '' : '<div id="reactions" hidden></div>');
 
 const said = (m: Message, erase: boolean): string => {
   const date = when(m.created),
     name = m.mine ? tx('talk.you') : m.name;
-  return `<li class="said${m.mine ? ' mine' : ''}"><div class="row between"><span><b>${esc(name)}</b> <small>${esc(date)}</small></span>${
+  return `<li class="said${m.mine ? ' mine' : ''}"><div class="row between"><span><b>${esc(name)}</b> <small>${esc(date)}</small></span><span class="tools">${
     erase
       ? `<button type="button" class="x" data-unsay="${esc(m.id)}" aria-label="${h('talk.remove', { name, when: date })}">×</button>`
       : ''
-  }</div><p class="text">${esc(m.text)}</p></li>`;
+  }</span></div><p class="text">${esc(m.text)}</p><div data-reacts></div></li>`;
 };
 /** Who will read what is written, and that it is signed. Someone else is not told who sees the dream, only that others may. */
 function readers(d: Dream, list: ListView, name: string): string {
@@ -53,6 +67,7 @@ export function readersNow(d: Dream, list: ListView): void {
 /** Reads the discussion and keeps its place up to date. */
 export function bindTalk(p: Place, d: Dream, list: ListView): void {
   const host = $('#talk'),
+    onDream = $('#reactions'),
     own = p.kind === 'mine',
     // « See as… » shows what that person reads, and nothing is done there.
     only = p.kind === 'as';
@@ -67,6 +82,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     kept = { id: d.id, talk };
     if (shown === JSON.stringify(talk)) return;
     shown = JSON.stringify(talk);
+    closeReactions();
     const { messages, shared, closed } = talk,
       write = shared && !closed && !only;
     host.hidden = !messages.length && !write && !(own && shared);
@@ -77,6 +93,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
         ? `<form id="say"><p class="hint" id="sayTo" aria-live="polite">${esc(readers(by.d, by.list, talk.name))}</p><textarea rows="2" maxlength="${LIMITS.message}" aria-label="${h('talk.new')}" aria-describedby="sayTo" placeholder="${h('talk.new')}" required></textarea><button class="btn ghost">${h('talk.send')}</button></form>`
         : ''
     }${own && shared ? `<p class="mt"><button type="button" class="link" id="talkClose">${h(closed ? 'talk.open' : 'talk.close')}</button></p>` : ''}`;
+    react(talk);
     bind(talk);
   };
   /** Refused, the discussion may have been closed, or the dream no longer be shared: it is read again. */
@@ -112,12 +129,39 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
         // No longer shared with me, or signed out elsewhere: nothing of it stays on the page.
         if (![401, 404].includes((e as { status?: number }).status ?? 0)) return;
         kept = null;
-        host.hidden = true;
-        host.innerHTML = '';
+        closeReactions();
+        for (const x of [host, onDream]) {
+          x.hidden = true;
+          x.innerHTML = '';
+        }
         shown = '';
       },
     );
   };
+  /** The reactions to the dream, which its owner only reads, and those to each message. */
+  function react(talk: TalkView): void {
+    const { me, name } = talk,
+      of = (on: string | null, list: Reaction[], may: boolean): Reactions => ({
+        key: on ?? '',
+        list,
+        note: tx('react.seenBy', { name }),
+        choose:
+          may && talk.shared && !only
+            ? emoji => change(api<TalkView>('PUT', reactAt(d.id), { on, emoji, me, name } satisfies ReactionInput))
+            : undefined,
+        drop: r => change(api<TalkView>('DELETE', reactAt(d.id, '/' + encodeURIComponent(r.id)))),
+        mayDrop: r => !only && (own || r.mine),
+      });
+    showReactions(onDream, of(null, talk.reactions, !own));
+    for (const [i, li] of $$('.said', host).entries()) {
+      const m = talk.messages[i];
+      showReactions($('[data-reacts]', li), {
+        ...of(m.id, m.reactions ?? [], !talk.closed),
+        button: $('.tools', li),
+        press: { on: li, text: m.text },
+      });
+    }
+  }
   function bind(talk: TalkView): void {
     const f = $<HTMLFormElement>('#say', host),
       last = $$('.said', host).at(-1);
@@ -166,17 +210,27 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
         });
       };
     }
-    // Read once its last message is on screen.
-    if (!last || only || talk.messages.every(m => m.mine)) return;
-    const eye = new IntersectionObserver(l => {
-      if (!l.some(x => x.isIntersecting)) return;
-      eye.disconnect();
-      api('PUT', at(d.id, '/read'), { last: talk.messages.at(-1)!.id }).then(
-        () => seenTalk(d.id),
+    if (only) return;
+    // Read once its last message is on screen; the reactions meant for me, once all that are new have been.
+    const news = [talk.reactions, ...talk.messages.map(m => m.reactions ?? [])].map(l => l.filter(r => r.news).map(r => r.id)),
+      places = [onDream, ...$$('[data-reacts]', host)].filter((_, i) => news[i].length),
+      left = new Set<'talk' | 'news'>();
+    const told = (what: 'talk' | 'news', ask: Promise<unknown>): void =>
+      void ask.then(
+        () => {
+          left.delete(what);
+          if (!left.size) seenTalk(d.id);
+        },
         () => {},
       );
-    });
-    eye.observe(last);
+    if (last && talk.messages.some(m => !m.mine)) {
+      left.add('talk');
+      onScreen([last], () => told('talk', api('PUT', at(d.id, '/read'), { last: talk.messages.at(-1)!.id })));
+    }
+    if (places.length) {
+      left.add('news');
+      onScreen(places, () => told('news', api('PUT', reactAt(d.id, '/read'), { seen: news.flat() })));
+    }
   }
   live = {
     id: d.id,
@@ -192,6 +246,6 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
   if (kept?.id === d.id) draw(kept.talk);
   void read();
 }
-/** What marks a tile that has a message not read yet. */
+/** What marks a tile that has a message not read yet, or a new reaction. */
 export const unreadDot = (on: boolean | undefined): string =>
   on ? `<span class="dot"><span class="unseen">${h('talk.unread')}</span></span>` : '';

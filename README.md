@@ -70,6 +70,8 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 - **A journal** per dream, for its owner alone unless they share it: per person or group, the notes to come or all of them; a note may stay for oneself alone.
 - **A discussion** per shared dream, under its steps: its owner and the signed-in people who see the dream read it and write
   in it, words only. A dot marks the tile of a dream with a message not read yet; no email, no notification. See below.
+- **Reactions** to a shared dream and to the messages of its discussion: one emoji per person on each, from a short row or, with
+  « + », from about forty. The same dot tells of a new one. See below.
 - **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
   Photos app. « Paste a photo » does it on a phone or a tablet, read on the tap alone.
 - **A GIF copied from a site and pasted keeps moving**: browsers copy a still picture of it, so the server asks the site for the
@@ -78,7 +80,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   redirect checked again, time and size bounded, nothing of the person sent. In a locked category, no site is asked without a yes, since the server then knows which image it is.
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
-- **Sharing**, read only but for the discussion: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
+- **Sharing**, read only but for the discussion and the reactions: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
   secret link that can be ended. One types a name to choose them, among one's own groups only, or the email address of
   someone else: they see what is shared with them once they accept the invitation.
   A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
@@ -151,9 +153,29 @@ are in [server/talk.ts](server/talk.ts), tested in [test/talk.test.mjs](test/tal
 | brought back | as it was |
 | erased for good | erased with it |
 | done | goes on |
-| moved into a locked category | erased for good, once its owner has been told how many messages go. The server refuses to erase the readable dream if one came since. One already in the bin keeps its messages, readable, until it is erased |
+| moved into a locked category | erased for good, once its owner has been told how many messages and reactions go. The server refuses to erase the readable dream if one came since. One already in the bin keeps its messages, readable, until it is erased |
 
 The texts are not encrypted in the database: whoever administers it can read them. The garden's are.
+
+### Reactions
+
+The rules are in [server/reactions.ts](server/reactions.ts), tested in [test/reactions.test.mjs](test/reactions.test.mjs). The
+row and the pills ([src/ui/reactions.ts](src/ui/reactions.ts)) know neither the server nor the page: they are given what to show
+and what to do.
+
+- **To the dream**: whoever sees it while signed in, never by the secret link. Its owner sees the reactions but does not react to their own dream.
+- **To a message**: whoever may write in the discussion, the owner included.
+- One per person on a dream or a message: another one replaces it, the same one takes it away. The server only takes the emojis
+  of [shared/reactions.ts](shared/reactions.ts).
+- Whoever sees the dream sees all its reactions, with names; the page says so where one chooses. « See as… » shows them without
+  letting one react.
+- Each person takes away their own. The owner takes away any one, as with messages. Whoever loses access no longer sees them, and
+  theirs stays.
+- A reaction is news for the owner when it is on their dream, for a message's author when it is on their message. Taken away, it no
+  longer is; replaced, it is not news again.
+- A closed discussion: its messages take no more, and those there stay. The dream itself still takes some.
+- 30 a minute and 500 a day for one person.
+- The rest follows the discussion (the table above). A reaction is also erased with its message.
 
 ## The garden
 
@@ -291,7 +313,13 @@ Then open http://localhost:8796 and sign up: the code shows on the page.
 run side by side, each file on its own copy of databases made once (`test/setup.mjs`); `node --test test/api.test.mjs` runs
 one alone. Those of the page need Chrome.
 
+The CI shares the tests out over six machines (`npm test -- --part=2/6`), by the time each file takes
+([test/times.json](test/times.json)): each machine says at the end how long its files took, to bring that list up to date
+now and then. A wrong or missing time only makes the round longer, a file is never left out. On `main`, the tests are not
+run again when the very same files have just passed on their pull request; the rules are in
+[scripts/already-tested.mjs](scripts/already-tested.mjs), and at the first doubt everything is tested.
+
 ## Put it online
 
 `npx descaps-secrets check`, then `push` (see descaps-common), and `npm run db:remote` for the migrations, before the code
-that needs them. Every push to `main` is deployed once the tests pass; the deploy stops if a migration is missing.
+that needs them. Every push to `main` is deployed once the tests have passed; the deploy stops if a migration is missing.

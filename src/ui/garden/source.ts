@@ -553,7 +553,7 @@ async function erase(d: Dream): Promise<boolean> {
     notes: d.own!.notes.map(n => n.id),
     photos: photosIn(d).map(p => p.id),
     times: others(d).map(t => t.id),
-    talk: lossOf(d),
+    ...lossOf(d),
   };
   try {
     await api('POST', at(d.id) + '/erase', b);
