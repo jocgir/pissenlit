@@ -69,6 +69,9 @@ export const said = (e: unknown, unopened: MessageKey): Error => {
   // Once closed, nothing is named any more.
   if (e instanceof Damaged) return new Error(e.message && now ? tx('garden.damaged', { title: e.message }) : tx('garden.damagedAny'));
   if ((e as { code?: string })?.code === 'garden.tooLong') return new Error(tx('garden.tooLong'));
+  // Said by the page itself, the server not having been asked: without words.
+  if ((e as { code?: string })?.code === 'garden.changed' && !(e as Error).message)
+    return Object.assign(new Error(tx('garden.changed')), { code: 'garden.changed' });
   return e as Error;
 };
 export const closedError = (): Error => new Error(tx('garden.closed'));

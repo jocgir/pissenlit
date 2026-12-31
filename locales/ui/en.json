@@ -762,6 +762,8 @@
   "garden.shut": "Close the garden",
   "garden.badUrl": "This web address is not valid.",
   "garden.moveHalf": "This dream is encrypted in the garden, but the readable version could not be erased. Save again to finish. {why}",
+  "garden.moveTwice": "This dream is now in both categories: anything that may have been written in the copy is not erased. {why}",
+  "garden.changed": "The garden changed on another device. Try again.",
   "garden.outFailed": "The dream was not copied in full. It stayed in the garden.",
   "garden.outHalf": "The dream stayed in the garden, but a readable copy may remain in your list. Delete it. {why}",
   "garden.notExported": "The garden is not in it: it has its own encrypted copy.",

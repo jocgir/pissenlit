@@ -762,6 +762,8 @@
   "garden.shut": "Garten schließen",
   "garden.badUrl": "Diese Webadresse ist ungültig.",
   "garden.moveHalf": "Dieser Traum ist im Garten verschlüsselt, aber die lesbare Fassung konnte nicht gelöscht werden. Speichere noch einmal, um es abzuschließen. {why}",
+  "garden.moveTwice": "Dieser Traum ist jetzt in beiden Kategorien: Was in der Kopie geschrieben worden sein könnte, wird nicht gelöscht. {why}",
+  "garden.changed": "Der Garten wurde auf einem anderen Gerät geändert. Versuch es noch einmal.",
   "garden.outFailed": "Der Traum wurde nicht vollständig kopiert. Er ist im Garten geblieben.",
   "garden.outHalf": "Der Traum ist im Garten geblieben, aber eine lesbare Kopie ist vielleicht noch in deiner Liste. Lösche sie. {why}",
   "garden.notExported": "Der Garten ist nicht dabei: Er hat seine eigene verschlüsselte Kopie.",

@@ -762,6 +762,8 @@
   "garden.shut": "Fermer le jardin",
   "garden.badUrl": "Cette adresse web n'est pas valide.",
   "garden.moveHalf": "Ce rêve est chiffré dans le jardin, mais la version lisible n'a pas pu être effacée. Enregistrez de nouveau pour finir. {why}",
+  "garden.moveTwice": "Ce rêve est maintenant dans les deux catégories : ce qui a pu être écrit dans la copie n'est pas effacé. {why}",
+  "garden.changed": "Le jardin a changé sur un autre appareil. Réessayez.",
   "garden.outFailed": "Le rêve n'a pas été copié en entier. Il est resté dans le jardin.",
   "garden.outHalf": "Le rêve est resté dans le jardin, mais une copie lisible est peut-être restée dans votre liste. Supprimez-la. {why}",
   "garden.notExported": "Le jardin n'y est pas : il a sa propre copie chiffrée.",

@@ -762,6 +762,8 @@
   "garden.shut": "关闭花园",
   "garden.badUrl": "这个网址无效。",
   "garden.moveHalf": "这个梦想已加密存入花园，但可读的版本未能删除。请再次保存以完成。{why}",
+  "garden.moveTwice": "这个梦想现在同时在两个类别中：副本里可能写下的内容没有被删除。{why}",
+  "garden.changed": "花园已在另一台设备上发生变化。请重试。",
   "garden.outFailed": "这个梦想没有完整复制，仍留在花园里。",
   "garden.outHalf": "这个梦想仍在花园里，但你的清单中可能留有一份可读的副本，请将其删除。{why}",
   "garden.notExported": "其中不包含花园：花园有自己的加密副本。",

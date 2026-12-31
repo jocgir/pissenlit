@@ -27,6 +27,14 @@ export function acceptReactions(ds: Dream[]): void {
 export function keepTalk(ids: string[]): void {
   for (const id of ids) accepted.delete(id);
 }
+/** By dream, or by entry, where its owner was asked to move it, and the data key of whoever was then said to read it there. */
+const under = new Map<string, { garden: string; gen: number }>();
+export const askedUnder = (id: string, { id: garden }: Garden, gen: number): void => void under.set(id, { garden, gen });
+/** That key, for this move only; undefined when nothing was asked. */
+export function genAsked(id: string, g: Garden): number | undefined {
+  const is = under.get(id);
+  return is?.garden === g.id ? is.gen : undefined;
+}
 /** Whether its owner accepted to lose all there is; what is sent to the server then. */
 export const lossAccepted = (d: Dream): boolean => !d.own?.talk?.last || accepted.get(d.id) === d.own.talk.last;
 export const lossOf = (d: Dream): string | null => (lossAccepted(d) ? (d.own?.talk?.last ?? null) : null);

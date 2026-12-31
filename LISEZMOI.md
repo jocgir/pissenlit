@@ -218,7 +218,7 @@ pas une app à part :
 - **Un rêve qu'on y déplace** est chiffré, enregistré, relu et comparé; alors seulement, la version lisible est effacée pour
   de bon. Une sauvegarde de la base faite avant peut encore la contenir. Un rêve qui en sort redevient lisible, et privé,
   après une question claire. Avant tout déplacement vers une catégorie que quelqu'un d'autre lit, ou lira en acceptant son
-  invitation, la question nomme cette personne.
+  invitation, la question nomme cette personne. Ouverte à quelqu'un d'autre entre cette question et le déplacement, rien n'y va.
 
 Il n'apparaît jamais dans le partage, le lien secret ni la copie en texte. Dans « Voir comme… », ce qui est ouvert à une personne
 ne se montre que pendant que le jardin est ouvert, dessiné sur l'appareil par la fonction même qui dessine la page de la
@@ -300,7 +300,8 @@ WebCrypto, avant d'être envoyé.
     n'apprend jamais quel compte est le sien, et des messages qui suivent, ou non, le lui diraient. Ceux d'une personne qui n'a plus
     accès ne suivent pas non plus.
   - La page ne nomme qui lira qu'avec la clé en service : ouverte à quelqu'un d'autre depuis, elle le dit, et le message attend
-    qu'on l'envoie de nouveau. Une discussion fermée le reste quand son rêve déménage.
+    qu'on l'envoie de nouveau. Une discussion fermée le reste quand son rêve déménage. Un déplacement arrêté puis repris ne met
+    jamais à la corbeille un rêve chiffré où quelque chose s'est écrit depuis : il finit là, ou la page dit que les deux restent.
   - Quelqu'un de nouveau lit ce qui s'est dit avant : le propriétaire apprend combien de messages il y a avant d'inviter. Les
     messages d'une personne qui n'a plus accès restent, signés « Quelqu'un qui avait accès avant », jamais du nom de la suivante. Un
     message copié, avec son rêve ou depuis une sauvegarde, le dit.

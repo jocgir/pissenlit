@@ -762,6 +762,8 @@
   "garden.shut": "Chiudi il giardino",
   "garden.badUrl": "Questo indirizzo web non è valido.",
   "garden.moveHalf": "Questo sogno è cifrato nel giardino, ma non è stato possibile cancellare la versione leggibile. Salva di nuovo per finire. {why}",
+  "garden.moveTwice": "Questo sogno ora è in entrambe le categorie: ciò che può essere stato scritto nella copia non viene cancellato. {why}",
+  "garden.changed": "Il giardino è cambiato su un altro dispositivo. Riprova.",
   "garden.outFailed": "Il sogno non è stato copiato per intero. È rimasto nel giardino.",
   "garden.outHalf": "Il sogno è rimasto nel giardino, ma una copia leggibile può essere rimasta nella tua lista. Eliminala. {why}",
   "garden.notExported": "Il giardino non c'è: ha la sua copia cifrata.",

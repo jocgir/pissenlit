@@ -210,6 +210,7 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
 - **A dream moved into it** is encrypted, saved, read again and compared; only then is the readable one erased, for good. A
   backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
   Before any move to a category that someone else reads, or will once they accept their invitation, the question names them.
+  Opened to someone else between that question and the move, nothing goes.
 
 It never appears in the sharing, the secret link or the text copy. In « See as… », what is open to someone is shown only while
 the garden is open, drawn on the device from the very function that draws the guest's page
@@ -291,7 +292,8 @@ is sent.
   - The messages of someone invited by an address never follow a dream from one place to another: the owner never learns which
     account is theirs, and messages that follow, or not, would tell. Those of someone who no longer has access do not follow either.
   - The page names who will read only under the key in use: opened to someone else since, it says so, and the message waits to be
-    sent once more. A closed discussion stays closed when its dream moves.
+    sent once more. A closed discussion stays closed when its dream moves. A move that stopped and is done again never puts in
+    the bin an encrypted dream where something was written since: it is finished there, or the page says that both stay.
   - Someone new reads what was said before: the owner is told how many messages there are before inviting. The messages of
     someone who no longer has access stay, signed « Someone who had access before », never by the next one's name. A message that
     was copied, with its dream or from a backup, says so.

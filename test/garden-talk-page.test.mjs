@@ -128,6 +128,8 @@ after(async () => {
 beforeEach(async () => {
   if (skip) return;
   app.sql('DB', 'DELETE FROM dream_sends');
+  // Nor those invited.
+  app.sql('PL', 'DELETE FROM throttle');
   await cdp('Storage.clearDataForOrigin', { origin: site, storageTypes: 'local_storage' });
   await cookie('lang', 'fr');
   await as('jules');
@@ -842,6 +844,251 @@ test('with a finger on an iPhone or an iPad: each button is pressed once, whatev
   assert.equal(await ipad("q('#talkMute')", FREE), 'pressed');
   assert.equal(await page("return !!q('#talkMute')"), false);
   assert.equal(await page("const v = q('#say textarea').value; type('#say textarea', ''); return v"), 'Ma phrase');
+});
+
+/** All that is said of this title in a garden: in it, and in its bin. */
+const whole = (g, title) =>
+  [g.entries, g.bin].map(all => [...all.values()].filter(e => e.content.title === title).map(e => heard(g, e.id).map(m => m[1])));
+const TOAST = "await until(() => q('#toast').textContent && !q('#dreamForm').inert); await settled(); ";
+/** A readable dream whose move stopped as it was erased, then something its guest wrote in the locked one. */
+const halfMoved = async title => {
+  await openTo('fanny', F, (await now()).root);
+  const d = await readable(title, [J, 'Venu avec']);
+  await at('c=garden');
+  await page(`await go('d=${d}', '.dream'); ${STOPPED('Jardin')}`);
+  const f = await theirs();
+  await f.say(byTitle(f, title)[0].id, 'Écrit ici depuis');
+  return d;
+};
+
+test('a move done again and refused: what was written meanwhile in the locked dream is never in the bin', { skip }, async () => {
+  const title = 'Écouter les baleines',
+    d = await halfMoved(title);
+  await page("hold('/erase'); save(); await asked('/erase')");
+  await react(M, d, '🎉');
+  assert.match(
+    await page(`free('/erase'); ${TOAST} return q('#toast').textContent`),
+    /est chiffré dans le jardin[\s\S]*Enregistrez de nouveau pour finir[\s\S]*ont changé/,
+  );
+  assert.deepEqual(whole((await now()).root, title), [[['Venu avec', 'Écrit ici depuis']], []]);
+  assert.equal((await J.call('GET', `/dreams/${d}/talk`)).messages.length, 1);
+  // Asked again, it finishes there.
+  assert.match(await page(`asks.length = 0; save(); ${MOVED} return asks[0]`), /1 réaction sera effacée/);
+  assert.deepEqual(whole((await now()).root, title), [[['Venu avec', 'Écrit ici depuis']], []]);
+  assert.equal(
+    (await J.call('GET', '/list')).dreams.some(x => x.id === d),
+    false,
+  );
+});
+
+test('a move done again as the readable dream changes elsewhere: it goes into the one that was written in', { skip }, async () => {
+  const title = 'Marcher sur la banquise',
+    d = await halfMoved(title);
+  await page("hold('/erase'); save(); await asked('/erase')");
+  await J.call('PUT', `/dreams/${d}`, { url: 'https://exemple.test/banquise' });
+  await page(`free('/erase'); ${MOVED}`);
+  const { root } = await now();
+  assert.deepEqual(whole(root, title), [[['Venu avec', 'Écrit ici depuis']], []]);
+  assert.equal(byTitle(root, title)[0].content.url, 'https://exemple.test/banquise');
+});
+
+test('from one locked category to another, refused once something was written in the second: both stay, and that is said', {
+  skip,
+}, async () => {
+  const title = 'Dormir sous un pont',
+    all = await now(),
+    other = await all.add({ name: 'Nos ponts', drawing: 'summit' }),
+    e = await all.root.save(null, 0, content(title), []);
+  await openTo('fanny', F, all.root);
+  await openTo('fanny', F, other);
+  await dreamAt(e);
+  const gone = JSON.stringify(`/garden/${all.root.id}/changes`);
+  // The second is made; what takes the first one away waits.
+  await page(`${CHOOSE('Nos ponts')} hold(${gone}); save(); await asked(${gone})`);
+  const f = await openTheirs(
+    F,
+    none,
+    (await readGardens(F)).others.find(o => o.id === other.id),
+    FANNY,
+  );
+  await f.loadTalk();
+  await f.say(byTitle(f, title)[0].id, 'Déjà ici');
+  await all.root.load();
+  await all.root.save(e, 1, { ...content(title), text: 'Changé ailleurs' }, []);
+  const told = await page(`free(${gone}); await until(() => !q('#dreamForm').inert); await settled(); return q('#toast').textContent`);
+  const then = await now();
+  assert.deepEqual(
+    whole(
+      then.others.find(g => g.id === other.id),
+      title,
+    ),
+    [[['Déjà ici']], []],
+  );
+  assert.equal(byTitle(then.root, title).length, 1);
+  assert.match(told, /est maintenant dans les deux catégories/);
+});
+
+test('closed in the locked dream between two tries, a discussion stays closed', { skip }, async () => {
+  const title = 'Voir une aurore';
+  await halfMoved(title);
+  let { root } = await now();
+  await root.closeTalk(byTitle(root, title)[0].id, true);
+  await page(`save(); ${MOVED}`);
+  ({ root } = await now());
+  assert.deepEqual(
+    byTitle(root, title).map(e => root.talkOf(e.id).closed),
+    [true],
+  );
+});
+
+test('opened to someone else between the question and the move: nothing goes', { skip }, async () => {
+  const title = 'Traverser un désert',
+    { root } = await now();
+  await openTo('fanny', F, root);
+  const d = await readable(title);
+  await at('c=garden');
+  await page(`await go('d=${d}', '.dream'); hold('/entries'); ${MOVE('Jardin')} await asked('/entries')`);
+  assert.match(await page('return asks[0]'), /Fanny peut lire/);
+  const m = await openTo('max', M, (await now()).root);
+  assert.match(await page(`free('/entries'); ${TOAST} return q('#toast').textContent`), /Le jardin a changé sur un autre appareil/);
+  await m.load();
+  assert.deepEqual([byTitle(m, title).length, whole((await now()).root, title)], [0, [[], []]]);
+  // The same between two locked categories.
+  const all = await now(),
+    other = await all.add({ name: 'Nos dunes', drawing: 'summit' }),
+    e = await all.root.save(null, 0, content('Une dune'), []);
+  await openTo('fanny', F, other);
+  await dreamAt(e);
+  await page(`${CHOOSE('Nos dunes')} hold('/entries'); save(); await until(() => asks.length); await asked('/entries')`);
+  assert.match(await page('return asks[0]'), /Fanny peut lire/);
+  await openTo(
+    'max',
+    M,
+    (await now()).others.find(g => g.id === other.id),
+  );
+  assert.match(await page(`free('/entries'); ${TOAST} return q('#toast').textContent`), /Le jardin a changé sur un autre appareil/);
+  const then = await now();
+  assert.deepEqual(
+    [then.root, then.others.find(g => g.id === other.id)].map(g => byTitle(g, 'Une dune').length),
+    [1, 0],
+  );
+  // Asked again, whoever reads there is named.
+  assert.match(await page(`asks.length = 0; save(); ${MOVED} return asks[0]`), /Max peut lire/);
+});
+
+test('a loss accepted for another move is asked again when the locking goes on, and what can come along does', { skip }, async () => {
+  const c = await J.call('POST', '/categories', { name: 'En chemin', drawing: 'summit' }),
+    all = await now(),
+    g = await all.add({ name: 'En chemin', drawing: 'summit', from: c.id }),
+    alone = await all.add({ name: 'Rien que moi', drawing: 'summit' });
+  await openTo('fanny', F, g);
+  const titles = ['Avec Fanny', 'Avec Max'],
+    [ok, lost] = [await readable(titles[0], [F, 'De Fanny']), await readable(titles[1], [M, 'De Max'])];
+  for (const d of [ok, lost]) await J.call('PUT', `/dreams/${d}`, { category: c.id });
+  await at('c=garden');
+  // Accepted for a category that nobody reads, where that move then stops before anything is made.
+  for (const d of [ok, lost])
+    assert.match(
+      await page(`await go('d=${d}', '.dream'); const real = window.fetch;
+        window.fetch = async (u, o) => { if (String(u).includes('/garden/${alone.id}/entries')) throw new TypeError('offline'); return real(u, o); };
+        ${MOVE('Rien que moi')} ${TOAST} window.fetch = real; return asks[0]`),
+      /1 message de discussion sera effacé|sera effacé/,
+    );
+  const said = await page(
+    `await go('', '.tile'); [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('En chemin') && t.matches('.locked, [href*="garden"]')).click(); await until(() => q('[data-go]')); q('[data-go]').click(); await until(() => q('[data-yes]')); const t = q('[data-yes]').closest('dialog').textContent; q('[data-yes]').click(); await until(() => !q('dialog')); await settled(); return t`,
+  );
+  assert.match(said, /1 message de discussion/);
+  const then = (await now()).others.find(x => x.id === g.id);
+  assert.deepEqual(
+    titles.map(t => whole(then, t)[0]),
+    [[['De Fanny']], [[]]],
+  );
+});
+
+/** « Send » pressed, and what the page says of it. */
+const PRESS =
+  "q('#toast').textContent = ''; q('#say button').click(); await until(() => q('#toast').textContent && !q('#say textarea')?.readOnly); await settled(); return q('#toast').textContent";
+test('what was typed under another name, the page drawn afresh since: asked once more', {
+  skip,
+}, async () => {
+  const e = await (await now()).root.save(null, 0, content('Une page revue'), []);
+  await openTo('fanny', F, (await now()).root);
+  await dreamAt(e);
+  await page("await until(() => q('#say')); await settled(); type('#say textarea', 'Pour Fanny seulement')");
+  const m = await openTo('max', M, (await now()).root);
+  // Drawn once as it learns of it, then again when only Max is known.
+  for (let i = 0; i < 2; i++)
+    await page(`location.hash = 'c=garden'; await until(() => !q('#talk')); await settled(); location.hash = 'd=${e}';
+      await until(() => q('#sayTo')?.textContent.startsWith('Sera lu par Max')); await settled()`);
+  assert.match(await page(PRESS), /Sera lu par Max/);
+  await m.loadTalk();
+  assert.deepEqual(heard(m, e), []);
+  await page(`${SEND('Pour Fanny seulement')}`);
+});
+
+test('sent once the access is over: that is what is said, not « ? »', { skip }, async () => {
+  const e = await (await now()).root.save(null, 0, content('Plus personne'), []);
+  await openTo('fanny', F, (await now()).root);
+  await dreamAt(e);
+  await page("await until(() => q('#say')); await settled()");
+  await page("type('#say textarea', 'Encore un mot')");
+  await (await now()).root.endAccess();
+  // The new key is read, and not yet what is said under it.
+  await page(
+    `hold('/entries'); location.hash = 'c=garden'; await until(() => !q('#talk')); location.hash = 'd=${e}'; await until(() => q('#say')); await asked('/entries'); hold('/messages?after'); free('/entries'); await asked('/messages?after')`,
+  );
+  const over = await page(PRESS.replace('.click();', `.click(); free('/messages?after');`));
+  assert.match(over, /Personne d'autre n'a accès/);
+  assert.doesNotMatch(over, /\?/);
+});
+
+test('sent, its answer and the next reading lost: found there on coming back, it is not to be sent again', { skip }, async () => {
+  const e = await (await now()).root.save(null, 0, content('Sans réponse'), []);
+  await openTo('fanny', F, (await now()).root);
+  await (await now()).root.say(e, 'Deux fois');
+  await dreamAt(e);
+  await page(`await until(() => q('#say')); await settled(); const real = window.fetch;
+    window.fetch = async (u, o) => { const s = String(u); if (!s.includes('/messages')) return real(u, o); if (o?.method === 'POST') await real(u, o); throw new TypeError('offline'); };
+    type('#say textarea', 'Deux fois'); q('#toast').textContent = ''; q('#say button').click(); await until(() => q('#toast').textContent && !q('#say textarea').readOnly); window.fetch = real`);
+  assert.equal(await page("return q('#say textarea').value"), 'Deux fois');
+  await page(
+    `location.hash = 'c=garden'; await until(() => !q('#talk')); await settled(); location.hash = 'd=${e}'; await until(() => q('#say')); await settled()`,
+  );
+  assert.deepEqual(await page("return [document.querySelectorAll('.said').length, q('#say textarea').value]"), [2, '']);
+  // The same words on purpose, not sent yet: they stay.
+  await page(
+    `type('#say textarea', 'Deux fois'); location.hash = 'c=garden'; await until(() => !q('#talk')); await settled(); location.hash = 'd=${e}'; await until(() => q('#say')); await settled()`,
+  );
+  assert.equal(await page("const v = q('#say textarea').value; type('#say textarea', ''); return v"), 'Deux fois');
+});
+
+test('a press that is never told to be over does not hold the page back', { skip }, async () => {
+  await openTo('fanny', F, (await now()).root);
+  const e = await (await now()).root.save(null, 0, content('Un clic droit'), []);
+  await dreamAt(e);
+  await page("await until(() => q('#say')); await settled()");
+  let n = 0;
+  /** What is pressed, then a message that comes: how long before it shows, or null. */
+  const shows = async (how, limit) => {
+    const text = `Pendant ce temps ${n++}`;
+    await (await theirs()).say(e, text);
+    return page(`location.hash = 'c=garden'; await until(() => !q('#talk')); await settled(); hold('/messages?after'); location.hash = 'd=${e}'; await until(() => q('#say')); await asked('/messages?after');
+      const b = q('#say button'), at = { bubbles: true, composed: true, pointerType: 'mouse', isPrimary: true }; ${how}
+      free('/messages?after'); const t = Date.now(); while (Date.now() - t < ${limit}) { if ([...document.querySelectorAll('.said .text')].some(x => x.textContent === ${JSON.stringify(text)})) return Date.now() - t; await wait(30); } return null`);
+  };
+  assert.notEqual(await shows("b.dispatchEvent(new PointerEvent('pointerdown', { ...at, button: 2 }));", 2500), null, 'right click');
+  assert.notEqual(await shows("b.dispatchEvent(new PointerEvent('pointerdown', { ...at, ctrlKey: true }));", 2500), null, 'ctrl-click');
+  assert.notEqual(
+    await shows(
+      "b.dispatchEvent(new PointerEvent('pointerdown', at)); b.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));",
+      2500,
+    ),
+    null,
+    'long touch',
+  );
+  // Nothing at all is said of it: held back for a time, then no more.
+  const ms = await shows("b.dispatchEvent(new PointerEvent('pointerdown', at));", 9000);
+  assert.ok(ms > 2500 && ms < 8000, String(ms));
 });
 
 test('on a phone and a computer, in every language', { skip }, async () => {

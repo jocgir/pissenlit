@@ -45,6 +45,8 @@ export class Ring {
   /** Those changed without an answer: only another reading says whom they are open to. */
   #doubt = new Set<string>();
   #own: Own = {};
+  /** Under which data key each had its guest when `#own` was read or written: another guest's name may be the one before's. */
+  #named = new Map<string, number>();
   #was: string | null = null;
   #closed = false;
   #last: Promise<unknown> = Promise.resolve();
@@ -80,6 +82,7 @@ export class Ring {
     this.guests.clear();
     this.#gens.clear();
     this.#doubt.clear();
+    this.#named.clear();
     this.#own = {};
   }
   /** Once for all that is seen at the same time. */
@@ -147,6 +150,7 @@ export class Ring {
     this.#own = own;
     this.#was = v.own;
     const all = [{ id: this.root.id, gen: v.gen, guest: v.guest }, ...v.others];
+    this.#named = new Map(all.flatMap(o => (o.guest ? [[o.id, o.gen]] : [])));
     for (const id of [...this.who.keys()]) if (!all.some(o => o.id === id)) this.#forget(id);
     for (const o of all) if (!this.#going.get(o.id) && this.#changes.get(o.id) === before.get(o.id)) this.setGuest(o.id, o.guest, o.gen);
     this.told = Date.now();
@@ -221,14 +225,20 @@ export class Ring {
     if (yes === !this.#own.apart) return;
     return this.#keep(({ apart: _, ...own }) => (yes ? own : { ...own, apart: true }));
   }
-  /** The guest of a garden, as I call them; « ? » when that was lost. */
-  nameOf(garden: string, u: GardenGuest): string {
-    return u.byMail ? (this.#own.names?.[garden] ?? '?') : u.name;
+  /** The guest of a garden, as I call them; « ? » when that was lost, or was read for another data key than theirs (`gen`). */
+  nameOf(garden: string, u: GardenGuest, gen = this.#gens.get(garden)): string {
+    if (!u.byMail) return u.name;
+    return (this.#named.get(garden) === gen && this.#own.names?.[garden]) || '?';
+  }
+  /** Under which data key whom it is open to was last read. */
+  genOf(garden: string): number | undefined {
+    return this.#gens.get(garden);
   }
   #forget(garden: string): void {
     this.who.delete(garden);
     this.guests.delete(garden);
     this.#gens.delete(garden);
+    this.#named.delete(garden);
     this.#doubt.delete(garden);
   }
   /** Whether what is known of whom it is open to can be said: not while that changes, nor after a change without an answer. */
@@ -259,11 +269,16 @@ export class Ring {
       count(this.#changes, 1);
     }
   }
+  /** Someone invited by an address whose name was not read with them stays in doubt, without a name, until all is read again. */
   setGuest(garden: string, u: GardenGuest | null, gen: number): void {
+    // An answer from before what is known.
+    if (gen < (this.#gens.get(garden) ?? 0)) return;
+    const unnamed = !!u?.byMail && this.#named.get(garden) !== gen;
     this.told = Date.now();
     this.#gens.set(garden, gen);
-    this.#doubt.delete(garden);
-    this.who.set(garden, u?.state === 'open' ? this.nameOf(garden, u) : '');
+    if (unnamed) this.#doubt.add(garden);
+    else this.#doubt.delete(garden);
+    this.who.set(garden, u?.state === 'open' && !unnamed ? this.nameOf(garden, u, gen) : '');
     if (u) this.guests.set(garden, u);
     else this.guests.delete(garden);
   }
@@ -276,11 +291,13 @@ export class Ring {
   }
   /** Before someone is invited by an address; null: there is nobody any more. */
   async call(g: Garden, name: string | null): Promise<void> {
-    if (this.named(g) === name) return;
-    return this.#keep(({ names, ...own }) => {
-      const { [g.id]: _, ...others } = names ?? {};
-      return { ...own, names: name === null ? others : { ...others, [g.id]: name.slice(0, 240) } };
-    });
+    if (this.named(g) !== name)
+      await this.#keep(({ names, ...own }) => {
+        const { [g.id]: _, ...others } = names ?? {};
+        return { ...own, names: name === null ? others : { ...others, [g.id]: name.slice(0, 240) } };
+      });
+    if (name === null) this.#named.delete(g.id);
+    else this.#named.set(g.id, g.gen);
   }
   add(about: About): Promise<Garden> {
     return this.#turn(async () => {

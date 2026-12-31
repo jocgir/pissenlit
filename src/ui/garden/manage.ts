@@ -663,7 +663,11 @@ async function guest(g: Garden): Promise<void> {
       api<PartnerView[]>('GET', '/partners'),
     ]);
     // Invited from another device: their name is read with the rest.
-    if (v?.guest?.byMail && ring()?.nameOf(g.id, v.guest) === '?') await ring()!.read();
+    if (v?.guest?.byMail && ring()?.nameOf(g.id, v.guest, v.gen) === '?') {
+      const all = ring()!;
+      await all.read();
+      v = { guest: all.guests.get(g.id) ?? null, gen: all.genOf(g.id) ?? v.gen };
+    }
   } catch (e) {
     if (host.isConnected) $('p', host).textContent = (e as Error).message;
     return;
@@ -770,7 +774,7 @@ const inviteNow = (
   });
 function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, partner: boolean): void {
   const { byMail, state } = u,
-    name = ring()!.nameOf(g.id, u) || '?',
+    name = ring()!.nameOf(g.id, u, gen) || '?',
     there = byMail || !!u.name,
     waits = state === 'invited' || state === 'expired',
     // Its address is erased: another one is typed again, for a new key.

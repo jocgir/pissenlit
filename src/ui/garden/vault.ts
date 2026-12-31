@@ -766,9 +766,10 @@ export class Garden {
   /**
    * Saves an entry read at version `base` (0: a new one). Its photos are sent first, encrypted: until the entry is saved with
    * them, nothing has changed. Throws a Conflict, and changes nothing, when the entry is no longer the one read. Tried again
-   * after a failure, a new one is saved once only when its `id` (of newId) and the photos are the same.
+   * after a failure, a new one is saved once only when its `id` (of newId) and the photos are the same. `gen`: the data key of
+   * whoever was said to read it. No longer the one in use, nothing is sent (garden.changed): someone else would.
    */
-  async save(id: string | null, base: number, what: Words, photos: PhotoItem[]): Promise<string> {
+  async save(id: string | null, base: number, what: Words, photos: PhotoItem[], gen?: number): Promise<string> {
     const at = id ?? newId(),
       updated = new Date().toISOString(),
       sent: (Omit<Shot, 'is'> & { id: string; clear: Bytes | null; gen: number })[] = photos.map(asShot).map(({ is, ...more }) => ({
@@ -776,6 +777,7 @@ export class Garden {
         ...(typeof is === 'string' ? { id: is, clear: null, gen: 0 } : { id: '', gen: 0, ...this.#before(at, is), clear: is }),
       }));
     const make: Make = async () => {
+      if (gen !== undefined && this.gen !== gen) throw changed();
       const now = this.entries.get(at);
       if (now && sent.every(p => p.id) && same(now.content, withPhotos(what, sent, updated))) return null;
       if ((now?.version ?? 0) !== base || this.bin.has(at)) throw new Conflict(now ?? null);
@@ -1262,6 +1264,11 @@ export class Garden {
       this.#mine.token,
     );
   }
+  /** Whether something was written with an entry where it is, and not only copied there; one that does not open may be. */
+  wroteIn(entry: string): boolean {
+    const { said, mute } = this.#of(entry);
+    return !!mute.length || said.some(m => !m.how);
+  }
   /** The discussion of an entry as the server has it now, all of it read at once, to go elsewhere with it. */
   leaving(entry: string): Promise<Leaving> {
     return this.#turn(async () => {
@@ -1275,8 +1282,14 @@ export class Garden {
    * again, each is there once. When this returns, all of them were read back from the server, opened, and are the same: only
    * then may what they were copied from be erased. With a dream that moves, they are then the only ones copied there: one brought
    * by a try that stopped, and erased since where it came from or given up, does not stay. What was written there does.
+   * `under`: the only data key they may go under, as for save.
    */
-  bringSaid(entry: string, source: { dream: string } | { garden: string; of: string } | { backup: string }, all: Heard[]): Promise<void> {
+  bringSaid(
+    entry: string,
+    source: { dream: string } | { garden: string; of: string } | { backup: string },
+    all: Heard[],
+    under?: number,
+  ): Promise<void> {
     return this.#turn(async () => {
       const { token } = this.#mine,
         backup = 'backup' in source,
@@ -1299,6 +1312,7 @@ export class Garden {
       for (let i = 1; ; i++)
         try {
           await this.#listen();
+          if (under !== undefined && this.gen !== under) throw changed();
           const left = missing(),
             // There, and not what it should be: nothing is written over it, and nothing is erased elsewhere.
             taken = left.some(m => this.#said.has(ids.get(m.from)!) || this.#mute.has(ids.get(m.from)!));

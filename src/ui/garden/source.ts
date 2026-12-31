@@ -61,7 +61,7 @@ import {
   said,
   shown,
 } from './open.ts';
-import { lastAccepted, lastReaction, lossAccepted, lossOf, reactionsAccepted } from './talk-loss.ts';
+import { genAsked, lastAccepted, lastReaction, lossAccepted, lossOf, reactionsAccepted } from './talk-loss.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden, type Heard, type Leaving } from './vault.ts';
 
 /** Another device changed the same thing of a dream (or deleted it: null) since it was read here. */
@@ -595,22 +595,27 @@ async function whole(g: Garden, e: Entry | undefined, what: Content, shots: Shot
 }
 /**
  * Saves an entry that comes from elsewhere (`what.moved`: from what), and reads it again; there already, whole, it is that one.
- * `is`: whether one that is there was made by a try that stopped, when what it was made from may also have come back since.
+ * `gen`: the data key of whoever was said to read it. `is`: whether one that is there was made by a try that stopped, when what it
+ * was made from may also have come back since. `into`: one that is there and stays, brought to what it is made from.
  */
 async function comeIn(
   g: Garden,
   what: Content,
   shots: Shot[],
+  gen: number | undefined,
   is: (id: string) => Promise<boolean> = async () => true,
+  into?: Entry | null,
 ): Promise<{ made: Entry; again: boolean }> {
   await g.load();
+  // Opened to someone else since the question.
+  if (gen !== undefined && g.gen !== gen) throw refused('garden.changed');
   // From a time it stopped before the other was erased.
-  let there: string | undefined;
-  for (const e of g.entries.values())
+  let there = into?.id;
+  for (const e of into ? [] : g.entries.values())
     if (e.content.moved === what.moved && (await whole(g, e, what, shots)) && (await is(e.id))) there = e.id;
   const again = !!there;
-  if (!there) {
-    there = await g.save(null, 0, what, shots);
+  if (!there || (into && !(await whole(g, g.entries.get(there), what, shots)))) {
+    there = await g.save(there ?? null, into?.version ?? 0, what, shots, gen);
     // As the server gives it back, and not as it was sent.
     await g.load();
     if (!(await whole(g, g.entries.get(there), what, shots))) throw new Damaged();
@@ -620,8 +625,29 @@ async function comeIn(
   return { made, again };
 }
 /**
+ * What was made is not to be: it goes to the bin. False when it stays, something having been written there, or nothing saying
+ * that none was: the server refuses it for one that came since it was read.
+ */
+async function undo(g: Garden, { id, version }: Entry): Promise<boolean> {
+  try {
+    for (let i = 1; ; i++) {
+      const { last } = await g.leaving(id);
+      if (g.wroteIn(id)) return false;
+      try {
+        await g.remove(id, version, last);
+        return true;
+      } catch (e) {
+        if (i === 3 || (e as { code?: string }).code !== 'garden.talkNew') throw e;
+      }
+    }
+  } catch {
+    return false;
+  }
+}
+/**
  * What was said goes with a dream to the entry just made: exactly that, `all` being empty when its owner accepted to lose it. One
- * that an earlier try left there (`again`) loses what is not among them, but nothing that was written there; closed, it stays so.
+ * that an earlier try left there (`again`) loses what is not among them, but nothing that was written there. Closed on either
+ * side, it stays so.
  */
 async function talkTo(
   g: Garden,
@@ -630,9 +656,10 @@ async function talkTo(
   source: { dream: string } | { garden: string; of: string },
   all: Heard[],
   closed: boolean,
+  gen: number | undefined,
 ): Promise<void> {
-  if (again || all.length) await g.bringSaid(entry, source, all);
-  if (closed !== (again && g.talkOf(entry).closed)) await g.closeTalk(entry, closed);
+  if (again || all.length) await g.bringSaid(entry, source, all, gen);
+  if (closed && !g.talkOf(entry).closed) await g.closeTalk(entry, true);
 }
 /** All that an entry says but its photos, in a form to compare: the ids of its times are not the same in clear, nor their order. */
 const words = (c: Content): string => {
@@ -642,7 +669,8 @@ const words = (c: Content): string => {
 const sayOf = (t: Again | Time): string => J([t.on, t.thanks, t.memory]);
 
 /** Said by the page itself: with a code, so that it is not taken for the absence of an answer. */
-const refused = (key: 'talk.lossNew' | 'garden.moveMute', params = {}): Error => Object.assign(new Error(tx(key, params)), { code: key });
+const refused = (key: 'talk.lossNew' | 'garden.moveMute' | 'garden.changed', params = {}): Error =>
+  Object.assign(new Error(tx(key, params)), { code: key });
 /** What was said of a dream in clear, to come along with it: nothing when its owner accepted to lose it. */
 async function comingWith(g: Garden, d: Dream): Promise<{ all: Heard[]; last: string | null; closed: boolean }> {
   // They never come along: one since the question stops it too.
@@ -678,13 +706,14 @@ function typedToo(from: string, to: string, me?: string): void {
 /**
  * A dream goes into the garden: encrypted and saved, then read again from the server and compared, words and photos, and its
  * messages when they come along; only then is the one in clear erased, for good. Stopped anywhere, one of the two is whole, and
- * doing it again finishes it.
+ * doing it again finishes it. `asked`: the data key of whoever was said to read it there.
  */
-export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Promise<Dream> =>
+export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!), asked = into && genAsked(id, into)): Promise<Dream> =>
   doing(into, async g => {
-    for (let i = 1; ; i++) {
-      const d = (await inClear()).find(x => x.id === id);
-      if (!d) throw new Error(tx('dream.gone'));
+    const halfway = (e: unknown): Error => new Error(tx('garden.moveHalf', { why: said(e, 'garden.closed').message }));
+    /** What an earlier try made, where something was written since: it stays, and the dream goes into it. */
+    let keep: Entry | null = null;
+    const ready = async (d: Dream) => {
       if (replaced(d, b)) throw new Changed(d);
       const talk = await comingWith(g, d),
         from = fromDream(d);
@@ -705,15 +734,20 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         if (!r.ok) throw new Error(tx('common.serverDown'));
         shots.push({ ...s, is: new Uint8Array(await r.arrayBuffer()) });
       }
-      const { made, again } = await comeIn(g, what, shots),
-        halfway = (e: unknown): Error => new Error(tx('garden.moveHalf', { why: said(e, 'garden.closed').message }));
+      return { talk, urls, shots, ...(await comeIn(g, what, shots, asked, undefined, keep)) };
+    };
+    for (let i = 1; ; i++) {
+      const d = (await inClear()).find(x => x.id === id);
+      if (!d) throw new Error(tx('dream.gone'));
+      const { talk, urls, shots, made, again } = await ready(d).catch((e: unknown) => {
+        throw keep ? halfway(e) : e;
+      });
+      if (keep) keep = made;
       try {
-        await talkTo(g, made.id, again, { dream: id }, talk.all, talk.closed);
+        await talkTo(g, made.id, again, { dream: id }, talk.all, talk.closed, asked);
       } catch (e) {
         // Without an answer, they may be there: done again, it goes on from here.
-        if (unsure(e) && !(e instanceof Damaged)) throw halfway(e);
-        await g.remove(made.id, made.version, null);
-        throw e;
+        throw (unsure(e) && !(e instanceof Damaged)) || !(await undo(g, made)) ? halfway(e) : e;
       }
       // Whose the message being typed there is: asked while it still can be.
       const me = readDraft('talk:' + id)
@@ -749,12 +783,11 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!)): Pr
         );
         if (!no) continue;
         // What was said since cannot come along: its owner is asked again, and what was made does not stay beside it.
-        if (!unsure(no)) await g.remove(made.id, made.version, null);
-        throw no;
+        throw unsure(no) || !(await undo(g, made)) ? halfway(no) : no;
       }
       // Changed on another device since it was read: what was made goes to the garden's bin, and it is done again.
-      await g.remove(made.id, made.version, null);
-      if (i === 3) throw new Changed(d);
+      keep = (await undo(g, made)) ? null : made;
+      if (i === 3) throw keep ? halfway(new Changed(d)) : new Changed(d);
     }
   });
 
@@ -772,6 +805,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     // Before anything is made there.
     await leavingWith(from, id, to);
     const source = { garden: from.id, of: id },
+      asked = genAsked(id, to),
       shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
     // Another one may read it there: how likely it is, is shown again only if one says so. Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
@@ -779,6 +813,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
       to,
       { ...patched(e.content, b), oddsShown: undefined, rank: endOf(to, id), moved: `${id}/${e.version}` },
       shots,
+      asked,
       // Taken out of the bin since, it is not finishing that move: what came then stays as it is there.
       async there => {
         await to.loadTalk();
@@ -791,7 +826,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     try {
       for (let i = 1; ; i++) {
         const { messages, along, last, closed } = await leavingWith(from, id, to);
-        await talkTo(to, made.id, again || i > 1, source, along ? messages : [], closed);
+        await talkTo(to, made.id, again || i > 1, source, along ? messages : [], closed, asked);
         try {
           await from.remove(id, e.version, last);
           break;
@@ -805,9 +840,9 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
       if (unsure(x) && !(x instanceof Conflict)) await from.load();
       if (!from.bin.has(id)) {
         // Changed since on another device, or not removed: it stays where it was, once.
-        await to.remove(made.id, made.version, null);
-        if (x instanceof Conflict) throw new Changed(x.theirs && toDream(x.theirs, from));
-        throw x;
+        const gone = await undo(to, made),
+          why = x instanceof Conflict ? new Changed(x.theirs && toDream(x.theirs, from)) : x;
+        throw gone ? why : new Error(tx('garden.moveTwice', { why: said(why, 'garden.closed').message }));
       }
     }
     if (!isOpen(to)) throw new Unopened();

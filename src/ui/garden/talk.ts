@@ -13,14 +13,19 @@ import type { Talk } from './vault.ts';
 
 /** How long a click may take to come once the finger is up: Safari tells it after, on a phone or a tablet. */
 const CLICK = 400;
+/** After this, a press is over even if nothing said so. */
+const LONG = 5000;
 /** What is pressed in the discussion, until its click has been told; null otherwise. */
 let press: { over: Promise<void>; end: () => void } | null = null;
 /** Whether something of the discussion is being pressed: the page is not drawn again under it. */
 export const pressing = (): boolean => !!press;
+/** This discussion on the page: a readable dream's has the same place in it, and is not held back. */
+let here: HTMLElement | null = null;
 addEventListener(
   'pointerdown',
   e => {
-    if (!(e.target as Element).closest?.('#talk button')) return;
+    // Another button of the mouse, or ctrl-click on a Mac, opens a menu: it may never be told that it is up.
+    if (e.button || e.ctrlKey || !here?.contains((e.target as Element).closest?.('button') ?? null)) return;
     press?.end();
     let told = (): void => {};
     const mine = {
@@ -33,6 +38,7 @@ addEventListener(
       },
     };
     press = mine;
+    setTimeout(mine.end, LONG);
   },
   true,
 );
@@ -42,7 +48,11 @@ const letGo = (ms: number): void => {
   if (was) setTimeout(was.end, ms);
 };
 for (const what of ['pointerup', 'pointercancel']) addEventListener(what, () => letGo(CLICK), true);
-addEventListener('click', () => letGo(0), true);
+// A long touch opens a menu too, and no click follows.
+for (const what of ['click', 'contextmenu']) addEventListener(what, () => letGo(0), true);
+
+/** Nothing being typed: the words, whom they were begun for, and after which message they were sent without an answer. */
+const NOTHING = { talk: '', talkTo: '', talkTried: '' };
 
 export function bindLockedTalk(p: Place, d: Dream): void {
   const host = $('#talk'),
@@ -51,8 +61,9 @@ export function bindLockedTalk(p: Place, d: Dream): void {
     // « See as… » shows what that person reads, and nothing is done there.
     only = p.kind === 'as';
   if (!host || !g) return;
+  here = host;
   let shown = '';
-  /** Who was said to read what is in the field now, when it was begun. */
+  /** Who was said to read what is in the field now, when it was begun; kept with it. */
   let begun = '';
   /** The other person: whom it is open to, or for them its owner. Never a name read under another data key: « ? » meanwhile. */
   const them = (): string => whoNow(g) || '?',
@@ -147,8 +158,11 @@ export function bindLockedTalk(p: Place, d: Dream): void {
   /** It is for whoever is named now: pressed once more, it goes. */
   const again = (): string => {
     begun = readers();
+    if (typedOn(d).talk) keepTyped(d, { talkTo: begun });
     return tx('inplace.waits', { why: begun });
   };
+  /** The same, unless nobody else has access any more. */
+  const waits = (): string => (g.talkOf(d.id).shared ? again() : tx('garden.talkAlone'));
   /** `gen`: the data key under which whoever reads it was named; `kept`: the form that was there already. */
   function bind(talk: Talk, gen: number, kept: Element | null): void {
     const f = $<HTMLFormElement>('#say', host!),
@@ -165,16 +179,30 @@ export function bindLockedTalk(p: Place, d: Dream): void {
       };
     if (close) close.onclick = () => void change(close, () => g!.closeTalk(d.id, !talk.closed));
     if (f) {
-      const field = $<HTMLTextAreaElement>('textarea', f);
+      const field = $<HTMLTextAreaElement>('textarea', f),
+        sent = (): void => {
+          // Before the garden may close: what was sent does not come back as something to send.
+          keepTyped(d, NOTHING);
+          field.value = begun = '';
+        };
       const typed = (): void => {
         if (!field.value.trim()) begun = '';
         else if (whoNow(g!)) begun ||= readers();
+        const left = typedOn(d);
+        if (left.talk && begun && left.talkTo !== begun) keepTyped(d, { talkTo: begun });
       };
-      if (!kept) field.value = String(typedOn(d).talk ?? '');
+      if (!kept) {
+        const left = typedOn(d);
+        field.value = String(left.talk ?? '');
+        begun = String(left.talkTo ?? '');
+      }
+      // Sent without an answer, and there after all: it is not to be sent again.
+      const { talkTried: tried } = typedOn(d);
+      if (tried && talk.messages.some(m => m.by === 'me' && m.pos > Number(tried) && m.text === field.value.trim())) sent();
       typed();
       field.oninput = () => {
         typed();
-        keepTyped(d, { talk: field.value.trim() ? field.value : '' });
+        keepTyped(d, field.value.trim() ? { talk: field.value, talkTo: begun, talkTried: '' } : NOTHING);
       };
       f.onsubmit = e => {
         e.preventDefault();
@@ -183,19 +211,15 @@ export function bindLockedTalk(p: Place, d: Dream): void {
         // Open to someone else since, or it is not known to whom: it is said, and sent only if asked once more.
         if (g!.gen !== gen || !whoNow(g!) || (begun && begun !== readers())) {
           void read().then(() => {
-            if (host!.isConnected && isOpen(g)) toast(again(), 8000, true);
+            if (host!.isConnected && isOpen(g)) toast(waits(), 8000, true);
           });
           return;
         }
         // What would be typed now would not be sent.
         field.readOnly = true;
         const was = new Set(talk.messages.map(m => m.id)),
-          there = (): boolean => g!.talkOf(d.id).messages.some(m => m.by === 'me' && m.text === text && !was.has(m.id)),
-          sent = (): void => {
-            // Before the garden may close: what was sent does not come back as something to send.
-            keepTyped(d, { talk: '' });
-            field.value = begun = '';
-          };
+          there = (): boolean => g!.talkOf(d.id).messages.some(m => m.by === 'me' && m.text === text && !was.has(m.id));
+        keepTyped(d, { talk: field.value, talkTo: begun, talkTried: String(talk.last) });
         void change(
           $<HTMLButtonElement>('button', f),
           async () => {
@@ -208,7 +232,7 @@ export function bindLockedTalk(p: Place, d: Dream): void {
             return there();
           },
           // The key changed meanwhile: someone else would read it.
-          e => (g!.gen === gen ? e : new Error(g!.talkOf(d.id).shared ? again() : tx('garden.talkAlone'))),
+          e => (g!.gen === gen ? e : new Error(waits())),
         ).finally(() => {
           field.readOnly = false;
           if (host!.isConnected) $<HTMLTextAreaElement>('#say textarea', host!)?.focus();

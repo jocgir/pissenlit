@@ -762,6 +762,8 @@
   "garden.shut": "Cerrar el jardín",
   "garden.badUrl": "Esta dirección web no es válida.",
   "garden.moveHalf": "Este sueño está cifrado en el jardín, pero no se pudo borrar la versión legible. Guarda de nuevo para terminar. {why}",
+  "garden.moveTwice": "Este sueño está ahora en las dos categorías: lo que se haya podido escribir en la copia no se borra. {why}",
+  "garden.changed": "El jardín ha cambiado en otro dispositivo. Inténtalo de nuevo.",
   "garden.outFailed": "El sueño no se copió por completo. Sigue en el jardín.",
   "garden.outHalf": "El sueño sigue en el jardín, pero puede quedar una copia legible en tu lista. Elimínala. {why}",
   "garden.notExported": "El jardín no está incluido: tiene su propia copia cifrada.",

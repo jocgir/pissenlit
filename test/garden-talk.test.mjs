@@ -1155,6 +1155,41 @@ test('the messages of the bin are not among those that someone invited will read
   assert.ok(passes <= 2, `${passes} passes`);
 });
 
+test('someone invited by an address is never named as the one before them, whoever says that they are there', async () => {
+  const g = await createGarden(M, device(), PASS, newCode()),
+    openIt = async () => Ring.open(await openMine(M, device(), (await readGardens(M)).mine, { passphrase: PASS })),
+    here = await openIt(),
+    come = async (ring, name) => {
+      const { root } = ring;
+      await ring.changing(root, null, () => root.endAccess());
+      await ring.call(root, name);
+      const code = await root.invite({ email: 'sam@exemple.test' }, true);
+      await acceptInvite(
+        S,
+        device(),
+        (await readGardens(S, g.id)).others.find(o => o.id === g.id),
+        code,
+        THEIRS,
+      );
+    };
+  await come(here, 'Anna');
+  await here.read();
+  assert.equal(here.who.get(g.id), 'Anna');
+  await come(await openIt(), 'Bob');
+  // What a page reads by itself, before the names.
+  const v = await here.root.rings();
+  assert.equal(here.nameOf(g.id, v.guest, v.gen), '?');
+  here.setGuest(g.id, v.guest, v.gen);
+  assert.equal(here.who.get(g.id), '');
+  assert.deepEqual([here.sure(g.id), here.doubtful], [false, true], 'and another reading is asked for');
+  await here.read();
+  assert.deepEqual([here.who.get(g.id), here.sure(g.id)], ['Bob', true]);
+  // An answer that comes late does not bring the one before back.
+  here.setGuest(g.id, v.guest, v.gen - 1);
+  assert.equal(here.knows(here.root) || here.root.gen < v.gen, true);
+  assert.equal(here.who.get(g.id), 'Bob');
+});
+
 test('no word of a discussion ever went through the network of the garden or into its tables', () => {
   assert.ok(traffic.length > 300);
   const kept = ['messages', 'reads', 'entries'].flatMap(t =>

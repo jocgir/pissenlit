@@ -762,6 +762,8 @@
   "garden.shut": "Fèmen jaden an",
   "garden.badUrl": "Adrès entènèt sa a pa bon.",
   "garden.moveHalf": "Rèv sa a chifre nan jaden an, men vèsyon moun ka li a pa t ka efase. Anrejistre ankò pou fini. {why}",
+  "garden.moveTwice": "Rèv sa a nan toude kategori yo kounye a: sa yo te ka ekri nan kopi a pa efase. {why}",
+  "garden.changed": "Jaden an chanje sou yon lòt aparèy. Eseye ankò.",
   "garden.outFailed": "Rèv la pa t kopye nèt. Li rete nan jaden an.",
   "garden.outHalf": "Rèv la rete nan jaden an, men yon kopi moun ka li gendwa rete nan lis ou a. Efase l. {why}",
   "garden.notExported": "Jaden an pa ladan l : li gen pwòp kopi chifre pa l.",

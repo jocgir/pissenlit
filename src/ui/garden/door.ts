@@ -41,7 +41,7 @@ import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
-import { acceptLast, acceptLoss, acceptReactions, keepTalk, losing, messagesOf, reactText } from './talk-loss.ts';
+import { acceptLast, acceptLoss, acceptReactions, askedUnder, keepTalk, losing, messagesOf, reactText } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -256,6 +256,7 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
       n = messagesOf(now),
       lost = !!n && (await reading(() => losing(now, g))).length > 0,
       who = await comer(g);
+    askedUnder(d.id, g, ring()!.genOf(g.id) ?? g.gen);
     if (
       !asked([
         tx('garden.moveInAsk'),
@@ -276,6 +277,7 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     seen = willSee(who),
     // Whichever of the two is open to someone invited by an address.
     mail = !!who?.mail || !!ring()!.guests.get(from!.id)?.byMail;
+  askedUnder(d.id, g, ring()!.genOf(g.id) ?? g.gen);
   if (kept && talk?.mute.length) throw new Error(tx('garden.moveMute', { n: talk.mute.length }));
   // Nothing is lost, and nobody else reads it there: there is nothing to ask.
   if (
