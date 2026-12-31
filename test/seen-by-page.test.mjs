@@ -231,6 +231,9 @@ const exact = `window.exact = async (s, photos) => {
   }
   return html.replace(/#(as|g)=[^&"]+(&amp;|&)/g, '#');
 };`;
+/** The place of the reactions without the button, which the preview never has: hidden when nothing else is there. */
+const NO_BUTTON =
+  "{ const x = q('#reactions'); x.querySelector('[data-react-to]')?.remove(); x.removeAttribute('hidden'); x.hidden = !x.childElementCount; }";
 /** What is read of the category and of each of its dreams, as text and to the letter; one is on the category's page. */
 async function reading() {
   const out = await page(`${exact} await until(() => entry('Danser sous la pluie'));
@@ -243,9 +246,9 @@ async function reading() {
   ])
     out.dreams[t] =
       await page(`(await until(() => entry(${JSON.stringify(t)}))).click(); window.write ??= []; await until(() => q('h1')?.textContent === ${JSON.stringify(t)} && q('.dream')); await settled();
-      // Its discussion and its reactions apart: one of them writes and reacts there (garden-talk-page, garden-reactions-page).
-      write.push(!!q('#say') && !!q('#reactions [data-react-to]'), !!q('#say') || !!q('#reactions *')); for (const x of ['#talk', '#reactions']) q(x).remove();
-      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #reactions, #addNote, .arrange').length };
+      // Its discussion and the button to react apart: one of them writes and reacts there (garden-talk-page, garden-reactions-page).
+      write.push(!!q('#say'), !!q('#reactions [data-react-to]')); q('#talk').remove(); ${NO_BUTTON}
+      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #reactions *, #addNote, .arrange').length };
       history.back(); await until(() => q('#order')?.innerHTML); return r;`);
   out.write = await page('return write');
   return out;
@@ -290,7 +293,7 @@ test('an age is what its guest reads, with the year that was saved: never worked
   const BORN = '1982-02-28',
     title = 'Traverser un lac gelé',
     born = (who, date) => app.sql('PL', `UPDATE accounts SET birth_date=${date ? `'${date}'` : 'NULL'} WHERE id='acc-${who}'`),
-    dream = `(await until(() => entry(${JSON.stringify(title)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(title)} && q('.dream')); await settled(); for (const x of ['#talk', '#reactions']) q(x).remove();`,
+    dream = `(await until(() => entry(${JSON.stringify(title)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(title)} && q('.dream')); await settled(); q('#talk').remove(); ${NO_BUTTON}`,
     read = `${exact} ${dream} return { is: await exact('.dream', 0), says: q('.dream').innerText, all: ${all} };`,
     both = async () => {
       await as('jules');
