@@ -33,7 +33,17 @@ const names = (l: Reaction[]): string => new Intl.ListFormat(locale(lang())).for
 
 /** The one open, over the page. */
 let over: { el: HTMLElement; from: HTMLElement; close: (back?: boolean) => void } | null = null;
-addEventListener('hashchange', () => over?.close());
+/** Closes it: what it is about is drawn anew, or gone. */
+export const closeReactions = (): void => over?.close();
+addEventListener('hashchange', closeReactions);
+/** After the keyboard was used in it: back to the pill or the button, on what is drawn by now; else to the page. */
+function focusBack(key: string, emoji = ''): void {
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const host = $(`[data-reacts-of="${CSS.escape(key)}"]`),
+    to = (emoji && host && $(`[data-who="${emoji}"]`, host)) || $(`[data-react-to="${CSS.escape(key)}"]`) || $('main');
+  if (to?.matches('main')) to.tabIndex = -1;
+  to?.focus({ preventScroll: true });
+}
 /** Opens a small panel beside `from`, closed by a touch elsewhere, Escape, or the focus that leaves it; and gives what closes it. */
 function float(from: HTMLElement, label: string, html: string): { el: HTMLElement; close: () => void } {
   over?.close();
@@ -133,8 +143,12 @@ function choice(r: Reactions, from: HTMLElement, held = false): void {
       const keys = !e.detail,
         { emoji } = b.dataset;
       void busy(b, async () => {
-        await r.choose!(emoji === mine ? null : emoji!).finally(close);
-        if (keys) $(`[data-react-to="${CSS.escape(r.key)}"]`)?.focus({ preventScroll: true });
+        try {
+          await r.choose!(emoji === mine ? null : emoji!);
+        } finally {
+          close();
+          if (keys) focusBack(r.key);
+        }
       });
     };
   ($('[aria-pressed="true"]', el) ?? $('button', el)).focus({ preventScroll: true });
@@ -151,14 +165,20 @@ function who(r: Reactions, emoji: string, from: HTMLElement): void {
         x =>
           `<li><span>${esc(whose(x))}</span>${
             r.mayDrop(x)
-              ? `<button type="button" class="x" data-drop="${esc(x.id)}" aria-label="${x.mine ? h('react.removeMine') : h('react.remove', { name: x.name })}">×</button>`
+              ? `<button type="button" class="x" data-unreact="${esc(x.id)}" aria-label="${x.mine ? h('react.removeMine') : h('react.remove', { name: x.name })}">×</button>`
               : ''
           }</li>`,
       )
       .join('')}</ul>`,
   );
-  for (const b of $$<HTMLButtonElement>('[data-drop]', el))
-    b.onclick = () => busy(b, () => r.drop(l.find(x => x.id === b.dataset.drop)!).finally(close));
+  for (const b of $$<HTMLButtonElement>('[data-unreact]', el))
+    b.onclick = e =>
+      busy(b, () =>
+        r.drop(l.find(x => x.id === b.dataset.unreact)!).finally(() => {
+          close();
+          if (!e.detail) focusBack(r.key, emoji);
+        }),
+      );
   el.focus({ preventScroll: true });
 }
 
@@ -167,6 +187,7 @@ export function showReactions(host: HTMLElement, r: Reactions): void {
   const by = new Map<string, Reaction[]>();
   for (const x of r.list) by.set(x.emoji, [...(by.get(x.emoji) ?? []), x]);
   host.classList.add('reacts');
+  host.dataset.reactsOf = r.key;
   host.innerHTML = [...by]
     .map(
       ([emoji, l]) =>
@@ -194,6 +215,7 @@ function longPress(on: HTMLElement, then: () => void): void {
   const end = (): void => {
     clearTimeout(begun?.timer);
     begun = null;
+    delete on.dataset.pressed;
   };
   // Its words are not chosen meanwhile (style.css).
   on.dataset.press = '';
@@ -203,6 +225,7 @@ function longPress(on: HTMLElement, then: () => void): void {
       end();
       held = false;
       if (e.touches.length > 1 || (e.target as Element).closest('button')) return;
+      on.dataset.pressed = '';
       const { clientX: x, clientY: y } = e.touches[0];
       begun = {
         x,

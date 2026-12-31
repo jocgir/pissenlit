@@ -24,6 +24,8 @@ export async function react(env: Env, req: Request, id: string, b: Body): Promis
   const name = await displayName(env, me);
   if (!isReaction(emoji) || (on === null && a.owner)) fail(400, 'dream.bad');
   if (b.name !== name) fail(409, 'talk.otherName');
+  // Shared with someone who has left since: the condition below does not tell.
+  if (!a.shared) fail(409, 'react.notShared');
   const { where, binds } = await taking(env, me),
     at = Date.now(),
     since = (ms: number): string => new Date(at - ms).toISOString(),

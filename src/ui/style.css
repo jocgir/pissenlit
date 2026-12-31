@@ -1689,6 +1689,10 @@ progress {
     -webkit-touch-callout: none;
   }
 }
+.said[data-pressed] {
+  user-select: none;
+  -webkit-user-select: none;
+}
 #say {
   margin-top: 10px;
 }

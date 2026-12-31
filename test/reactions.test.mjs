@@ -186,6 +186,15 @@ test('whoever loses access sees and does nothing more; what they left stays, for
   assert.equal((await talk(id, FANNY)).reactions.length, 1);
 });
 
+test('its owner does not react once everyone it was shared with has left', async () => {
+  const id = await plant('Tous partis', some('m-max')),
+    m = await say(id, 'Un mot', MAX);
+  app.sql('PL', "UPDATE members SET active=0 WHERE id='m-max'");
+  await noReact(409, 'react.notShared', id, m, '❤️', JULES);
+  app.sql('PL', "UPDATE members SET active=1 WHERE id='m-max'");
+  assert.deepEqual(on(await react(id, m, '❤️', JULES), m), ['❤️ Jules (me)']);
+});
+
 test('never by the secret link', async () => {
   const id = await plant('Par le lien', { audience: 'list' });
   await ok('PUT', '/list', { shares: [{ kind: 'member', id: 'm-fan' }] }, JULES);

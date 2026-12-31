@@ -8,7 +8,7 @@ import { $, $$, busy, esc, toast } from './dom.ts';
 import { dropDraft, keepDraft, readDraft } from './drafts.ts';
 import { inGarden } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
-import { showReactions, type Reactions } from './reactions.ts';
+import { closeReactions, showReactions, type Reactions } from './reactions.ts';
 import { already, arriving, seenTalk, type Place } from './store.ts';
 import { namesOf } from './words.ts';
 
@@ -82,6 +82,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
     kept = { id: d.id, talk };
     if (shown === JSON.stringify(talk)) return;
     shown = JSON.stringify(talk);
+    closeReactions();
     const { messages, shared, closed } = talk,
       write = shared && !closed && !only;
     host.hidden = !messages.length && !write && !(own && shared);
@@ -128,6 +129,7 @@ export function bindTalk(p: Place, d: Dream, list: ListView): void {
         // No longer shared with me, or signed out elsewhere: nothing of it stays on the page.
         if (![401, 404].includes((e as { status?: number }).status ?? 0)) return;
         kept = null;
+        closeReactions();
         for (const x of [host, onDream]) {
           x.hidden = true;
           x.innerHTML = '';

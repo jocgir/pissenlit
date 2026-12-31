@@ -127,7 +127,7 @@ test('a pill says who, in words; its owner takes one away, and has no button on 
   await press("q('.dream h1')");
   await page("await until(() => !q('.reacting'))");
   await page(
-    "q('#reactions .pill').click(); (await until(() => q('.reacting [data-drop]'))).click(); await until(() => !q('.reacting')); await settled()",
+    "q('#reactions .pill').click(); (await until(() => q('.reacting [data-unreact]'))).click(); await until(() => !q('.reacting')); await settled()",
   );
   assert.deepEqual(rows('Piano'), ['acc-fanny ❤️']);
 });
@@ -153,7 +153,7 @@ test('a long press on a message opens the row, and lets one copy it; not once th
   await hold();
   assert.equal(await page("return !!q('.reacting, .said .react')"), false);
   // Mine still goes, by its pill.
-  await page("q('.said .pill').click(); (await until(() => q('.reacting [data-drop]'))).click(); await until(() => !q('.said .pill'))");
+  await page("q('.said .pill').click(); (await until(() => q('.reacting [data-unreact]'))).click(); await until(() => !q('.said .pill'))");
   assert.deepEqual(rows('Fjord'), []);
 });
 
@@ -174,6 +174,25 @@ test('by the keyboard: opened, chosen, closed, and back where one was', { skip }
     await page("await until(() => q('.said .pill')); await until(() => document.activeElement.matches('.said .react'))");
     assert.deepEqual(rows('Clavier'), ['acc-jules ❤️']);
     assert.equal(await page("return q('.said .pill').getAttribute('aria-label')"), `❤️ 1 (${fr('talk.you')})`);
+    // Refused, or taken away by its ×: the focus is not lost.
+    app.sql(
+      'DB',
+      `INSERT INTO dream_reaction_sends (account,at) WITH RECURSIVE k(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM k WHERE i<99) SELECT 'acc-jules', '${new Date().toISOString()}' FROM k`,
+    );
+    await key('Enter');
+    await page(`(await until(() => q('.reacting [data-emoji="😮"]'))).focus()`);
+    await key('Enter');
+    await page("await until(() => q('#toast.bad') && !q('.reacting') && document.activeElement.matches('.said .react'))");
+    await page("q('.said .pill').focus()");
+    await key('Enter');
+    await page("(await until(() => q('[data-unreact]'))).focus()");
+    await key('Enter');
+    await page("await until(() => !q('.said .pill') && document.activeElement.matches('.said .react'))");
+    // Closed while the row was open: the row goes with the button.
+    await page(
+      "hold('/talk'); q('#talkClose').click(); await asked('/talk'); q('.said .react').click(); await until(() => q('.reacting')); free('/talk'); await until(() => !q('#say'))",
+    );
+    assert.equal(await page("return !!q('.reacting')"), false);
   } finally {
     await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
   }
@@ -199,7 +218,7 @@ test('« See as… » shows them, with nothing to do; the secret link shows none
   await react('Perdu', m, '👏', 't-lea');
   await visit(`${site}/#as=m-fanny&d=${D.Perdu}`, '#reactions .pill', '.said .pill');
   await page("q('#reactions .pill').click(); await until(() => q('.reacting'))");
-  assert.equal(await page("return document.querySelectorAll('.react, [data-drop], [data-press]').length"), 0);
+  assert.equal(await page("return document.querySelectorAll('.react, [data-unreact], [data-press]').length"), 0);
   const { link } = await call('PUT', '/list/link', { on: true });
   await visit(`${site}/#s=${link}&d=${D.Perdu}`, '.dream h1');
   await page('await settled()');
