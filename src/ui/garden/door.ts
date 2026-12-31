@@ -37,7 +37,7 @@ import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
-import { acceptLoss, messagesOf } from './talk-loss.ts';
+import { acceptLoss, lossText } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -237,8 +237,8 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     // Read again: what was said since this page was drawn goes too.
     forgetList();
     const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
-      n = messagesOf(now);
-    if (!confirm(tx('garden.moveInAsk') + (n ? '\n\n' + tx('talk.lossAsk', { n }) : ''))) return null;
+      lost = lossText(now);
+    if (!confirm(tx('garden.moveInAsk') + (lost ? '\n\n' + lost : ''))) return null;
     acceptLoss(now);
     return into;
   }

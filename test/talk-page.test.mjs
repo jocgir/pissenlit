@@ -199,12 +199,14 @@ const openGarden = async () => {
 test('a dream with messages goes into a locked category only once its owner knows they are lost', { skip }, async () => {
   await say('Verrou', 'Un mot');
   await say('Verrou', 'Un autre');
+  const { me, name } = await call('GET', `/dreams/${D.Verrou}/talk`, undefined, 't-fanny');
+  await call('PUT', `/dreams/${D.Verrou}/reactions`, { on: null, emoji: '❤️', me, name }, 't-fanny');
   await openGarden();
   const move = `location.hash = 'edit=${D.Verrou}'; await until(() => q('#dreamForm')); q('#category').value = 'garden';
     q('#category').dispatchEvent(new Event('change', { bubbles: true })); save(); await until(() => said.length)`;
   await answer(false);
   await page(move + '; await settled()');
-  assert.ok((await page('return said[0]')).includes(fr('talk.lossAsk', { n: 2 })));
+  assert.ok((await page('return said[0]')).includes(`${fr('talk.lossAsk', { n: 2 })} ${fr('react.lossAsk', { n: 1 })}`));
   assert.deepEqual(kept('Verrou'), ['Un mot', 'Un autre'], 'refused, all of it stays');
   // Someone writes just as the readable version is about to be erased.
   await answer(true);

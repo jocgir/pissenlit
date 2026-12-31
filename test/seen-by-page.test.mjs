@@ -242,7 +242,7 @@ async function reading() {
   ])
     out.dreams[t] =
       await page(`(await until(() => entry(${JSON.stringify(t)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(t)} && q('.dream'));
-      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #talk, #addNote, .arrange').length };
+      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #talk, #reactions, #addNote, .arrange').length };
       history.back(); await until(() => q('#order')?.innerHTML); return r;`);
   return out;
 }
