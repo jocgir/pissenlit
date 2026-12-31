@@ -38,6 +38,15 @@ const none = { get: () => 0, set: () => {} };
 const content = (title, text) => ({ title, text, since: UNKNOWN, status: 'someday', created: '2026-01-02T03:04:05.000Z' });
 const now = async () => openMine(wire, none, (await readGardens(wire)).mine, { passphrase: PASS });
 const byTitle = async t => [...(await now()).entries.values()].filter(e => e.content.title === t);
+/** One once it is saved as said: what is sent after the page was left has no time of its own. */
+const saved = async (t, as) => {
+  for (let i = 0; i < 100; i++) {
+    const [e] = await byTitle(t);
+    if (e && as(e.content)) return e.content;
+    await sleep(100);
+  }
+  assert.fail(`« ${t} » is not saved so: ${JSON.stringify((await byTitle(t)).map(e => e.content))}`);
+};
 
 before(async () => {
   if (skip) return;
@@ -180,7 +189,7 @@ test('a slow save, its page left: what is typed elsewhere stays there', { skip }
     await add('Lente', 'un'); hold('/changes'); save(); await asked('/changes'); await go('c=garden', '#gNotes'); await edit('Bêta'); type('#why', 'autre chose');
     free('/changes'); await wait(700); return [q('#title').value, q('#why').value, q('#dreamForm').inert]`);
   assert.deepEqual(r, ['Bêta', 'autre chose', false]);
-  assert.equal((await byTitle('Lente'))[0].content.text, 'un');
+  await saved('Lente', c => c.text === 'un');
 });
 
 test('closed while a photo is sent: the dream does not come back on screen', { skip }, async () => {
@@ -190,7 +199,7 @@ test('closed while a photo is sent: the dream does not come back on screen', { s
     if (q('#gPass').value !== 'en train') throw new Error('typed, and lost'); const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); await settled(); hold('/photos/');
     { ${choose('#dPhoto', 1)} } q('dialog .btn:not([type=button])').click(); await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900); return [a, ${kept}]`);
   nothingOf(['Envoyer', 'mot à cacher', 'un mot', 'blob:'], r);
-  assert.equal((await byTitle('Envoyer'))[0].content.memory, 'un mot');
+  await saved('Envoyer', c => c.memory === 'un mot');
 });
 
 test('steps added on two devices are both there; done on both, it asks', { skip }, async () => {
