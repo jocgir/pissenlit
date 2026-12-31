@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 const LONG = 6,
   SHORT = 5;
 const random = /^[\w+/=-]+$/,
+  // Without « / » when a word is looked for: an address may hold one after an id.
+  sealed = /[\w-]{24,}/g,
   runs = /[\w+/=-]{24,}/g;
 
 function around(text, at, length) {
@@ -16,7 +18,7 @@ function around(text, at, length) {
 /** Where `word` is in `text`, or -1; a short one inside a long run of letters and figures, as what is encrypted is, is chance. */
 function find(text, word) {
   if (word.length >= LONG || !random.test(word)) return text.indexOf(word);
-  const hidden = text.replace(runs, run => ' '.repeat(run.length));
+  const hidden = text.replace(sealed, run => ' '.repeat(run.length));
   return hidden.indexOf(word);
 }
 /** What was only put in base64, not encrypted, is readable too. */

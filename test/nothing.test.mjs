@@ -8,7 +8,14 @@ const finds = (words, where, says = /is readable/, how) => assert.throws(() => n
 const sealed = randomBytes(300).toString('base64url');
 
 test('a word in clear is found, wherever it is', () => {
-  for (const text of ['la pluie', '{"title":"pluie"}', '/dreams/pluie', '#c=garden&d=pluie', `{"data":"${sealed}","title":"pluie"}`])
+  for (const text of [
+    'la pluie',
+    '{"title":"pluie"}',
+    '/dreams/pluie',
+    '/api/garden/AbCdEfGhIjKlMnOp/entries/pluie',
+    '#c=garden&d=pluie',
+    `{"data":"${sealed}","title":"pluie"}`,
+  ])
     finds('pluie', text);
   finds('Danser sous la pluie', `<h1>Danser sous la pluie</h1>`);
   finds(['héron', 'étoiles'], 'un héron');
