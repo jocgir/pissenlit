@@ -58,10 +58,11 @@ export async function busy(b: HTMLButtonElement | null | undefined, fn: () => Pr
     if (b) b.disabled = false;
   }
 }
-export async function copy(text: string): Promise<void> {
+/** `said`: what the page says once it is done. */
+export async function copy(text: string, said = tx('common.linkCopied')): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
-    toast(tx('common.linkCopied'));
+    toast(said);
   } catch {
     prompt?.(tx('common.copyThis'), text);
   }

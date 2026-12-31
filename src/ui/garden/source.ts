@@ -61,7 +61,7 @@ import {
   said,
   shown,
 } from './open.ts';
-import { lastAccepted, lossAccepted, lossOf } from './talk-loss.ts';
+import { lastAccepted, lastReaction, lossAccepted, lossOf, reactionsAccepted } from './talk-loss.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden, type Heard, type Leaving } from './vault.ts';
 
 /** Another device changed the same thing of a dream (or deleted it: null) since it was read here. */
@@ -563,7 +563,7 @@ function fromDream(d: Dream): Next {
 const at = (id: string): string => '/dreams/' + encodeURIComponent(id);
 /** My dreams in clear, as the server has them now. */
 const inClear = async (): Promise<Dream[]> => (await api<ListView>('GET', '/list')).dreams;
-/** Erases a dream in clear, only as it was read; true when it is gone. `talk`: its last message, lost or copied. */
+/** Erases a dream in clear, only as it was read, with its reactions; true when it is gone. `talk`: its last message, lost or copied. */
 async function erase(d: Dream, talk = lossOf(d)): Promise<boolean> {
   const b: EraseInput = {
     updated: d.own!.updated,
@@ -571,6 +571,7 @@ async function erase(d: Dream, talk = lossOf(d)): Promise<boolean> {
     photos: photosIn(d).map(p => p.id),
     times: others(d).map(t => t.id),
     talk,
+    reactions: lastReaction(d),
   };
   try {
     await api('POST', at(d.id) + '/erase', b);
@@ -644,6 +645,8 @@ const sayOf = (t: Again | Time): string => J([t.on, t.thanks, t.memory]);
 const refused = (key: 'talk.lossNew' | 'garden.moveMute', params = {}): Error => Object.assign(new Error(tx(key, params)), { code: key });
 /** What was said of a dream in clear, to come along with it: nothing when its owner accepted to lose it. */
 async function comingWith(g: Garden, d: Dream): Promise<{ all: Heard[]; last: string | null; closed: boolean }> {
+  // They never come along: one since the question stops it too.
+  if (!reactionsAccepted(d)) throw refused('talk.lossNew');
   const { kept, messages, last, closed } = await g.incoming({ dream: d.id });
   if (lossAccepted(d)) return { all: [], last: lossOf(d), closed };
   // Someone else wrote since the question.

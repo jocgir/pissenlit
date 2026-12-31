@@ -13,6 +13,7 @@ import * as garden from '../../server/garden.ts';
 import * as gardenTalk from '../../server/garden-talk.ts';
 import * as guests from '../../server/guests.ts';
 import { t } from '../../server/i18n.ts';
+import * as reactions from '../../server/reactions.ts';
 import * as talk from '../../server/talk.ts';
 import type { Body, Env } from '../../server/types.ts';
 import { fail, HttpError, json } from '../../server/util.ts';
@@ -67,6 +68,9 @@ on('POST', '/dreams/:id/talk', (env, req, b, { id }) => talk.addMessage(env, req
 on('PUT', '/dreams/:id/talk', (env, req, b, { id }) => talk.closeTalk(env, req, id, b));
 on('PUT', '/dreams/:id/talk/read', (env, req, b, { id }) => talk.markRead(env, req, id, b));
 on('DELETE', '/dreams/:id/talk/:message', (env, req, b, { id, message }) => talk.deleteMessage(env, req, id, message));
+on('PUT', '/dreams/:id/reactions', (env, req, b, { id }) => reactions.react(env, req, id, b));
+on('PUT', '/dreams/:id/reactions/read', (env, req, b, { id }) => reactions.markSeen(env, req, id, b));
+on('DELETE', '/dreams/:id/reactions/:reaction', (env, req, b, { id, reaction }) => reactions.dropReaction(env, req, id, reaction));
 on('PUT', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.putPhoto(env, req, id, kind, lang), true);
 on('PUT', '/dreams/:id/steps', (env, req, b, { id }, lang) => dreams.sortSteps(env, req, id, b, lang));
 on('PUT', '/dreams/:id/place', (env, req, b, { id }) => dreams.placeDream(env, req, id, b));

@@ -244,7 +244,7 @@ async function reading() {
       await page(`(await until(() => entry(${JSON.stringify(t)}))).click(); window.write ??= []; await until(() => q('h1')?.textContent === ${JSON.stringify(t)} && q('.dream')); await settled();
       // Its discussion apart: one of them writes there (garden-talk-page.test.mjs).
       write.push(!!q('#say')); q('#talk').remove();
-      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #addNote, .arrange').length };
+      const r = { is: await exact('.dream', ${photos}), where: q('#where').textContent, says: q('.dream').innerText, own: document.querySelectorAll('.dream :is(form, input:not(:disabled), .file, [data-inplace]), #remove, #done, #again, #reactions, #addNote, .arrange').length };
       history.back(); await until(() => q('#order')?.innerHTML); return r;`);
   out.write = await page('return write');
   return out;

@@ -41,7 +41,7 @@ import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
-import { acceptLast, acceptLoss, keepTalk, losing, messagesOf } from './talk-loss.ts';
+import { acceptLast, acceptLoss, acceptReactions, keepTalk, losing, messagesOf, reactText } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -261,10 +261,12 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
         tx('garden.moveInAsk'),
         n && tx(lost ? 'talk.lossAsk' : 'garden.moveTalk', { n }),
         lost && !!who?.mail && tx('garden.moveMail'),
+        reactText(now),
         willSee(who),
       ])
     )
       return null;
+    acceptReactions(now);
     if (lost) acceptLoss(now);
     else keepTalk([d.id]);
     return into;

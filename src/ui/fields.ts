@@ -36,7 +36,7 @@ import {
   watched,
   type Likely,
 } from './odds.ts';
-import { leftTyped, peopleField, peopleValue, sharedWith, wirePeople } from './people.ts';
+import { leftTyped, peopleField, peopleValue, sharedWith, strangers, wirePeople } from './people.ts';
 import { prioritized } from './priorities.ts';
 import { changeSteps, editNote, place, saveTime, shareGroups, update } from './store.ts';
 import { syncWhen, whenField, whenValue } from './when.ts';
@@ -341,6 +341,16 @@ const seen = (list: ListView, d: Dream): Field => {
       sync: box => {
         $('#some', box).hidden = audienceValue() !== 'some';
         syncJournals($('#some', box), groups, peopleValue($('#some', box)));
+      },
+      holds: box => {
+        const some = $('#some', box),
+          audience = audienceValue();
+        if (audience !== 'some') return audience;
+        return JSON.stringify([
+          inWords({ audience, shares: withJournals(some, peopleValue(some)) }, seenNow(d)),
+          strangers(some),
+          $<HTMLInputElement>('[data-typed]', some).value.trim(),
+        ]);
       },
       read: box => {
         const audience = audienceValue(),

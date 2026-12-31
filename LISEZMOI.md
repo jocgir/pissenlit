@@ -12,8 +12,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   un âge, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, avant un âge, un jour, ou quelques mots à soi), de petites étapes,
   mises en ordre par glisser-déposer.
 - **Modifié là où on le lit** : sur la page d'un rêve, son propriétaire touche ce qu'il veut changer. Un texte s'ouvre à sa
-  place, un choix dans un petit panneau juste dessous; quitter le champ enregistre, ou Entrée sur une seule ligne, Échap remet ce qui était là,
-  et « Enregistré » permet d'annuler. La catégorie et l'état sont enregistrés dès qu'on choisit. Qui le voit, un passage vers ou depuis une catégorie verrouillée et la suppression demandent
+  place, un choix dans un petit panneau juste dessous; quitter le champ enregistre ce qui a changé, ou Entrée sur une seule ligne, Échap remet ce qui
+  était là, et « Enregistré » permet d'annuler. « Enregistrer » reste grisé tant que rien n'a changé. La catégorie et l'état sont
+  enregistrés dès qu'on choisit. Qui le voit ne s'enregistre que par son bouton : modifié, il reste ouvert jusque-là. Un passage vers ou depuis une catégorie verrouillée et la suppression demandent
   d'abord. Un doigt qui défile ou qui glisse, une sélection, un lien ou une photo déposée n'ouvrent rien. Ce qui n'a pas pu être
   enregistré reste là, et dit pourquoi; ce qu'un autre appareil a changé entre-temps est montré à côté, et jamais remplacé sans un
   oui. Un nouveau rêve garde son formulaire.
@@ -75,6 +76,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Une discussion** par rêve partagé, sous ses étapes : son propriétaire et les personnes connectées qui voient le rêve la
   lisent et y écrivent, en texte seulement. Un point marque la tuile d'un rêve qui a un message non lu; ni courriel ni
   notification. Voir plus bas.
+- **Des réactions** à un rêve partagé et aux messages de sa discussion : un emoji par personne sur chacun, choisi dans une courte
+  rangée ou, avec « + », parmi une quarantaine. Le même point annonce une nouvelle réaction. Voir plus bas.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
   reçoit, l'app Photos. « Coller une photo » le fait sur un téléphone ou une tablette, lu au toucher seulement.
 - **Un GIF copié d'un site et collé reste animé** : les navigateurs n'en copient qu'une image fixe, alors le serveur demande l'original
@@ -83,7 +86,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   redirection vérifiée de nouveau, durée et taille bornées, rien de la personne n'est transmis. Dans une catégorie verrouillée, aucun site n'est contacté sans un oui, car le serveur saurait alors de quelle image il s'agit.
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
-- **Le partage**, en lecture seule, sauf la discussion : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
+- **Le partage**, en lecture seule, sauf la discussion et les réactions : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
   descaps.ca, ou par un lien secret qu'on peut désactiver. On tape un nom pour les choisir, parmi ses groupes seulement, ou
   l'adresse courriel de quelqu'un d'autre : il voit ce qu'on partage avec lui une fois l'invitation acceptée. Une
   case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
@@ -158,12 +161,33 @@ dans [test/talk.test.mjs](test/talk.test.mjs).
 | repris | comme avant |
 | effacé pour de bon | effacée avec lui |
 | accompli | continue |
-| déplacé dans une catégorie verrouillée | chiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la personne à qui la catégorie est ouverte, membre d'un de ses groupes; sinon effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Le serveur refuse d'effacer le rêve lisible s'il en est venu un depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
+| déplacé dans une catégorie verrouillée | chiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la personne à qui la catégorie est ouverte, membre d'un de ses groupes; sinon effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Ses réactions ne le suivent jamais : elles sont effacées pour de bon, et la question dit combien. Le serveur refuse d'effacer le rêve lisible si un message ou une réaction est venu depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
 | déplacé d'une catégorie verrouillée à une autre | rechiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la même personne, membre d'un de ses groupes, à qui les deux catégories sont ouvertes; sinon elle reste chiffrée avec l'original, dans la corbeille, pendant 30 jours, puis s'efface avec lui |
 | sorti d'une catégorie verrouillée | reste chiffrée avec l'original, dans la corbeille, puis s'efface avec lui, une fois que son propriétaire a lu combien de messages partent : elle ne devient jamais lisible |
 
 Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire. Ceux du jardin le sont :
 voir « La discussion d'un rêve verrouillé », plus bas.
+
+### Les réactions
+
+Les règles sont dans [server/reactions.ts](server/reactions.ts), testées dans [test/reactions.test.mjs](test/reactions.test.mjs).
+La rangée et les pastilles ([src/ui/reactions.ts](src/ui/reactions.ts)) ne connaissent ni le serveur ni la page : on leur donne
+quoi montrer et quoi faire.
+
+- **Au rêve** : qui le voit en étant connecté, jamais par le lien secret. Son propriétaire voit les réactions, mais ne réagit pas à son propre rêve.
+- **À un message** : qui peut écrire dans la discussion, le propriétaire compris.
+- Une seule par personne sur un rêve ou un message : une autre la remplace, la même la retire. Le serveur n'accepte que les emojis
+  de [shared/reactions.ts](shared/reactions.ts).
+- Qui voit le rêve voit toutes ses réactions, avec les noms; la page le dit là où l'on choisit. « Voir comme… » les montre sans
+  permettre de réagir.
+- Chacun retire la sienne. Le propriétaire en retire n'importe laquelle, comme pour les messages. Qui perd l'accès ne les voit
+  plus, et la sienne reste.
+- Une réaction est une nouvelle pour le propriétaire si elle est sur son rêve, pour l'auteur du message si elle est sur son message.
+  Retirée, elle n'en est plus une; remplacée, elle n'en est pas une autre.
+- Discussion fermée : ses messages n'en prennent plus, et celles qui y sont restent. Le rêve, lui, en prend encore.
+- 30 par minute et 500 par jour pour une personne.
+- Dans une catégorie verrouillée, il n'y en a pas encore.
+- Le reste suit la discussion (le tableau plus haut). Une réaction s'efface aussi avec son message.
 
 ## Le jardin
 
@@ -334,6 +358,12 @@ Ouvrez ensuite http://localhost:8796 et inscrivez-vous : le code s'affiche dans 
 `npm run lint`, `npm run typecheck`, `npm test` et `npm run build` sont ce que la CI exécute. Les
 tests passent côte à côte, chaque fichier sur sa propre copie de bases préparées une fois (`test/setup.mjs`);
 `node --test test/api.test.mjs` en lance un seul. Ceux de la page demandent Chrome.
+
+La CI répartit les tests sur six machines (`npm test -- --part=2/6`), selon le temps que prend chaque fichier
+([test/times.json](test/times.json)) : chaque machine dit à la fin combien de temps ont pris les siens, pour mettre cette
+liste à jour de temps en temps. Un temps faux ou absent ne fait qu'allonger la ronde, aucun fichier n'est oublié. Sur `main`,
+les tests ne sont pas refaits quand exactement les mêmes fichiers viennent de réussir dans leur demande de fusion; les
+règles sont dans [scripts/already-tested.mjs](scripts/already-tested.mjs), et au moindre doute tout est testé.
 
 ## La mettre en ligne
 

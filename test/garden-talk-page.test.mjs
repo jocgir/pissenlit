@@ -347,6 +347,45 @@ test('said by someone else between the question and the move: nothing of it is l
   assert.equal(byTitle((await now()).root, 'Nager avec une tortue').length, 0, 'and it is not there twice');
 });
 
+/** A reaction of someone to a dream, or to one of its messages. */
+const react = async (w, d, emoji, on = null) => {
+  const { me, name } = await w.call('GET', `/dreams/${d}/talk`);
+  await w.call('PUT', `/dreams/${d}/reactions`, { on, emoji, me, name });
+};
+
+test('into a locked category: its messages come along, its reactions do not, and that is said; one more meanwhile stops it', {
+  skip,
+}, async () => {
+  const d = await readable('Planter un verger', [J, 'Des pommiers']),
+    alone = await readable('Coudre un cerf-volant');
+  await react(F, d, '🌻');
+  await react(F, d, '👏', (await J.call('GET', `/dreams/${d}/talk`)).messages[0].id);
+  await react(M, alone, '🚀');
+  await at('c=garden');
+  await page(`await go('d=${d}', '.dream'); hold('/entries'); ${MOVE('Jardin')} await asked('/entries')`);
+  const [ask] = await page('return asks');
+  assert.match(ask, /Le message de sa discussion vient avec lui, chiffré/);
+  assert.match(ask, /2 réactions seront effacées pour de bon/);
+  await react(M, d, '🎉');
+  await page(`free('/entries'); await until(() => q('#toast').textContent && !q('#dreamForm').inert); await settled()`);
+  const still = await J.call('GET', `/dreams/${d}/talk`);
+  assert.deepEqual([still.messages.length, still.reactions.length], [1, 2]);
+  assert.equal(byTitle((await now()).root, 'Planter un verger').length, 0, 'and it is not there twice');
+  // Asked again, with the one that came since.
+  assert.match(await page(`asks.length = 0; save(); ${MOVED} return asks[0]`), /3 réactions seront effacées pour de bon/);
+  let { root } = await now();
+  const [e] = byTitle(root, 'Planter un verger');
+  assert.deepEqual(heard(root, e.id), [['me', 'Des pommiers']]);
+  assert.equal(await page("return !!q('#reactions, .react')"), false);
+  // Without any message.
+  const only = await page(`await go('d=${alone}', '.dream'); ${MOVE('Jardin')} ${MOVED} return asks[0]`);
+  assert.match(only, /1 réaction sera effacée pour de bon/);
+  assert.doesNotMatch(only, /discussion/);
+  ({ root } = await now());
+  assert.equal(byTitle(root, 'Coudre un cerf-volant').length, 1);
+  assert.equal(app.sql('DB', `SELECT COUNT(*) n FROM dream_reactions WHERE dream_id IN ('${d}','${alone}')`)[0].n, 0);
+});
+
 test('between locked categories: with its messages when both are open to the same person, otherwise said and lost', { skip }, async () => {
   const all = await now(),
     other = await all.add({ name: 'Nos cabanes', drawing: 'summit' }),
@@ -420,13 +459,14 @@ test('out of a locked category: how many messages stay behind is said, and none 
 
 test('a category locked with its discussions, then unlocked: said both times', { skip }, async () => {
   await readable('Bâtir une cabane', [J, 'En rondins']);
-  await readable('Suivre une rivière', [F, 'Jusqu’à la mer']);
+  await react(F, await readable('Suivre une rivière', [F, 'Jusqu’à la mer']), '🌈');
   await at('c=garden');
   const lock =
     await page(`await go('settings', '[data-do="edit"][data-id="travel"]'); q('[data-do="edit"][data-id="travel"]').click(); await until(() => q('[data-lock]')); q('[data-lock]').click();
     await until(() => q('[data-yes]')); const t = q('[data-yes]').closest('dialog').textContent; q('[data-yes]').click(); await until(() => !q('dialog')); await settled(); return t`);
   assert.match(lock, /1 message de discussion vient avec son rêve, chiffré/);
   assert.match(lock, /messages? de discussion ser(a|ont) effacés?/);
+  assert.match(lock, /1 réaction sera effacée pour de bon/);
   const all = await now(),
     g = all.others.find(x => byTitle(x, 'Bâtir une cabane').length);
   assert.deepEqual(heard(g, byTitle(g, 'Bâtir une cabane')[0].id), [['me', 'En rondins']]);

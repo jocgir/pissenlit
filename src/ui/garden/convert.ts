@@ -15,7 +15,20 @@ import { begunOn } from './extras.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
 import { Half, moveIn, moveOut, placeOf, saveOrder, withGarden } from './source.ts';
-import { acceptLast, acceptLoss, endAccess, keepTalk, lastAccepted, losing, lossAccepted, messagesOf, saidIn } from './talk-loss.ts';
+import {
+  acceptLast,
+  acceptLoss,
+  acceptReactions,
+  endAccess,
+  keepTalk,
+  lastAccepted,
+  losing,
+  lossAccepted,
+  messagesOf,
+  reactionsAccepted,
+  reactText,
+  saidIn,
+} from './talk-loss.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
 
@@ -208,13 +221,15 @@ export async function goOn(g: Garden, told = ''): Promise<void> {
           g,
         ),
       ),
+      react = all.filter(d => !reactionsAccepted(d)),
       who = all.length ? await comer(g) : null,
       seen = seenThere(who);
     // Someone may have been given access to it since: named even when nothing is lost.
-    if (lost.length || seen !== told) {
-      const inner = `${lossNotice(lost, who?.mail)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}`;
+    if (lost.length || react.length || seen !== told) {
+      const inner = `${lossNotice(lost, who?.mail)}${reactNotice(react)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}`;
       if (inner && !(await sure(tx('cat.lockOf', { name }), inner, 'cat.goOn'))) return void (await redraw());
       acceptLoss(lost);
+      acceptReactions(react);
     }
     await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on), tx('cat.lockDone'));
   } else {
@@ -258,6 +273,8 @@ export function sure(title: string, inner: string, yes: MessageKey, grave = fals
 /** How many messages go with these dreams; empty without any. */
 const lossNotice = (ds: Dream[], mail = false): string =>
   messagesOf(ds) ? `<p class="notice mt">${h('talk.lossAsk', { n: messagesOf(ds) })}${mail ? ' ' + h('garden.moveMail') : ''}</p>` : '';
+/** The same for their reactions, which never come along. */
+const reactNotice = (ds: Dream[]): string => (reactText(ds) ? `<p class="notice mt">${esc(reactText(ds))}</p>` : '');
 /** The same for those that go out of a locked category; HTML. */
 const outNotice = (g: Garden, ids: string[]): string => {
   const n = saidIn(g, ids);
@@ -276,14 +293,15 @@ export async function lockCategory(c: CategoryView, list: ListView): Promise<voi
     lost = await during(() => losing(ds, there)),
     who = there && ds.length ? await comer(there) : null,
     seen = seenThere(who),
-    kept = ds.filter(d => d.own?.talk && !lost.includes(d));
+    kept = ds.filter(d => messagesOf([d]) && !lost.includes(d));
   const yes = await sure(
     tx('cat.lockOf', { name }),
-    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${kept.length ? `<p class="mt">${h('cat.lockTalk', { n: messagesOf(kept) })}</p>` : ''}${lossNotice(lost, who?.mail)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}<p class="notice mt">${h('cat.lockWarn')}</p>`,
+    `<p class="mt">${h('cat.lockAsk', { n: ds.length })}</p>${kept.length ? `<p class="mt">${h('cat.lockTalk', { n: messagesOf(kept) })}</p>` : ''}${lossNotice(lost, who?.mail)}${reactNotice(ds)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}<p class="notice mt">${h('cat.lockWarn')}</p>`,
     'cat.lock',
   );
   if (!yes) return;
   acceptLoss(lost);
+  acceptReactions(ds);
   keepTalk(kept.map(d => d.id));
   const about = { name, drawing, from: c.id };
   const begin = async (g: Garden): Promise<void> => {
