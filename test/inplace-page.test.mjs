@@ -123,6 +123,26 @@ async function finger(on) {
   await touch('touchEnd');
   await sleep(150);
 }
+/**
+ * A finger as Safari has it on an iPad or an iPhone, which Chrome's own does not do: the mouse's events come once the finger is
+ * up, in one go, and the focus goes only to what one types or picks in: touched, a choice, its words or a button leave it nowhere.
+ */
+const ipad = (on, ms = 60) =>
+  page(`const e = ${on}; e.scrollIntoView({ block: 'center' });
+    const r = e.getBoundingClientRect(), at = { bubbles: true, cancelable: true, composed: true, clientX: r.x + r.width / 2, clientY: r.y + r.height / 2 };
+    const finger = { ...at, pointerType: 'touch', pointerId: 7, isPrimary: true };
+    e.dispatchEvent(new PointerEvent('pointerdown', finger));
+    await wait(40);
+    e.dispatchEvent(new PointerEvent('pointerup', finger));
+    await wait(${ms});
+    if (e.dispatchEvent(new MouseEvent('mousedown', at))) {
+      const types = e.closest('textarea, select, input:not([type=radio], [type=checkbox])');
+      if (types) types.focus(); else document.activeElement.blur();
+    }
+    e.dispatchEvent(new MouseEvent('mouseup', at));
+    e.dispatchEvent(new MouseEvent('click', { ...at, detail: 1 }));
+    await wait(80)`);
+const label = v => `q('.inplace [value="${v}"]').closest('label')`;
 const stored = () => page('return JSON.stringify([{ ...localStorage }, { ...sessionStorage }])');
 /** The next requests with these words fail, as without a network. */
 const cut = words =>
@@ -233,6 +253,128 @@ test('a choice is saved as it is made; from key to key, only by Enter', { skip }
   await click("q('.inplace [value=unknown]').closest('label')");
   await shut();
   assert.equal((await now()).since.kind, 'unknown');
+});
+
+test('on an iPad, how likely it is: nothing touched in it closes it; the choice is there after a reload', { skip }, async () => {
+  await ipad(`${at('odds')}.querySelector('[data-edit]')`);
+  await page("await until(() => q('.inplace'))");
+  assert.equal(await opened(), 'odds');
+  await ipad("q('.inplace [name=odds][value=\"3\"]').closest('label')");
+  assert.equal(await opened(), 'odds');
+  assert.equal(await page("return q('.inplace [name=odds]:checked').value"), '3');
+  await ipad("q('#oddsTheme')");
+  // Its menu is the device's own: closed, it leaves the focus nowhere, and nothing was pressed in the page.
+  await page(`const s = q('#oddsTheme'); s.value = [...s.options].find(o => !o.selected).value; window.theme = s.value;
+    s.dispatchEvent(new Event('input', { bubbles: true })); s.dispatchEvent(new Event('change', { bubbles: true })); s.blur(); await wait(150)`);
+  assert.equal(await opened(), 'odds');
+  const theme = await page('return theme');
+  // Beside the choices, then again on one.
+  await ipad("q('.inplace .edits > div')");
+  await ipad("q('.inplace [name=odds][value=\"4\"]').closest('label')");
+  assert.equal(await opened(), 'odds');
+  await ipad("q('.inplace [data-save]')");
+  await shut();
+  assert.deepEqual((await now()).own.odds, { theme, level: 4 });
+  await open();
+  await pen('odds');
+  assert.deepEqual(await page("return [q('.inplace [name=odds]:checked').value, q('#oddsTheme').value]"), ['4', theme]);
+});
+
+test('on an iPad, each choice is taken, saved, and there after a reload', { skip }, async () => {
+  await call('PUT', '/dreams/' + id, { since: { kind: 'year', at: '2001' } });
+  await open();
+  for (const [what, v] of [
+    ['status', 'planned'],
+    ['category', 'joy'],
+    ['since', 'unknown'],
+  ]) {
+    await ipad(`${at(what)}.querySelector('[data-edit]')`);
+    await page("await until(() => q('.inplace'))");
+    await ipad(label(v));
+    await shut();
+    await open();
+    const d = await now();
+    assert.equal(what === 'since' ? d.since.kind : d[what], v);
+  }
+  // One that asks for more stays, and a finger outside saves it.
+  await pen('due');
+  await ipad(label('year'));
+  assert.equal(await opened(), 'due');
+  await ipad("q('#wYear')");
+  await page("type('#wYear', '2040')");
+  await ipad("q('.inplace legend')");
+  assert.equal(await opened(), 'due');
+  await ipad("q('main h1')");
+  await shut();
+  assert.equal((await now()).dueOn.at, '2040');
+  // Who sees it: by its button only.
+  await pen('seen');
+  await ipad(label('list'));
+  await ipad("q('main h1')");
+  assert.equal(await opened(), 'seen');
+  await ipad("q('.inplace [data-save]')");
+  await shut();
+  assert.equal((await now()).own.audience, 'list');
+});
+
+test('on an iPad, a text: its keyboard put away saves it, as a finger outside does; its buttons do what they say', { skip }, async () => {
+  for (const [key, v] of [
+    ['why', 'Du doigt'],
+    ['step:0', 'Du pouce'],
+    ['note:', 'De la main'],
+  ]) {
+    await pen(key);
+    await ipad("q('.inplace textarea')");
+    await put(key, v);
+    // Beside the words: not left.
+    await ipad("q('.inplace .saves')");
+    assert.ok(await opened());
+    await ipad("q('main h1')");
+    await shut();
+  }
+  const d = await now();
+  assert.deepEqual([d.why, d.steps[0].text, d.own.notes[0].text], ['Du doigt', 'Du pouce', 'De la main']);
+  await pen('why');
+  await ipad("q('.inplace textarea')");
+  await put('why', 'Rangé');
+  await page('document.activeElement.blur()');
+  await shut();
+  assert.equal((await now()).why, 'Rangé');
+  // Scrolled from the words, or pressed long, without a click nor a key: put away, the keyboard saves all the same.
+  for (const [key, field, v] of [
+    ['why', 'textarea', 'Glissé'],
+    ['due', '#due', 'Collé'],
+  ]) {
+    await pen(key);
+    await ipad(`q('.inplace ${field}')`);
+    await page(`const e = q('.inplace ${field}'), at = { bubbles: true, pointerType: 'touch', pointerId: 7, isPrimary: true };
+      type('.inplace ${field}', '${v}');
+      e.dispatchEvent(new PointerEvent('pointerdown', at)); await wait(30); e.dispatchEvent(new PointerEvent('pointercancel', at)); await wait(60);
+      e.blur()`);
+    await shut();
+  }
+  assert.deepEqual([(await now()).why, (await now()).due], ['Glissé', 'Collé']);
+  await pen('why');
+  await put('why', 'Pour rien');
+  await ipad("q('.inplace [data-no]')");
+  await shut();
+  assert.equal((await now()).why, 'Glissé');
+});
+
+test('on an iPad, a finger that scrolls from inside leaves it open; one that scrolls outside too', { skip }, async () => {
+  const slide = on =>
+    page(`const e = ${on}, at = y => ({ bubbles: true, pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: 50, clientY: y });
+      e.dispatchEvent(new PointerEvent('pointerdown', at(300))); await wait(30);
+      e.dispatchEvent(new PointerEvent('pointercancel', at(260))); await wait(150)`);
+  await pen('odds');
+  await slide("q('.inplace label')");
+  assert.equal(await opened(), 'odds');
+  await ipad("q('.inplace [name=odds][value=\"2\"]').closest('label')");
+  await slide("q('main')");
+  assert.equal(await opened(), 'odds');
+  await ipad("q('main h1')");
+  await shut();
+  assert.equal((await now()).own.odds.level, 2);
 });
 
 test('a step, a note, and the box that ticks', { skip }, async () => {
@@ -440,6 +582,34 @@ test('a dream come true, of someone else: nothing to change its steps by', { ski
     );
   } finally {
     await cdp('Network.setCookie', { name: 'pl_session', value: 't-jules', url: site });
+  }
+});
+
+test('on an iPad, the day a dream came true, and how likely a locked one is: the finger chooses, and it stays', { skip }, async () => {
+  await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020-05', memory: 'Le vent' });
+  await open();
+  await pen('on:');
+  await ipad("q('.inplace legend')");
+  await ipad("q('.inplace [id$=Kind]')");
+  await page("type('.inplace [id$=Kind]', 'year'); document.activeElement.blur(); await wait(150)");
+  assert.match(await opened(), /^on:/);
+  await ipad("q('.inplace [data-save]')");
+  await shut();
+  assert.equal((await now()).times[0].on, '2020');
+  await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
+  const likely = level => `q('.inplace [name=odds][value="${level}"]')`;
+  for (const [was, level] of [
+    ['', '3'],
+    ['3', ''],
+  ]) {
+    await page(`${enter} entry('Caché').click(); await until(() => q('.dream'))`);
+    await pen('odds');
+    assert.equal(await page(`return ${likely(was)}.checked`), true);
+    await ipad(`${likely(level)}.closest('label')`);
+    assert.equal(await opened(), 'odds');
+    await ipad("q('main h1')");
+    await shut();
+    await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
   }
 });
 

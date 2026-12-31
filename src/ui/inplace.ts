@@ -77,7 +77,7 @@ interface Open {
   theirs?: { v: unknown; d: Dream };
   /** Where the keyboard was in it when the page was drawn again. */
   at: { id: string; from: number | null; to: number | null } | null;
-  /** The finger or the mouse is on it, so that it is not being left. */
+  /** The last thing pressed was in it, but not to type there, and no key since: a focus that goes nowhere does not leave it. */
   held: boolean;
   /** What was last chosen in it was by the finger or the mouse, not from key to key. */
   pointed: boolean;
@@ -419,7 +419,7 @@ function bind(e: Open, box: HTMLElement): void {
     };
   }
   box.onpointerdown = () => {
-    e.held = e.pointed = true;
+    e.pointed = true;
   };
   // The keyboard stays in the field while a button beside it is pressed.
   $('.saves', box).onmousedown = ev => ev.preventDefault();
@@ -441,9 +441,13 @@ function bind(e: Open, box: HTMLElement): void {
     }
   };
   box.addEventListener('focusout', ev => {
+    const to = ev.relatedTarget as Node | null;
     // Drawn again, or another window in front of this one: it is not left.
-    if (e.box !== box || box.contains(ev.relatedTarget as Node | null) || box.contains(document.activeElement)) return;
-    if (!e.held) leave(e);
+    if (e.box !== box || box.contains(to) || box.contains(document.activeElement)) return;
+    // On an iPad, a choice or a button that is touched takes the focus away and does not get it, once the finger is up; a menu
+    // of the device does as it closes.
+    if (e.held && (!to || to.contains(box))) return;
+    leave(e);
   });
   $('[data-save]', box).onclick = () => void commit(e, true);
   $('[data-no]', box).onclick = () => cancel(e);
@@ -683,6 +687,9 @@ addEventListener(
   'pointerdown',
   e => {
     down = true;
+    // Where one types keeps the focus once it is touched: gone after that, the keyboard was put away, which saves.
+    const types = (e.target as Element).closest('textarea, [type=text], [type=number]');
+    for (const x of live) x.held = !types && !!x.box?.contains(e.target as Node);
     press = {
       x: e.clientX,
       y: e.clientY,
@@ -694,11 +701,17 @@ addEventListener(
   },
   true,
 );
+addEventListener(
+  'keydown',
+  () => {
+    for (const e of live) e.held = false;
+  },
+  true,
+);
 const up = (): void => {
   down = false;
   // After what it presses is told.
   setTimeout(() => {
-    for (const e of live) e.held = false;
     for (const f of ups.splice(0)) f();
   });
 };
