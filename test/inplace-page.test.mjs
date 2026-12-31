@@ -152,6 +152,29 @@ const cut = words =>
     `window.real ??= window.fetch; window.fetch = (u, o) => String(u).includes(${JSON.stringify(words)}) && o?.method !== 'GET' && o?.method ? Promise.reject(new TypeError('x')) : real(u, o)`,
   );
 
+test('the title has its size on each screen, and nothing moves as it is opened', { skip }, async () => {
+  for (const title of ['Un phare', 'Visiter les Pays-Bas à vélo', 'Traverser le Canada en train, de Halifax à Vancouver, sans se presser'])
+    for (const [width, height, font] of [
+      [375, 812, '24px'],
+      [820, 1180, '28px'],
+      [1180, 820, '28px'],
+    ]) {
+      await size(width, height);
+      const { id: of } = await call('POST', '/dreams', { title, category: 'travel', since: { kind: 'about', at: '1994' } });
+      await open(of);
+      const seen = await page(`await document.fonts.ready;
+        const tops = () => ['since', 'why'].map(k => q('[data-field=' + k + ']').getBoundingClientRect().top + scrollY);
+        const was = tops(), h1 = getComputedStyle(q('.dream h1')).fontSize, pens = [...document.querySelectorAll('.pen')].map(e => e.getBoundingClientRect());
+        q('[data-field=title] [data-edit]').click();
+        const box = await until(() => q('.inplace textarea'));
+        return { h1, box: getComputedStyle(box).fontSize, moved: Math.max(...tops().map((t, i) => Math.abs(t - was[i]))),
+          small: pens.filter(r => r.width < 44 || r.height < 44).length, wide: document.documentElement.scrollWidth > innerWidth }`);
+      const { moved, ...rest } = seen;
+      assert.deepEqual(rest, { h1: font, box: font, small: 0, wide: false }, `${title}, ${width}`);
+      assert.ok(moved < 0.5, `${title}, ${width}: moved by ${moved}`);
+    }
+});
+
 test('a title, by the mouse: typed in its own place, saved by Enter; « Undo » puts it back', { skip }, async () => {
   await size(1200, 850);
   await center(says('title'));
