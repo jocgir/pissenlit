@@ -3,7 +3,7 @@
 // that one takes seconds to start, watches the files, and may lose its connection to the app (it then only repeats the reads).
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { cpSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -77,7 +77,15 @@ export async function startApp(people, sql, web = () => new Response(null, { sta
       resourcePersistencePath: join(dir, 'data', 'v3'),
       ...workerOptions,
       name: 'pissenlit',
-      modules: [{ type: 'ESModule', path: join(dir, 'server', 'index.js') }],
+      modules: [
+        // Around the server, only here: its requests wait while a test writes in the same database (patient.mjs).
+        {
+          type: 'ESModule',
+          path: join(dir, 'server', 'patient.js'),
+          contents: readFileSync(new URL('patient.mjs', import.meta.url), 'utf8'),
+        },
+        { type: 'ESModule', path: join(dir, 'server', 'index.js') },
+      ],
       modulesRoot: join(dir, 'server'),
       modulesRules: undefined,
       bindings: { ...workerOptions.bindings, DEV: '1', OFFLINE: '1', ACCOUNTS_SECRET: 'test-secret' },

@@ -31,7 +31,10 @@ export function nothingOf(words, where, what = '', { cases = true } = {}) {
     all = [words].flat();
   assert.ok(all.length, 'nothing is looked for');
   for (const w of all)
-    assert.ok(typeof w === 'string' && (w.length >= SHORT || (w.length > 1 && !random.test(w))), `« ${w} »: chance may spell it, take a longer word`);
+    assert.ok(
+      typeof w === 'string' && (w.length >= SHORT || (w.length > 1 && !random.test(w))),
+      `« ${w} »: chance may spell it, take a longer word`,
+    );
   const texts = [where].flat();
   assert.ok(texts.length, `${what}: nowhere to look`);
   for (const x of texts) {
@@ -47,7 +50,7 @@ export function nothingOf(words, where, what = '', { cases = true } = {}) {
         [text, bytes ? raw : word, ''],
         [clear, raw, ', in base64'],
       ]) {
-        const at = how || bytes ? in_.indexOf(seek) : find(in_, seek);
+        const at = how ? in_.indexOf(seek) : find(in_, seek);
         // Not the whole page: the word and what surrounds it.
         if (at >= 0) assert.fail(`${what && what + ': '}« ${w} » is readable${how}: …${around(in_, at, seek.length)}…`);
       }
