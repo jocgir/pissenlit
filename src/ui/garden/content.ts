@@ -158,6 +158,9 @@ export const same = (a: Content, b: Content): boolean =>
 export const unplaced = (c: Content): Content => ({ ...c, rank: undefined, oddsShown: undefined });
 /** How likely it is, for a guest: only when its owner shows it, and it is still to come. */
 export const toldOf = (c: Content): Odds | undefined => (c.oddsShown && toCome(c) ? c.odds : undefined);
+/** What a guest reads of it: they are sent the rest encrypted by a key that they do not have (vault.ts, openEntries). */
+export const forGuest = (c: Content): Content =>
+  clean({ ...c, notes: [], origin: undefined, moved: undefined, rank: undefined, odds: toldOf(c) });
 /** Whether a guest reads the same thing in both: only what is said to the owner alone differs, at most. */
 export const alike = (a: Content, b: Content): boolean => same({ ...unplaced(a), odds: toldOf(a) }, { ...unplaced(b), odds: toldOf(b) });
 /** An entry's photos, to save it again with them. */
