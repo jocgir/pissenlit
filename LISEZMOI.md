@@ -320,7 +320,11 @@ Ouvrez ensuite http://localhost:8796 et inscrivez-vous : le code s'affiche dans 
 
 `npm run lint`, `npm run typecheck`, `npm test` et `npm run build` sont ce que la CI exécute. Les
 tests passent côte à côte, chaque fichier sur sa propre copie de bases préparées une fois (`test/setup.mjs`);
-`node --test test/api.test.mjs` en lance un seul. Ceux de la page demandent Chrome.
+`node --test test/api.test.mjs` en lance un seul, et `npm run test:changed` ceux qui importent ce qui a changé depuis `main`. Ceux de
+la page demandent Chrome; il en passe moins à la fois sur une machine déjà occupée.
+
+Un test qui cherche du lisible là où il ne doit pas y en avoir passe par `nothingOf` ([test/nothing.mjs](test/nothing.mjs)) :
+le texte chiffré et les identifiants épellent des mots courts par hasard.
 
 La CI répartit les tests sur six machines (`npm test -- --part=2/6`), selon le temps que prend chaque fichier
 ([test/times.json](test/times.json)) : chaque machine dit à la fin combien de temps ont pris les siens, pour mettre cette
