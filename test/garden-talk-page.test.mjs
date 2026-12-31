@@ -5,7 +5,8 @@ import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
-import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { cdp, page, PNG, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
@@ -169,7 +170,7 @@ test('new: a dot on the dream, its category and the list of the other, gone once
   await visit(`${site}/?1#`, '.tiles');
   const closed = await page(`await settled(); return ${kept}`);
   assert.equal(await page("return document.querySelectorAll('.dot').length"), 0);
-  assert.ok(!/phare|lampe/.test(closed));
+  nothingOf(['phare', 'lampe'], closed, 'closed');
   await at('c=garden');
   const dots = `[...document.querySelectorAll('.dot')].map(e => e.closest('li, a')?.querySelector('b')?.textContent)`;
   assert.deepEqual(await page(`await until(() => q('.dot')); return ${dots}`), ['Dormir dans un phare']);
@@ -179,7 +180,10 @@ test('new: a dot on the dream, its category and the list of the other, gone once
     'Dormir dans un phare',
   ]);
   await shot('04-point-categorie', '.tile .dot');
-  await page(`await go('d=${id}', '.said'); q('.said:last-of-type').scrollIntoView(); await settled(); await wait(200); await settled()`);
+  await page(`await go('d=${id}', '.said'); q('.said:last-of-type').scrollIntoView(); await settled()`);
+  // Read once it is seen, which the page is told in its own time.
+  for (let i = 0; i < 40 && (await now()).root.talkOf(id).unread; i++) await page('await wait(100)');
+  await page('await settled()');
   assert.equal(await page("await go('c=garden', '.list'); await settled(); return document.querySelectorAll('.dot').length"), 0);
   assert.equal((await now()).root.talkOf(id).unread, false);
   // The same for her, on the line of « Shared with me ».
@@ -207,8 +211,8 @@ test('what is being typed: never in the browser’s storage; there again once th
       q('[data-shut]').click(); await until(() => q('#gPass')); await settled(); const closed = ${kept};
       q('#gPass').value = ${JSON.stringify(pass)}; q('#gPass').closest('form').querySelector('.btn').click(); await until(() => q('#say')); await settled();
       const back = q('#say textarea').value; type('#say textarea', ''); return { typed, closed, back }`);
-    assert.ok(!/marmottes/.test(r.typed), `${who}: ${r.typed}`);
-    assert.ok(!/marmottes|train de nuit|couverture|phare/.test(r.closed), who);
+    nothingOf('marmottes', r.typed, `${who}, typed`);
+    nothingOf(['marmottes', 'train de nuit', 'couverture', 'phare'], r.closed, `${who}, closed`);
     assert.equal(r.back, TYPED, who);
   }
 });
@@ -493,7 +497,7 @@ test('a copy holds the discussions; put back, they are copies, and whoever would
   await page(`const make = URL.createObjectURL; URL.createObjectURL = b => ((window.copy = b), make.call(URL, b)); HTMLAnchorElement.prototype.click = function () { if (!this.download) this.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true })); };
     q('#gBackup').click(); await until(() => window.copy); await settled()`);
   const file = await page('return btoa(Array.from(new Uint8Array(await copy.arrayBuffer()), b => String.fromCharCode(b)).join(""))');
-  assert.ok(!Buffer.from(file, 'base64').includes('train de nuit'));
+  nothingOf('train de nuit', Buffer.from(file, 'base64'), 'the copy');
   const { root } = await now(),
     was = heard(root, id),
     [x] = byTitle(root, 'Dormir dans un phare');
@@ -1005,6 +1009,623 @@ test('a loss accepted for another move is asked again when the locking goes on, 
   );
 });
 
+/** A note begun on the page of a dream, and not sent. */
+const NOTE = text => `type('#addNote textarea', ${JSON.stringify(text)}); `,
+  /** The message begun, sent with one press: what is said of it, and the messages there are. */
+  ONCE = `q('#toast').textContent = ''; const real = window.fetch, sent = []; window.fetch = (u, o) => { if (o?.method === 'POST' && String(u).includes('/messages')) sent.push(u); return real(u, o); };
+    q('#say button').click(); await until(() => (q('#toast').textContent || sent.length) && !q('#say textarea').readOnly); await settled(); window.fetch = real; if (sent.length) throw new Error('sent at once'); return [q('#toast').textContent, q('#say textarea').value, [...document.querySelectorAll('.said .text')].map(m => m.textContent)]`;
+/** Another locked category, read by nobody: always the same one, ten are the most there may be. */
+const second = async () => {
+  const all = await now(),
+    g = all.others.find(o => o.about.name === 'Nos cabanes') ?? (await all.add({ name: 'Nos cabanes', drawing: 'summit' }));
+  await g.endAccess();
+  return (await now()).others.find(o => o.id === g.id);
+};
+const STORED = 'return JSON.stringify([{ ...localStorage }, { ...sessionStorage }])';
+test('a message begun for one person goes with its dream to where someone else reads: one press says who, the next sends', {
+  skip,
+}, async () => {
+  const all = await now(),
+    other = await second(),
+    e = await all.root.save(null, 0, content('Une falaise'), []);
+  await openTo('fanny', F, all.root);
+  const m = await openTo('max', M, other);
+  await dreamAt(e);
+  await page(
+    `await until(() => q('#sayTo')?.textContent.includes('Fanny')); type('#say textarea', 'Rien que pour Fanny'); ${MOVE('Nos cabanes')} ${MOVED} await until(() => q('#sayTo')?.textContent.includes('Max'))`,
+  );
+  /** What the other person reads of it. */
+  const read = async title => {
+    await m.load();
+    await m.loadTalk();
+    return byTitle(m, title).map(x => heard(m, x.id));
+  };
+  let r = await page(ONCE);
+  assert.match(r[0], /Sera lu par Max/);
+  assert.deepEqual(r.slice(1), ['Rien que pour Fanny', []]);
+  assert.deepEqual(await read('Une falaise'), [[]]);
+  await page(`${SEND('Rien que pour Fanny')} if (q('#say textarea').value) throw new Error('still to send')`);
+  assert.deepEqual(await read('Une falaise'), [[['them', 'Rien que pour Fanny']]]);
+  // From a readable dream, for whom it was is not known.
+  const d = await readable('Une falaise lisible');
+  await at('c=garden');
+  await page(
+    `await go('d=${d}', '.dream'); await until(() => q('#say')); type('#say textarea', 'Pour qui la voit'); ${MOVE('Nos cabanes')} ${MOVED} await until(() => q('#sayTo')?.textContent.includes('Max'))`,
+  );
+  r = await page(ONCE);
+  assert.match(r[0], /Sera lu par Max/);
+  assert.deepEqual(r.slice(1), ['Pour qui la voit', []]);
+  assert.deepEqual(await read('Une falaise lisible'), [[]]);
+  nothingOf('Pour qui la voit', await page(STORED), 'what the browser keeps');
+  await page(SEND('Pour qui la voit'));
+});
+
+test('the same person reads both: what was begun for them goes at once, and is not taken for a message sent before', { skip }, async () => {
+  const all = await now(),
+    other = await second(),
+    e = await all.root.save(null, 0, content('Un vallon'), []);
+  await openTo('fanny', F, all.root);
+  await openTo('fanny', F, other);
+  await all.root.say(e, 'Bonjour');
+  await dreamAt(e);
+  // Never gone: no answer, and nothing there.
+  await page(`await until(() => q('.said')); await settled(); const real = window.fetch;
+    window.fetch = async (u, o) => { if (o?.method === 'POST' && String(u).includes('/messages')) throw new TypeError('offline'); return real(u, o); };
+    type('#say textarea', 'Bonjour'); q('#toast').textContent = ''; q('#say button').click(); await until(() => q('#toast').textContent && !q('#say textarea').readOnly); window.fetch = real`);
+  assert.equal(
+    await page(`${MOVE('Nos cabanes')} ${MOVED} await until(() => q('.said')); await settled(); return q('#say textarea').value`),
+    'Bonjour',
+  );
+  assert.deepEqual(
+    await page(
+      "q('#say button').click(); await until(() => document.querySelectorAll('.said').length === 2); await settled(); return q('#say textarea').value",
+    ),
+    '',
+  );
+});
+
+test('a note and a step begun follow from one locked category to another, after what is begun there', { skip }, async () => {
+  const all = await now(),
+    other = await second(),
+    e = await all.root.save(null, 0, content('Un étang'), []);
+  await dreamAt(e);
+  assert.deepEqual(
+    await page(`await until(() => q('#addNote')); ${NOTE('Une note commencée')} type('#addStep input', 'Une étape commencée'); ${MOVE('Nos cabanes')} ${MOVED}
+      return [q('#addNote textarea').value, q('#addStep input').value]`),
+    ['Une note commencée', 'Une étape commencée'],
+  );
+  assert.equal(
+    byTitle(
+      (await now()).others.find(g => g.id === other.id),
+      'Un étang',
+    ).length,
+    1,
+  );
+  // « Let it fly », being answered when the garden closed: asked again there, and saved.
+  const f = await all.root.save(null, 0, content('Un ruisseau'), []),
+    enter = `await until(() => q('#gPass')); q('#gPass').value = ${JSON.stringify(PASS)}; q('#gPass').closest('form').querySelector('.btn').click(); await until(() => !q('#gPass')); await settled();`;
+  await dreamAt(f);
+  assert.equal(
+    await page(`await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'Un mot du soir'); q('[data-shut]').click(); await until(() => q('#gPass'));
+      location.hash = 'c=garden'; await wait(300); await settled(); ${enter} location.hash = 'edit=${f}'; await until(() => q('#why')); { const m = q('#category'); m.value = [...m.options].find(o => o.text.includes('Nos cabanes')).value; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); }
+      save(); await until(() => q('#dMemory')); const v = q('#dMemory').value; q('dialog .btn:not([type=button])').click(); await until(() => q('#undone')); await settled(); return v`),
+    'Un mot du soir',
+  );
+  assert.deepEqual(
+    byTitle(
+      (await now()).others.find(g => g.id === other.id),
+      'Un ruisseau',
+    ).map(e => e.content.memory),
+    ['Un mot du soir'],
+  );
+  // Finishing a move into the entry it made: the note begun there stays, beside the message that comes.
+  await openTo('fanny', F, (await now()).root);
+  const d = await readable('Un étang lisible');
+  await at('c=garden');
+  await page(`await go('d=${d}', '.dream'); await until(() => q('#say')); type('#say textarea', 'Message commencé'); ${STOPPED('Jardin')}`);
+  const [made] = byTitle((await now()).root, 'Un étang lisible');
+  assert.deepEqual(
+    await page(`location.hash = 'c=garden'; await until(() => !q('#dreamForm')); await settled(); await go('d=${made.id}', '#addNote'); await settled(); ${NOTE('Note là-bas')} type('#say textarea', 'Là-bas');
+      location.hash = 'd=${d}'; await until(() => q('.dream') && !q('#addNote textarea')?.value); await settled(); ${MOVE('Jardin')} ${MOVED} await until(() => q('#say')); return [location.hash, q('#addNote textarea').value, q('#say textarea').value]`),
+    [`#d=${made.id}`, 'Note là-bas', 'Là-bas\n\nMessage commencé'],
+  );
+  assert.match((await page(ONCE))[0], /Sera lu par Fanny/);
+});
+
+/** The form of a readable dream, left and opened again; `then`: what is done before it is saved. */
+const LEFT = d => `location.hash = 'd=${d}'; await until(() => q('.dream') && !q('#dreamForm')); await settled(); `,
+  BACK = d => `location.hash = 'edit=${d}'; await until(() => q('#why')); await settled(); `,
+  LOCK = `{ const m = q('#category'); m.value = [...m.options].find(o => o.text.includes('Jardin')).value; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); } `,
+  ASKED = "save(); await until(() => q('dialog [data-over]')); await settled(); ";
+/** What a readable dream says now; undefined once it is gone. */
+const why = async d => (await J.call('GET', '/list')).dreams.find(x => x.id === d)?.why;
+const inside = async title => byTitle((await now()).root, title).map(e => e.content.text);
+test('a move stopped, the readable dream changed elsewhere, the form opened again: nothing of the other change is lost', {
+  skip,
+}, async () => {
+  // Only the category was chosen: what the other device wrote goes in.
+  let d = await readable('Des mots à garder');
+  await J.call('PUT', `/dreams/${d}`, { why: 'Avant' });
+  await at('c=garden');
+  await page(`await go('d=${d}', '.dream'); ${STOPPED('Jardin')}`);
+  await J.call('PUT', `/dreams/${d}`, { why: 'Changé depuis' });
+  await page(`${LEFT(d)} ${BACK(d)} save(); ${MOVED}`);
+  assert.equal(await why(d), undefined);
+  assert.ok((await inside('Des mots à garder')).includes('Changé depuis'));
+  // The same words changed on both: both are there to read, and one goes on from there.
+  for (const [title, press, there, stays] of [
+    ['Des mots en double', 'both', ['À moi', 'À moi'], 'De l’autre'],
+    ['Des mots remplacés', 'over', ['À moi'], undefined],
+  ]) {
+    d = await readable(title);
+    await J.call('PUT', `/dreams/${d}`, { why: 'Avant' });
+    await J.bytes(`/dreams/${d}/photo/dream`, PNG);
+    await at('c=garden');
+    await page(
+      `await go('d=${d}', '.dream'); await toForm(); await until(() => q('#why')); type('#why', 'À moi'); ${LEFT(d)} ${STOPPED('Jardin')}`,
+    );
+    await J.call('PUT', `/dreams/${d}`, { why: 'De l’autre' });
+    assert.match(
+      await page(`${LEFT(d)} ${BACK(d)} ${ASKED} return q('dialog').textContent`),
+      /Modifié sur un autre appareil[\s\S]*De l’autre/,
+    );
+    assert.equal(await why(d), 'De l’autre');
+    await page(`q('dialog [data-${press}]').click(); await until(() => !q('dialog')); ${MOVED}`);
+    assert.equal(await why(d), stays);
+    assert.deepEqual(
+      byTitle((await now()).root, title).map(e => [e.content.text, e.content.photos.length]),
+      there.map(text => [text, 1]),
+    );
+  }
+});
+
+test('the same with a discussion and its reactions, which change too: it is asked, and each is there once', { skip }, async () => {
+  const g = (await now()).root;
+  await openTo('fanny', F, g);
+  const talkOf = async d => {
+    const { messages, reactions } = await J.call('GET', `/dreams/${d}/talk`);
+    return [messages.map(m => [m.text, ...(m.reactions ?? []).map(r => r.emoji)]), reactions.map(r => r.emoji)];
+  };
+  /** The same of an entry. */
+  const talkIn = (all, e) => {
+    const { messages, reactions } = all.talkOf(e.id),
+      on = id => reactions.filter(r => r.on === id).map(r => r.text);
+    return [messages.map(m => [m.text, ...on(m.id)]), on('')];
+  };
+  const before = [
+      [
+        ['De Jules', '👏'],
+        ['De Fanny', '❤️'],
+      ],
+      ['🌻'],
+    ],
+    after = [[['De Jules', '🎉'], ['De Fanny', '❤️'], ['Dit depuis']], ['🌻']];
+  for (const press of ['over', 'both']) {
+    const title = `Un phare à deux, ${press}`,
+      d = await readable(title, [J, 'De Jules'], [F, 'De Fanny']),
+      on = async text => (await J.call('GET', `/dreams/${d}/talk`)).messages.find(m => m.text === text).id;
+    await J.call('PUT', `/dreams/${d}`, { why: 'Avant' });
+    await react(F, d, '🌻');
+    await react(F, d, '👏', await on('De Jules'));
+    await react(J, d, '❤️', await on('De Fanny'));
+    await at('c=garden');
+    await page(
+      `await go('d=${d}', '.dream'); await toForm(); await until(() => q('#why')); type('#why', 'À moi'); ${LEFT(d)} ${STOPPED('Jardin')}`,
+    );
+    let { root } = await now();
+    assert.deepEqual(
+      byTitle(root, title).map(e => talkIn(root, e)),
+      [before],
+    );
+    // Elsewhere: the dream, a message, and another emoji in the place of the first.
+    await J.call('PUT', `/dreams/${d}`, { why: 'De l’autre' });
+    const { me, name } = await F.call('GET', `/dreams/${d}/talk`);
+    await F.call('POST', `/dreams/${d}/talk`, { text: 'Dit depuis', me, name });
+    await react(F, d, '🎉', await on('De Jules'));
+    await page(`${LEFT(d)} ${BACK(d)} ${ASKED}`);
+    assert.deepEqual([await why(d), await talkOf(d)], ['De l’autre', after], 'only asked');
+    await page(`q('dialog [data-${press}]').click(); await until(() => !q('dialog')); ${MOVED}`);
+    ({ root } = await now());
+    const there = byTitle(root, title);
+    if (press === 'over') {
+      assert.equal(await why(d), undefined);
+      assert.deepEqual(
+        there.map(e => [e.content.text, talkIn(root, e)]),
+        [['À moi', after]],
+      );
+    } else {
+      // Beside it: the discussion stays with the dream that stays, and what is kept beside takes none of it.
+      assert.deepEqual([await why(d), await talkOf(d)], ['De l’autre', after]);
+      assert.deepEqual(
+        there.map(e => talkIn(root, e)).sort((a, b) => b[0].length - a[0].length),
+        [before, [[], []]],
+      );
+    }
+  }
+});
+
+test('a draft kept by this browser, of a readable dream changed elsewhere since: never over the other change unasked', {
+  skip,
+}, async () => {
+  const begin = async (title, typed, old = false) => {
+    const d = await readable(title),
+      key = `pissenlit-draft:${d}`;
+    await J.call('PUT', `/dreams/${d}`, { why: 'Avant' });
+    await at('c=garden');
+    await page(`await go('d=${d}', '.dream'); await toForm(); await until(() => q('#why')); ${typed} ${LEFT(d)}
+      if (!localStorage['${key}']) throw new Error('no draft');
+      if (${old}) { const { was, ...x } = JSON.parse(localStorage['${key}']); localStorage['${key}'] = JSON.stringify(x); }`);
+    return d;
+  };
+  const LINK = "type('#url', 'https://exemple.test/a');";
+  // Something else was changed here: both are in what goes.
+  let d = await begin('Un brouillon d’ici', LINK);
+  await J.call('PUT', `/dreams/${d}`, { why: 'De l’autre' });
+  await at('c=garden');
+  await page(`${BACK(d)} ${LOCK} save(); ${MOVED}`);
+  assert.deepEqual(
+    byTitle((await now()).root, 'Un brouillon d’ici').map(e => [e.content.text, e.content.url]),
+    [['De l’autre', 'https://exemple.test/a']],
+  );
+  // The same thing on both. And a draft kept by a page of before: it does not say what it was begun on.
+  for (const [title, typed, old, mine] of [
+    ['Un brouillon des deux', "type('#why', 'À moi');", false, 'À moi'],
+    ['Un brouillon d’avant', LINK, true, 'Avant'],
+  ]) {
+    d = await begin(title, typed, old);
+    await J.call('PUT', `/dreams/${d}`, { why: 'De l’autre' });
+    await at('c=garden');
+    await page(`${BACK(d)} ${LOCK} ${ASKED}`);
+    assert.deepEqual([await why(d), await inside(title)], ['De l’autre', []]);
+    // Left there, and opened again: it still does not go by itself.
+    await page(`q('dialog [data-no]').click(); ${LEFT(d)} ${BACK(d)} ${ASKED}`);
+    await page(`q('dialog [data-both]').click(); await until(() => !q('dialog')); ${MOVED}`);
+    assert.deepEqual([await why(d), await inside(title)], ['De l’autre', [mine]]);
+  }
+  // Come true since: the form is that of a dream come true, and what was said then is not lost.
+  d = await begin('Un brouillon réalisé', LINK);
+  await J.call('PUT', `/dreams/${d}`, { status: 'done', doneOn: '2026-05-01', memory: 'Un soir de mai' });
+  await at('c=garden');
+  assert.deepEqual(await page(`${BACK(d)} return [q('#memory')?.value, q('#url').value]`), ['Un soir de mai', 'https://exemple.test/a']);
+  await page(`save(); await until(() => !q('#dreamForm')); await settled()`);
+  const x = (await J.call('GET', '/list')).dreams.find(o => o.id === d);
+  assert.deepEqual([x.status, x.memory, x.url], ['done', 'Un soir de mai', 'https://exemple.test/a']);
+  // Nothing changed elsewhere: it goes, as before.
+  d = await begin('Un brouillon tranquille', "type('#why', 'Tout doux');");
+  await at('c=garden');
+  await page(`${BACK(d)} ${LOCK} save(); ${MOVED}`);
+  assert.deepEqual(await inside('Un brouillon tranquille'), ['Tout doux']);
+  nothingOf(['Tout doux', 'Un brouillon tranquille', 'Avant'], await page(STORED), 'what the browser keeps');
+});
+
+/** A field changed on the dream's own page. */
+const INPLACE = (key, text) =>
+    `{ const w = await until(() => q('main [data-field="${key}"]')); w.querySelector('[data-edit]').click(); const t = await until(() => w.querySelector('textarea, input[type=text]')); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); w.querySelector('[data-save]').click(); await until(() => !q('main .inplace')); await settled(); } `,
+  /** Saved, and gone from the form. */
+  SAVED = "save(); await until(() => !q('#dreamForm')); await settled(); ",
+  FORM = d => `await go('d=${d}', '.dream'); await toForm(); await until(() => q('#why')); `;
+const begunOn = async (title, more = {}) => {
+  const d = await readable(title);
+  await J.call('PUT', `/dreams/${d}`, { why: 'Avant', ...more });
+  return d;
+};
+const clear = async d => (await J.call('GET', '/list')).dreams.find(x => x.id === d);
+
+test('a form left for the garden, its dream changed on its own page meanwhile: what is said there goes in', { skip }, async () => {
+  // Here, or on another device, and read here with another change.
+  for (const [title, elsewhere, key, text, said] of [
+    ['Changé sur sa page', null, 'why', 'Écrit sur la page', ['Écrit sur la page', null]],
+    ['Changé ailleurs', 'De l’autre', 'url', 'https://exemple.test/z', ['De l’autre', 'https://exemple.test/z']],
+  ]) {
+    const d = await begunOn(title);
+    await at('c=garden');
+    await page(`await go('d=${d}', '.dream'); ${CHOOSE('Jardin')} ${LEFT(d)}`);
+    if (elsewhere) await J.call('PUT', `/dreams/${d}`, { why: elsewhere });
+    await page(`${INPLACE(key, text)} ${BACK(d)} ${SAVED}`);
+    assert.equal(await clear(d), undefined);
+    assert.deepEqual(
+      byTitle((await now()).root, title).map(e => [e.content.text, e.content.url ?? null]),
+      [said],
+    );
+  }
+});
+
+test('« replace with mine », changed once more while it is asked: the newer one is shown before anything goes over it', {
+  skip,
+}, async () => {
+  const OVER = again =>
+    `const was = q('dialog'); q('dialog [data-over]').click(); await until(() => ${again ? "q('dialog') && q('dialog') !== was" : "!q('dialog')"}); await settled(); return q('dialog')?.textContent ?? null`;
+  // A readable dream on its way in.
+  let d = await begunOn('Trois fois');
+  await at('c=garden');
+  await page(`${FORM(d)} type('#why', 'À moi'); ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { why: 'Deuxième' });
+  await page(`${BACK(d)} ${LOCK} ${ASKED}`);
+  await J.call('PUT', `/dreams/${d}`, { why: 'Troisième' });
+  assert.match(await page(OVER(true)), /Troisième/);
+  assert.equal(await why(d), 'Troisième');
+  assert.equal(await page(OVER(false)), null);
+  assert.deepEqual([await why(d), await inside('Trois fois')], [undefined, ['À moi']]);
+  // Deleted meanwhile: there is nothing to replace, and mine can be kept.
+  d = await begunOn('Puis plus rien');
+  await at('c=garden');
+  await page(`${FORM(d)} type('#why', 'À moi'); ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { why: 'Deuxième' });
+  await page(`${BACK(d)} ${LOCK} ${ASKED}`);
+  await J.call('DELETE', `/dreams/${d}`);
+  assert.match(await page(OVER(true)), /supprimée sur un autre appareil/);
+  await page(`q('dialog [data-both]').click(); await until(() => !q('dialog')); ${MOVED}`);
+  assert.deepEqual(await inside('Puis plus rien'), ['À moi']);
+  // An entry.
+  const { root } = await now(),
+    e = await root.save(null, 0, content('Trois fois dedans'), []),
+    elsewhere = async text => {
+      const g = (await now()).root;
+      await g.save(e, g.entries.get(e).version, { ...content('Trois fois dedans'), text }, []);
+    };
+  await dreamAt(e);
+  await page("await toForm(); await until(() => q('#why')); type('#why', 'À moi')");
+  await elsewhere('Deuxième');
+  await page(ASKED);
+  await elsewhere('Troisième');
+  assert.match(await page(OVER(true)), /Troisième/);
+  assert.deepEqual(await inside('Trois fois dedans'), ['Troisième']);
+  assert.equal(await page(OVER(false)), null);
+  assert.deepEqual(await inside('Trois fois dedans'), ['À moi']);
+});
+
+test('a draft of a dream come true, or that comes true since: what was not touched is never written over', { skip }, async () => {
+  const LINK = "type('#url', 'https://exemple.test/a'); ",
+    done = { status: 'done', doneOn: '2026-05', thanks: 'Anna', memory: 'Avant' };
+  // Only the link was typed: in clear, then into the garden.
+  let d = await begunOn('Déjà réalisé', done);
+  await at('c=garden');
+  await page(`${FORM(d)} ${LINK} ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { doneOn: '2026-06', thanks: 'Bob', memory: 'Depuis' });
+  await at('c=garden');
+  await page(`${BACK(d)} ${SAVED}`);
+  let x = await clear(d);
+  assert.deepEqual([x.times[0].on, x.thanks, x.memory, x.url], ['2026-06', 'Bob', 'Depuis', 'https://exemple.test/a']);
+  d = await begunOn('Déjà réalisé, puis au jardin', done);
+  await at('c=garden');
+  await page(`${FORM(d)} ${LINK} ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { doneOn: '2026-06', thanks: 'Bob', memory: 'Depuis' });
+  await at('c=garden');
+  await page(`${BACK(d)} ${LOCK} save(); await until(() => !q('#dreamForm')); await settled()`);
+  let [c] = byTitle((await now()).root, 'Déjà réalisé, puis au jardin').map(e => e.content);
+  assert.deepEqual([c.doneOn, c.thanks, c.memory, c.url], ['2026-06', 'Bob', 'Depuis', 'https://exemple.test/a']);
+  // The thanks on both: those of the other device are there to read.
+  d = await begunOn('Grâce à qui', done);
+  await at('c=garden');
+  await page(`${FORM(d)} type('#thanks', 'Carole'); ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { thanks: 'Bob' });
+  await at('c=garden');
+  assert.match(await page(`${BACK(d)} ${LOCK} ${ASKED} return q('dialog').textContent`), /Grâce à Bob/);
+  await page("q('dialog [data-no]').click()");
+  // Come true since, and more than that: in clear, then into the garden.
+  const kept = { id: (await J.call('POST', '/categories', { name: 'Ailleurs', drawing: 'summit' })).id };
+  const since = {
+    title: 'Autre titre',
+    why: 'Depuis',
+    audience: 'private',
+    category: kept.id,
+    status: 'done',
+    doneOn: '2026-07',
+    memory: 'Oui',
+  };
+  for (const [title, lock] of [
+    ['Réalisé depuis', false],
+    ['Réalisé depuis, au jardin', true],
+  ]) {
+    d = await begunOn(title, { audience: 'list', url: null });
+    await at('c=garden');
+    await page(`${FORM(d)} ${LINK} ${LEFT(d)}`);
+    await J.call('PUT', `/dreams/${d}`, { ...since, title: `${title} !` });
+    await at('c=garden');
+    await page(`${BACK(d)} ${lock ? LOCK : ''} ${SAVED}`);
+    if (lock) {
+      [c] = byTitle((await now()).root, `${title} !`).map(e => e.content);
+      assert.deepEqual([c.text, c.status, c.doneOn, c.memory, c.url], ['Depuis', 'done', '2026-07', 'Oui', 'https://exemple.test/a']);
+    } else {
+      x = await clear(d);
+      assert.deepEqual(
+        [x.title, x.why, x.own.audience, x.custom?.id, x.status, x.memory, x.url],
+        [`${title} !`, 'Depuis', 'private', kept.id, 'done', 'Oui', 'https://exemple.test/a'],
+      );
+    }
+  }
+  // What was chosen stays chosen.
+  d = await begunOn('Pour moi seul', { audience: 'list' });
+  await at('c=garden');
+  await page(`${FORM(d)} q('#a-private').click(); ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { why: 'Depuis' });
+  await at('c=garden');
+  await page(`${BACK(d)} ${SAVED}`);
+  x = await clear(d);
+  assert.deepEqual([x.own.audience, x.why], ['private', 'Depuis']);
+});
+
+test('two notes, or two steps, put together and too long: said, and nothing is cut', { skip }, async () => {
+  const other = await second(),
+    { root } = await now(),
+    e = await root.save(null, 0, content('Trop long'), []);
+  await dreamAt(e);
+  // Stopped once it is made there, and before the first is gone.
+  await page(`await until(() => q('#addNote')); ${NOTE('a'.repeat(3000))} type('#addStep input', '${'c'.repeat(150)}');
+    const real = window.fetch; let n = 0;
+    window.fetch = async (u, o) => { if (o?.method === 'POST' && String(u).endsWith('/changes') && (String(u).includes('${root.id}') || n++)) throw new TypeError('offline'); return real(u, o); };
+    ${MOVE('Nos cabanes')} ${TOAST} window.fetch = real`);
+  const there = async () =>
+      byTitle(
+        (await now()).others.find(o => o.id === other.id),
+        'Trop long',
+      ),
+    [made] = await there();
+  await page(`location.hash = 'c=garden'; await until(() => !q('#dreamForm')); await settled(); await go('d=${made.id}', '#addNote'); await settled(); ${NOTE('b'.repeat(3000))} type('#addStep input', '${'d'.repeat(150)}');
+    location.hash = 'd=${e}'; await until(() => q('#addNote textarea')?.value.startsWith('a')); await settled(); ${MOVE('Nos cabanes')} ${MOVED}`);
+  for (const [form, field, n] of [
+    ['#addNote', '#addNote textarea', 6002],
+    ['#addStep', '#addStep input', 301],
+  ])
+    assert.deepEqual(
+      await page(
+        `q('#toast').textContent = ''; q('${form} button').click(); await until(() => q('#toast').textContent); await settled(); return [q('${field}').value.length, q('#toast').textContent.includes('trop de texte')]`,
+      ),
+      [n, true],
+      form,
+    );
+  const [{ content: c }] = await there();
+  assert.deepEqual([c.notes, c.steps], [[], []]);
+});
+
+test('a readable dream deleted elsewhere, its form kept for the garden: mine can be kept', { skip }, async () => {
+  const d = await begunOn('Supprimé ailleurs');
+  await at('c=garden');
+  await page(`${FORM(d)} ${LOCK} type('#why', 'Un long texte'); ${LEFT(d)}`);
+  await J.call('DELETE', `/dreams/${d}`);
+  // The list is read again.
+  await page(`const real = Date.now; Date.now = () => real() + 60_000; await go('c=garden', '.list'); await settled(); Date.now = real`);
+  assert.match(
+    await page(
+      `${BACK(d)} save(); await until(() => q('dialog [data-both]') || q('#toast').textContent); await settled(); return q('dialog')?.textContent`,
+    ),
+    /Garder ma version/,
+  );
+  await page(`q('dialog [data-both]').click(); await until(() => !q('dialog')); ${MOVED}`);
+  assert.deepEqual(await inside('Supprimé ailleurs'), ['Un long texte']);
+});
+
+test('nobody was said to read there, and someone comes in under the same key before the save: nothing goes', { skip }, async () => {
+  const { root } = await now();
+  await root.endAccess();
+  app.sql('PL', "UPDATE partners SET partner_id='m-fanny' WHERE member_id='m-jules'");
+  const d = await readable('Un secret'),
+    e = await (await now()).root.save(null, 0, content('Un autre secret'), []);
+  await at('c=garden');
+  await page(`await go('d=${d}', '.dream'); hold('/entries'); ${MOVE('Jardin')} await asked('/entries')`);
+  assert.doesNotMatch((await page('return asks')).join(), /Fanny/);
+  const f = await letIn((await now()).root, true);
+  assert.match(await page(`free('/entries'); ${TOAST} return q('#toast').textContent`), /Le jardin a changé sur un autre appareil/);
+  await f.load();
+  assert.equal(byTitle(f, 'Un secret').length, 0);
+  assert.notEqual(await why(d), undefined);
+  // Asked again, they are named, and it goes.
+  assert.match(await page(`asks.length = 0; save(); ${MOVED} return asks[0]`), /Fanny peut lire/);
+  // From one locked category to another, and only invited.
+  const other = await second();
+  await dreamAt(e);
+  await page(`${CHOOSE('Nos cabanes')} hold('/entries'); save(); await asked('/entries')`);
+  await (await now()).others.find(g => g.id === other.id).invite({ member: 'm-fanny' }, true);
+  assert.match(await page(`free('/entries'); ${TOAST} return q('#toast').textContent`), /Le jardin a changé sur un autre appareil/);
+  assert.equal(
+    byTitle(
+      (await now()).others.find(g => g.id === other.id),
+      'Un autre secret',
+    ).length,
+    0,
+  );
+});
+
+test('someone comes in while a category is being locked: the dreams left stay as they are', { skip }, async () => {
+  const c = await J.call('POST', '/categories', { name: 'Peu à peu', drawing: 'summit' }),
+    g = await (await now()).add({ name: 'Peu à peu', drawing: 'summit', from: c.id });
+  for (const title of ['Premier', 'Second'])
+    await J.call('POST', '/dreams', { title, category: c.id, since: UNKNOWN, audience: 'private' });
+  app.sql('PL', "UPDATE partners SET partner_id='m-fanny' WHERE member_id='m-jules'");
+  await at('garden');
+  // The first is in; what erases it waits.
+  await page(
+    `await go('', '.tile'); [...document.querySelectorAll('.tile')].find(t => t.textContent.includes('Peu à peu') && t.matches('.locked, [href*="garden"]')).click(); await until(() => q('[data-go]')); hold('/erase'); q('[data-go]').click(); await asked('/erase')`,
+  );
+  const f = await letIn(
+    (await now()).others.find(x => x.id === g.id),
+    true,
+  );
+  assert.match(
+    await page(`free('/erase'); await until(() => !q('dialog')); await settled(); return q('#toast').textContent`),
+    /Le jardin a changé sur un autre appareil/,
+  );
+  await f.load();
+  assert.equal(f.entries.size, 1);
+  assert.equal((await J.call('GET', '/list')).dreams.filter(d => d.custom?.id === c.id).length, 1);
+});
+
+/** Someone invited by an address, as the page does, from another device; `come`: and they accept. */
+const byAddress = async (name, email, w) => {
+  const all = await now();
+  await all.call(all.root, name);
+  const code = await all.root.invite({ email }, true);
+  if (!w) return null;
+  return acceptInvite(
+    w,
+    none,
+    (await readGardens(w, garden.id)).others.find(o => o.id === garden.id),
+    code,
+    FANNY,
+  );
+};
+const nobody = async () => {
+  const all = await now();
+  await all.root.endAccess();
+  await all.call(all.root, null);
+};
+/** Whom the page of another device names. */
+const named = async () => {
+  const all = await now();
+  return [all.who.get(garden.id), all.guests.get(garden.id)?.state];
+};
+test('someone invited on another device keeps their name, their access and their way in, whatever an older page asks', {
+  skip,
+}, async () => {
+  const guest = `garden=${encodeURIComponent('garden')}&step=guest`,
+    press = (what, id) =>
+      `q('#toast').textContent = ''; ${what} await until(() => q('#toast').textContent && q('${id}')); await settled(); return [q('#toast').textContent, q('#gGuest').innerText]`;
+  // « Nobody », then Bob: nobody else is invited in his place, nor named so.
+  await nobody();
+  await at(guest);
+  await page("await until(() => q('#gInvite')); await settled()");
+  let bob = await byAddress('Bob', 'fanny@exemple.test', F);
+  let r = await page(
+    press(
+      "q('#gGuest summary').click(); type('#gMail', 'max@exemple.test'); type('#gCall', 'Carole'); q('#gInvite .btn').click(); (await until(() => q('dialog [data-yes]'))).click();",
+      '#gEnd',
+    ),
+  );
+  assert.match(r[0], /Le jardin a changé sur un autre appareil/);
+  assert.match(r[1], /Bob/);
+  assert.deepEqual(await named(), ['Bob', 'open']);
+  // « Anna », then Bob: « invite again », meant for her, leaves him in; and so does the end of her access.
+  for (const [what, id] of [
+    ["q('#gInviteAgain').click();", '#gEnd'],
+    ["q('#gEnd').click();", '#gEnd'],
+  ]) {
+    await nobody();
+    await byAddress('Anna', 'max@exemple.test', M);
+    await at(guest);
+    await page("await until(() => q('#gEnd') && q('#gGuest').innerText.includes('Anna')); await settled()");
+    await nobody();
+    bob = await byAddress('Bob', 'fanny@exemple.test', F);
+    r = await page(press(what, id));
+    assert.match(r[1], /Bob/);
+    await bob.load();
+    assert.deepEqual(await named(), ['Bob', 'open']);
+  }
+  // Someone of my groups, pressed where « nobody » was: refused, and the page says who is there.
+  await nobody();
+  app.sql('PL', "UPDATE partners SET partner_id='m-fanny' WHERE member_id='m-jules'");
+  await at(guest);
+  await page("await until(() => q('[data-partner]')); await settled()");
+  await byAddress('Bob', 'max@exemple.test', M);
+  r = await page(
+    "q('#toast').textContent = ''; q('[data-partner]').click(); await until(() => q('#toast').textContent); await settled(); return q('#gGuest').innerText",
+  );
+  assert.match(r, /Bob/);
+  assert.deepEqual(await named(), ['Bob', 'open']);
+  // Nobody came since: the end of an access takes the name with it.
+  await page("q('#gEnd').click(); await until(() => q('#gInvite')); await settled()");
+  assert.equal((await now()).root && (a => a.named(a.root))(await now()), null);
+});
+
 /** « Send » pressed, and what the page says of it. */
 const PRESS =
   "q('#toast').textContent = ''; q('#say button').click(); await until(() => q('#toast').textContent && !q('#say textarea')?.readOnly); await settled(); return q('#toast').textContent";
@@ -1095,15 +1716,16 @@ test('on a phone and a computer, in every language', { skip }, async () => {
   const { root } = await now();
   await openTo('fanny', F, root);
   await (await theirs()).say(id, 'Un mot de plus');
-  for (const [w, high] of [
-    [375, 667],
-    [1280, 800],
-  ]) {
-    await size(w, high);
-    for (const f of readdirSync(new URL('../locales/ui/', import.meta.url))) {
-      await cookie('lang', f.replace('.json', ''));
-      await dreamAt(id);
-      await page("await until(() => q('.said') && q('#say'))");
+  for (const f of readdirSync(new URL('../locales/ui/', import.meta.url))) {
+    await cookie('lang', f.replace('.json', ''));
+    for (const [w, high] of [
+      [375, 667],
+      [1280, 800],
+    ]) {
+      await size(w, high);
+      // Only the styles know the size: the page is turned to it, and loaded at each in one language.
+      if (w === 375 || f === 'fr.json') await dreamAt(id);
+      await page(`await until(() => innerWidth === ${w} && q('.said') && q('#say'))`);
       assert.deepEqual(
         await page(
           "return [document.documentElement.scrollWidth <= innerWidth, [...q('#talk').querySelectorAll('*')].every(e => e.getBoundingClientRect().right <= innerWidth + 1)]",

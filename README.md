@@ -355,7 +355,11 @@ Then open http://localhost:8796 and sign up: the code shows on the page.
 
 `npm run lint`, `npm run typecheck`, `npm test` and `npm run build` are what the CI runs. The tests
 run side by side, each file on its own copy of databases made once (`test/setup.mjs`); `node --test test/api.test.mjs` runs
-one alone. Those of the page need Chrome.
+one alone, and `npm run test:changed` those that import what changed since `main`. Those of the page need Chrome; fewer run at
+once on a machine that is already busy.
+
+A test that looks for something readable where there must be none uses `nothingOf` ([test/nothing.mjs](test/nothing.mjs)):
+encrypted text and ids spell short words by chance.
 
 The CI shares the tests out over six machines (`npm test -- --part=2/6`), by the time each file takes
 ([test/times.json](test/times.json)): each machine says at the end how long its files took, to bring that list up to date

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
 import { cdp, page, PNG, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { TOKEN_HEADER } from '../shared/garden.ts';
@@ -186,7 +187,7 @@ test('the list of someone else, and « See as… »: what may be seen of it', { 
 
 test('a locked category, closed: nothing, not even that there is one', { skip }, async () => {
   await all();
-  assert.doesNotMatch(await kept(), /Secret|c=garden|Verrouillée|6 rêves/);
+  nothingOf(['Secret', 'c=garden', 'Verrouillée', '6 rêves'], await kept());
   assert.equal(await page("return document.querySelectorAll('.only input').length"), 2);
 });
 
@@ -215,14 +216,14 @@ test('open: its dreams are among the others everywhere, each with its lock', { s
 });
 
 test('the garden closes: its dreams leave every page and the sequence at once', { skip }, async () => {
-  const gone = /Secret|sur 6|6 rêves|6 graines/,
+  const gone = ['Secret', 'sur 6', '6 rêves', '6 graines'],
     SHUT = "q('[data-shut]').click();";
   // By itself, after a while without a gesture.
   await garden();
   await page(
     "await go('all', '#by'); const n = Date.now; Date.now = () => n() + 16 * 60_000; dispatchEvent(new Event('wheel')); Date.now = n",
   );
-  assert.doesNotMatch(await kept(), gone);
+  nothingOf(gone, await kept());
   await page("await until(() => q('#by'))");
   assert.equal((await shown()).length, 4);
   // On the page itself, one of its categories being the only one kept, and its title searched.
@@ -230,10 +231,10 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
   await page("await go('all', '#by'); q('.only summary').click(); q('.only input[value=\"garden\"]').click()");
   assert.deepEqual(await shown(), ['Secret A', 'Secret B']);
   await page(`type('#q', 'Secret'); ${SHUT}`);
-  assert.doesNotMatch(await kept(), gone, 'at once');
+  nothingOf(gone, await kept(), 'at once');
   await page("await until(() => q('#by'))");
   assert.deepEqual([await shown(), await page("return q('.only').open")], [['Zèbre', 'Étoile', 'Abeille', 'Montagne'], false]);
-  assert.doesNotMatch(await kept(), gone);
+  nothingOf(gone, await kept());
   // On an ordinary dream reached among them: it stays, with what is being typed, and its place no longer counts them.
   await garden();
   await page("await go('all', '#by'); entry('Zèbre').click()");
@@ -242,7 +243,7 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
   const hidden = await page('return q(\'[data-way="-1"]\').dataset.to');
   await page(`type('#addNote textarea', 'une note'); ${SHUT}`);
   assert.deepEqual([await where(), await page("return q('#addNote textarea').value")], ['1 sur 4', 'une note']);
-  assert.ok(!(await kept()).includes(hidden) && !gone.test(await kept()));
+  nothingOf([hidden, ...gone], await kept());
   await page("type('#addNote textarea', '')");
   assert.deepEqual(await walk(), ['Zèbre', 'Étoile', 'Abeille', 'Montagne']);
   // While the list is still being read, for the page asked for from there or behind the next dream, which is there at once: neither
@@ -257,7 +258,7 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
       Date.now = n; free('/api/list'); return [before, now, html.includes(beside)]`);
     assert.deepEqual(r, to === 'all' ? ['2 sur 6', '1 sur 4', false] : ['3 sur 6', '2 sur 4', false], to);
     await (to === 'all' ? page("await until(() => q('#by'))") : is('Étoile'));
-    assert.doesNotMatch(await kept(), gone);
+    nothingOf(gone, await kept());
   }
   // Someone else's list says nothing of it: what is searched there stays, in the field and in the list.
   await garden();
@@ -272,9 +273,9 @@ test('the garden closes: its dreams leave every page and the sequence at once', 
   await is('Secret A');
   assert.match(await page("return q('.unseen[aria-live]').textContent"), /Secret A · 1 sur 6/);
   await page(`${SHUT} await until(() => q('#gPass'))`);
-  assert.doesNotMatch(await kept(), gone);
+  nothingOf(gone, await kept());
   await page("await go('all', '#by')");
-  assert.doesNotMatch(await kept(), gone);
+  nothingOf(gone, await kept());
 });
 
 test('several hundred dreams: soon there, their photos only as they come near, and back to the same place', { skip }, async () => {
@@ -308,17 +309,18 @@ test('several hundred dreams: soon there, their photos only as they come near, a
 
 test('on a phone, a tablet and a computer, in every language', { skip }, async () => {
   const langs = readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''));
-  for (const [w, high] of [
-    [375, 667],
-    [820, 1180],
-    [1280, 800],
-  ]) {
-    await size(w, high);
-    for (const lang of langs) {
-      await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
-      await all();
+  for (const lang of langs) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    for (const [w, high] of [
+      [375, 667],
+      [820, 1180],
+      [1280, 800],
+    ]) {
+      await size(w, high);
+      // Only the styles know the size: the page is turned to it, and loaded at each in one language.
+      if (w === 375 || lang === 'fr') await all();
       const r = await page(
-        `q('.only summary').click(); return [document.documentElement.scrollWidth, [...document.querySelectorAll('main :is(.chip, #by, .pick, summary, .list a)')].every(e => e.getBoundingClientRect().height >= 43)]`,
+        `await until(() => innerWidth === ${w}); q('.only').open = true; return [document.documentElement.scrollWidth, [...document.querySelectorAll('main :is(.chip, #by, .pick, summary, .list a)')].every(e => e.getBoundingClientRect().height >= 43)]`,
       );
       assert.deepEqual(r, [w, true], `${lang} ${w}`);
       if (lang === 'fr') await shot(`all-${w}`);

@@ -23,6 +23,12 @@ export interface Off {
   name: string | null;
   deleted: string;
 }
+/** What a page showed of whom a category is open to: the data key, the name kept there, and whether there was to be nobody. */
+export interface Shown {
+  gen: number;
+  name: string | null;
+  alone?: boolean;
+}
 const codeOf = (e: unknown): string => (e as { code?: string })?.code ?? '';
 
 export class Ring {
@@ -289,15 +295,24 @@ export class Ring {
   named(g: Garden): string | null {
     return this.#own.names?.[g.id] ?? null;
   }
-  /** Before someone is invited by an address; null: there is nobody any more. */
-  async call(g: Garden, name: string | null): Promise<void> {
-    if (this.named(g) !== name)
-      await this.#keep(({ names, ...own }) => {
-        const { [g.id]: _, ...others } = names ?? {};
-        return { ...own, names: name === null ? others : { ...others, [g.id]: name.slice(0, 240) } };
-      });
-    if (name === null) this.#named.delete(g.id);
-    else this.#named.set(g.id, g.gen);
+  /**
+   * Before someone is invited by an address; null: there is nobody any more. `seen`: what the page showed; all is read again, and
+   * the name of someone it has not seen is left as it is (garden.changed).
+   */
+  call(g: Garden, name: string | null, seen?: Shown): Promise<void> {
+    const { id } = g;
+    return this.#turn(async () => {
+      if (seen) await this.#read();
+      if (this.named(g) !== name)
+        await this.#keepNow(({ names, ...own }) => {
+          const { [id]: is, ...others } = names ?? {};
+          if (seen && (this.#gens.get(id) !== seen.gen || (seen.alone && this.guests.has(id)) || (is !== undefined && is !== seen.name)))
+            throw Object.assign(new Error(), { code: 'garden.changed' });
+          return { ...own, names: name === null ? others : { ...others, [id]: name.slice(0, 240) } };
+        });
+      if (name === null) this.#named.delete(id);
+      else this.#named.set(id, seen?.gen ?? g.gen);
+    });
   }
   add(about: About): Promise<Garden> {
     return this.#turn(async () => {

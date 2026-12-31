@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import './keys.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { LIMITS, UNKNOWN } from '../shared/dream.ts';
 import { GARDEN, TOKEN_HEADER } from '../shared/garden.ts';
@@ -962,7 +963,7 @@ test('a copy: with messages it says so by its format, and it all comes back once
   const file = await copy(),
     { bytes, head, end } = await headOf(file);
   assert.deepEqual([head.format, head.talk > 0], [2, true]);
-  assert.ok(!bytes.includes('Copie du') && !bytes.includes('Sans un mot'));
+  nothingOf(['Copie du', 'Copie de la suite', 'Sans un mot'], bytes, 'the copy');
   // Nothing of it is missing: nothing is added.
   const b = await openBackupWith(file, PASS);
   assert.deepEqual(
@@ -1198,10 +1199,9 @@ test('no word of a discussion ever went through the network of the garden or int
     ),
     // The readable discussion's words are in its own table only, and in what its owner reads to move them.
     clear = traffic.filter(t => !t.includes('"kept"'));
-  for (const word of [...WORDS, 'Deux fois', 'Attends !', 'Juste avant', 'Encore là', 'Copie 1', 'Copie du', 'Page 1', PASS, THEIRS]) {
-    assert.ok(!clear.some(t => t.includes(word)), `${word} on the network`);
-    assert.ok(!kept.some(t => t.includes(word)), `${word} in the database`);
-  }
+  const words = [...WORDS, 'Deux fois', 'Attends !', 'Juste avant', 'Encore là', 'Copie 1', 'Copie du', 'Page 1', PASS, THEIRS];
+  nothingOf(words, clear, 'on the network');
+  nothingOf(words, kept, 'in the database');
   // The files too, but for those said in clear first.
   const files = readdirSync(app.dir, { recursive: true, withFileTypes: true })
     .filter(f => f.isFile())
@@ -1210,7 +1210,6 @@ test('no word of a discussion ever went through the network of the garden or int
     files.some(f => f.includes(WORDS[0])),
     'the search does find words',
   );
-  for (const word of [WORDS[2], 'Attends !', 'Juste avant', 'Encore là'])
-    assert.ok(!files.some(f => f.includes(word)), `${word} in a file`);
+  nothingOf([WORDS[2], 'Attends !', 'Juste avant', 'Encore là'], files, 'in a file');
   assert.ok(unb64(rows()[0] ? b64(rows()[0].data) : 'AQ').length);
 });

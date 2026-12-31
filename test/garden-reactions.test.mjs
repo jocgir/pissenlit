@@ -4,6 +4,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import './keys.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { LIMITS, UNKNOWN } from '../shared/dream.ts';
 import { GARDEN, TOKEN_HEADER } from '../shared/garden.ts';
@@ -19,15 +20,6 @@ let app, first;
 const traffic = [];
 /** What would tell of a reaction: long enough not to be spelled by chance in what is encrypted. */
 const TELLING = ['❤️', '{"text":"🎉', '{"text":"🌙', '"on":"', 'Avec une luge'];
-/** None of these words is there, in clear or only put in base64: the one place that looks, called as `nothingOf` (nothing.mjs) is. */
-function nothing(words, where) {
-  for (const x of [where].flat()) {
-    const text = Buffer.from(x).toString('latin1'),
-      opened = [...text.matchAll(/[\w+/=-]{8,}/g)].map(([run]) => Buffer.from(run, 'base64').toString('latin1'));
-    for (const w of words)
-      for (const t of [text, ...opened]) assert.ok(!t.includes(Buffer.from(w).toString('latin1')), `« ${w} » is readable`);
-  }
-}
 /** What each request goes through first; `afterwards`: once it is done, before its answer is given. */
 let hook = null,
   afterwards = null;
@@ -563,7 +555,7 @@ test('from one locked category to another, then from a copy: on the same message
     b.talk.get(from).map(m => m.text),
     ['Avec une luge', 'Et un chien', '🎉', '💪'],
   );
-  nothing(TELLING, Buffer.from(await file.arrayBuffer()));
+  nothingOf(TELLING, Buffer.from(await file.arrayBuffer()), 'the copy');
   const n = rows(`entry='${from}'`).length;
   await restoreAll(ring, b);
   assert.equal(rows(`entry='${from}'`).length, n, 'nothing is missing');
@@ -850,13 +842,15 @@ test('one sealed by hand with anything in it neither hides a message nor holds b
 
 test('no emoji, nor what it is on, went through the network of the garden, or is in its tables', () => {
   assert.ok(traffic.length > 200);
-  nothing(TELLING, traffic);
+  nothingOf(TELLING, traffic, 'sent');
   assert.ok(rows().length);
-  nothing(
+  nothingOf(
     TELLING,
     rows().flatMap(r => Object.values(r).map(v => (v instanceof Uint8Array ? v : String(v)))),
+    'kept',
   );
   // It would be found: in clear, and in base64.
   const left = JSON.stringify({ text: '❤️', on: 'x' });
-  for (const seen of [left, Buffer.from(left).toString('base64'), b64(Buffer.from(left))]) assert.throws(() => nothing(TELLING, seen));
+  for (const seen of [left, Buffer.from(left).toString('base64'), b64(Buffer.from(left))])
+    assert.throws(() => nothingOf(TELLING, seen), /is readable/);
 });

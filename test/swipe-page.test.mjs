@@ -421,15 +421,17 @@ test('with less motion, nothing slides: the dream only changes', { skip }, async
 
 test('in every language, on a phone and an iPad', { skip }, async () => {
   const langs = readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''));
-  for (const [w, high] of [
-    [375, 667],
-    [820, 1180],
-  ]) {
-    await size(w, high);
-    for (const lang of langs) {
-      await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
-      await visit(`${site}/?${lang}${w}#d=${D.V2}`, '#where');
-      const r = await page(`const b = [...document.querySelectorAll('.ways > *')].map(e => e.getBoundingClientRect());
+  for (const lang of langs) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    for (const [w, high] of [
+      [375, 667],
+      [820, 1180],
+    ]) {
+      await size(w, high);
+      // Only the styles know the size: the page is turned to it, and loaded at each in one language.
+      if (w === 375 || lang === 'fr') await visit(`${site}/?${lang}${w}#d=${D.V2}`, '#where');
+      const r =
+        await page(`await until(() => innerWidth === ${w}); const b = [...document.querySelectorAll('.ways > *')].map(e => e.getBoundingClientRect());
         return [document.documentElement.scrollWidth, new Set(b.map(r => Math.round(r.top + r.height / 2))).size, b[0].right <= b[1].left && b[1].right <= b[2].left && b[2].right <= ${w}, b[0].height >= 40]`);
       assert.deepEqual(r, [w, 1, true, true], `${lang} ${w}`);
       if (process.env.SHOTS && ['fr', 'ru'].includes(lang))

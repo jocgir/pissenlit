@@ -53,6 +53,7 @@ import {
   isOpen,
   keepPicture,
   keepSecret,
+  type Kept,
   mine,
   nameOf,
   ofCat,
@@ -61,7 +62,7 @@ import {
   said,
   shown,
 } from './open.ts';
-import { genAsked, lastAccepted, lastReaction, lossAccepted, lossOf, reactionsAccepted } from './talk-loss.ts';
+import { lastAccepted, lastReaction, lossAccepted, lossOf, reactionsAccepted, reader, whatAsked, type Asked } from './talk-loss.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden, type Heard, type Leaving } from './vault.ts';
 
 /** Another device changed the same thing of a dream (or deleted it: null) since it was read here. */
@@ -274,7 +275,8 @@ function patched(c: Content, b: DreamInput): Content {
   if (b.odds !== undefined) n.odds = readOdds(b.odds) ?? undefined;
   if (b.oddsShown !== undefined) n.oddsShown = b.oddsShown;
   if (b.steps !== undefined) {
-    if (b.steps.length > LIMITS.steps) throw tooLong();
+    // Two that were put together say so, and nothing is cut.
+    if (b.steps.length > LIMITS.steps || b.steps.some(s => s.text.trim().length > LIMITS.step)) throw tooLong();
     n.steps = b.steps.flatMap(s => (clip(s.text, LIMITS.step) ? [{ text: clip(s.text, LIMITS.step)!, done: s.done }] : []));
   }
   return clean(n);
@@ -284,13 +286,28 @@ const saidIn = (x: unknown): string => J(yearless(x));
 const ofFirst = (b: DreamInput): boolean => b.doneOn !== undefined || b.thanks !== undefined || b.memory !== undefined;
 /** Whether `b` names the time it speaks of, and another is now in its place: never written over, even when asked to. */
 const replaced = (is: Dream, b: DreamInput): boolean => ofFirst(b) && b.first !== undefined && b.first !== is.first;
+const SAID = ['title', 'since', 'why', 'url', 'due', 'dueOn', 'thanks', 'memory', 'status', 'doneOn', 'again', 'steps'] as const;
+/** What a form is begun on, to keep with its draft and to read again (`begunFrom`): what is compared below, and nothing else. */
+export const begunAs = (d: Dream): string =>
+  J({
+    ...Object.fromEntries([...SAID, 'first' as const].map(k => [k, d[k]])),
+    // Its first time as it says it: a month or a year stays one.
+    time: d.times.filter(t => t.id === d.first).map(({ on, thanks, memory }) => ({ on, thanks, memory }))[0],
+    own: { odds: d.own?.odds, oddsShown: d.own?.oddsShown },
+  });
+/** `d` as it was then; when that is not known (a draft from before it was kept), anything that differs counts as changed since. */
+export function begunFrom(d: Dream, was: unknown): Dream {
+  const none = Object.fromEntries(SAID.map(k => [k, undefined])),
+    { time, ...is }: Partial<Dream> & { time?: Partial<Time> } =
+      typeof was === 'string' ? { ...none, ...(JSON.parse(was) as Partial<Dream>) } : none,
+    times = d.times.map(t => (time && t.id === is.first ? { ...t, ...time } : t));
+  return { ...d, ...is, times, own: { ...d.own!, odds: undefined, oddsShown: undefined, ...is.own } } as Dream;
+}
 /** Whether another device changed the very fields that `b` changes, since `base` was read, or put another time in the first's place. */
 const clash = (is: Dream, b: DreamInput, base: Dream): boolean =>
   (ofFirst(b) && is.first !== base.first) ||
   (['odds', 'oddsShown'] as const).some(k => b[k] !== undefined && J(is.own?.[k]) !== J(base.own?.[k]) && J(is.own?.[k]) !== J(b[k])) ||
-  (['title', 'since', 'why', 'url', 'due', 'dueOn', 'thanks', 'memory', 'status', 'doneOn', 'again', 'steps'] as const).some(
-    k => b[k] !== undefined && saidIn(is[k]) !== saidIn(base[k]) && saidIn(is[k]) !== saidIn(b[k]),
-  );
+  SAID.some(k => b[k] !== undefined && saidIn(is[k]) !== saidIn(base[k]) && saidIn(is[k]) !== saidIn(b[k]));
 
 type Next = { what: Content; shots: Shot[] };
 /** Changes an entry as it is now; changed on another device meanwhile, the change is made again on that. */
@@ -372,7 +389,7 @@ export const changeSteps = (id: string, make: (steps: Step[]) => Step[]): Promis
 export function addNote(id: string, text: string): Promise<Dream> {
   const note = { id: newId(), text: clip(text, LIMITS.note)!, created: new Date().toISOString() };
   return edit(id, ({ content: c }) => {
-    if (c.notes.length >= LIMITS.notes) throw tooLong();
+    if (c.notes.length >= LIMITS.notes || text.trim().length > LIMITS.note) throw tooLong();
     return { what: { ...c, notes: [note, ...c.notes.filter(n => n.id !== note.id)] }, shots: shotsOf(c) };
   });
 }
@@ -513,17 +530,32 @@ export const place = (id: string, where: PlaceInput): Promise<string> =>
     });
     return placeOf(id, e.content);
   });
-/** What could not be saved over another device's change, beside it. Gives the new dream, and how many photos are gone. */
-/** `at`: its id, the same when it is tried again. */
+/**
+ * What could not be saved over another device's change, beside it. Gives the new dream, and how many photos are gone.
+ * `at`: its id, the same when it is tried again. A readable dream's goes where it was to go, and that one stays as it is now.
+ */
 export const saveCopy = (base: Dream, b: DreamInput, at: string): Promise<{ dream: Dream; missing: number }> =>
-  doing(holder(base.id) ?? ofCat(base.custom!.id), async g => {
-    const { what, shots } = fromDream(base);
+  doing(inGarden(base) ? (holder(base.id) ?? ofCat(base.custom!.id)) : ofCat(b.category!), async g => {
+    const { what, shots } = fromDream(base),
+      asked = inGarden(base) ? undefined : whatAsked(base.id, g);
+    let gone = 0;
     // Tried before without an answer: it may be there.
     await g.load();
-    const missing = g.entries.has(at) ? 0 : (await g.saveCopy({ ...patched(what, b), rank: endOf(g, at) }, shots, at)).missing,
-      e = g.entries.get(at);
+    if (!g.entries.has(at)) {
+      const there: Shot[] = inGarden(base) ? shots : [];
+      if (!inGarden(base))
+        for (const [n, { url }] of photosIn(base).entries()) {
+          const r = await fetch(url, { credentials: 'same-origin' });
+          if (r.ok) there.push({ ...shots[n], is: new Uint8Array(await r.arrayBuffer()) });
+          else if (r.status === 404) gone++;
+          else throw new Error(tx('common.serverDown'));
+        }
+      const next = { ...patched(what, b), rank: endOf(g, at) };
+      gone += (await g.saveCopy(next, there, at, asked?.gen, asked && (() => stillAs(g, asked)))).missing;
+    }
+    const e = g.entries.get(at);
     if (!e) throw new Unopened();
-    return { dream: toDream(e, g), missing };
+    return { dream: toDream(e, g), missing: gone };
   });
 
 /** The times of a dream but the first, as they were added, as far as it can tell. */
@@ -595,32 +627,44 @@ async function whole(g: Garden, e: Entry | undefined, what: Content, shots: Shot
   return true;
 }
 /**
+ * Refuses when someone reads there, or will, whom the question did not name: the first one comes in under the key there was. Not
+ * « garden.changed », which is tried again. The server is not told what was said: one who comes in at that very instant reads it.
+ */
+async function stillAs(g: Garden, { who }: Asked): Promise<void> {
+  const all = ring();
+  if (!all) throw new Unopened();
+  const v = await all.root.rings(),
+    now = reader(g === all.root ? v.guest : v.others.find(o => o.id === g.id)?.guest);
+  if (now && now !== who) throw Object.assign(new Error(tx('garden.changed')), { code: 'garden.reader' });
+}
+/**
  * Saves an entry that comes from elsewhere (`what.moved`: from what), and reads it again; there already, whole, it is that one.
- * `gen`: the data key of whoever was said to read it. `is`: whether one that is there was made by a try that stopped, when what it
+ * `asked`: what was said of who reads it. `is`: whether one that is there was made by a try that stopped, when what it
  * was made from may also have come back since. `into`: one that is there and stays, brought to what it is made from.
  */
 async function comeIn(
   g: Garden,
   what: Content,
   shots: Shot[],
-  gen: number | undefined,
+  asked: Asked | undefined,
   is: (id: string) => Promise<boolean> = async () => true,
   into?: Entry | null,
 ): Promise<{ made: Entry; again: boolean }> {
   await g.load();
   // Opened to someone else since the question.
-  if (gen !== undefined && g.gen !== gen) throw refused('garden.changed');
+  if (asked && g.gen !== asked.gen) throw refused('garden.changed');
   // From a time it stopped before the other was erased.
   let there = into?.id;
   for (const e of into ? [] : g.entries.values())
     if (e.content.moved === what.moved && (await whole(g, e, what, shots)) && (await is(e.id))) there = e.id;
-  const again = !!there;
+  const again = !!there,
+    last = asked && (() => stillAs(g, asked));
   if (!there || (into && !(await whole(g, g.entries.get(there), what, shots)))) {
-    there = await g.save(there ?? null, into?.version ?? 0, what, shots, gen);
+    there = await g.save(there ?? null, into?.version ?? 0, what, shots, asked?.gen, last);
     // As the server gives it back, and not as it was sent.
     await g.load();
     if (!(await whole(g, g.entries.get(there), what, shots))) throw new Damaged();
-  }
+  } else await last?.();
   const made = g.entries.get(there);
   if (!made) throw new Unopened();
   return { made, again };
@@ -716,25 +760,62 @@ async function leavingWith(from: Garden, id: string, to?: Garden): Promise<Leavi
   if (talk.mute.length) throw refused('garden.moveMute', { n: talk.mute.length });
   return { ...talk, along: true };
 }
-/** A message being typed goes where its dream does, encrypted like the rest. `me`: in clear, who types there: never someone else's. */
-function typedToo(from: string, to: string, me?: string): void {
-  const left = me === undefined ? null : readDraft('talk:' + from),
-    text = String((left ? left.me === me && left.text : draftOf('page:' + from)?.fields.talk) || '');
-  if (text) keepSecret('page:' + to, { fields: { talk: text }, files: [] });
+/** For a message begun for someone else, or for nobody known: no reader is ever said so, and it is asked for whom before it goes (talk.ts). */
+const NOBODY = ' ';
+/**
+ * What is begun on a page goes where its dream does, encrypted like the rest, after what is begun there already. `talkTo`: for
+ * whom its message was. Sent without an answer there, it is not « sent » here: its place among the messages is another.
+ */
+function typedToo(to: string, { fields, files, base }: Kept, talkTo: string): void {
+  const is = draftOf('page:' + to),
+    all = { ...fields, ...Object.fromEntries(Object.entries(is?.fields ?? {}).filter(([, v]) => v)) };
+  for (const k of ['talk', 'addNote', 'addStep']) {
+    const [a, b] = [is?.fields[k], fields[k]];
+    if (a && b && a !== b) all[k] = [a, b].join(k === 'addStep' ? ' ' : '\n\n');
+  }
+  if (fields.talk) Object.assign(all, { talkTo: is?.fields.talk ? NOBODY : talkTo, talkTried: '' });
+  const begun = is?.base ?? base;
+  if (Object.values(all).some(Boolean))
+    keepSecret('page:' + to, { fields: all, files: [...(is?.files ?? []), ...files], ...(begun ? { base: begun } : {}) });
+}
+/** The same of an entry, whose photos have other ids there (`at`). */
+function followed({ fields, files, base }: Kept, made: Dream, at: Map<string, string>): Kept {
+  const same = (id: string): string => at.get(id) ?? id,
+    there = (l: Photo[]): Photo[] => l.map(p => ({ ...p, id: same(p.id) }));
+  return {
+    fields: { ...fields, ...(fields.cPhoto ? { cPhoto: same(String(fields.cPhoto)) } : {}) },
+    files,
+    ...(base && {
+      base: {
+        ...base,
+        id: made.id,
+        custom: made.custom,
+        photos: there(base.photos),
+        memoryPhotos: there(base.memoryPhotos),
+        times: base.times.map(t => ({ ...t, photos: there(t.photos) })),
+      },
+    }),
+  };
 }
 
 /**
  * A dream goes into the garden: encrypted and saved, then read again from the server and compared, words and photos, and its
  * messages when they come along; only then is the one in clear erased, for good. Stopped anywhere, one of the two is whole, and
- * doing it again finishes it. `asked`: the data key of whoever was said to read it there.
+ * doing it again finishes it. `base`: as it was read here; `asked`: what was said of who reads it there.
  */
-export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!), asked = into && genAsked(id, into)): Promise<Dream> =>
+export const moveIn = (
+  id: string,
+  b: DreamInput,
+  base?: Dream,
+  into = ofCat(b.category!),
+  asked = into && whatAsked(id, into),
+): Promise<Dream> =>
   doing(into, async g => {
     const halfway = (e: unknown): Error => new Error(tx('garden.moveHalf', { why: said(e, 'garden.closed').message }));
     /** What an earlier try made, where something was written since: it stays, and the dream goes into it. */
     let keep: Entry | null = null;
     const ready = async (d: Dream) => {
-      if (replaced(d, b)) throw new Changed(d);
+      if (replaced(d, b) || (base && clash(d, b, base))) throw new Changed(d);
       const talk = await comingWith(g, d),
         from = fromDream(d);
       // Nothing of it may be cut short by what the garden makes sure of.
@@ -758,13 +839,14 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!), ask
     };
     for (let i = 1; ; i++) {
       const d = (await inClear()).find(x => x.id === id);
-      if (!d) throw new Error(tx('dream.gone'));
+      // Deleted on another device: what was typed can still be kept.
+      if (!d) throw keep ? halfway(new Changed(null)) : new Changed(null);
       const { talk, urls, shots, made, again } = await ready(d).catch((e: unknown) => {
         throw keep ? halfway(e) : e;
       });
       if (keep) keep = made;
       try {
-        await talkTo(g, made.id, again, { dream: id }, talk.all, talk.closed, asked);
+        await talkTo(g, made.id, again, { dream: id }, talk.all, talk.closed, asked?.gen);
       } catch (e) {
         // Without an answer, they may be there: done again, it goes on from here.
         throw (unsure(e) && !(e instanceof Damaged)) || !(await undo(g, made)) ? halfway(e) : e;
@@ -783,7 +865,9 @@ export const moveIn = (id: string, b: DreamInput, into = ofCat(b.category!), ask
         throw halfway(e);
       }
       if (gone) {
-        typedToo(id, made.id, me);
+        const left = readDraft('talk:' + id);
+        // Never someone else's, who used this browser before. For whom it was is not known.
+        if (left?.text && left.me === me) typedToo(made.id, { fields: { talk: left.text }, files: [] }, NOBODY);
         dropDraft(id);
         dropDraft('page:' + id);
         dropDraft('talk:' + id);
@@ -825,7 +909,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     // Before anything is made there.
     await leavingWith(from, id, to);
     const source = { garden: from.id, of: id },
-      asked = genAsked(id, to),
+      asked = whatAsked(id, to),
       shots: Shot[] = [];
     for (const s of shotsOf(e.content)) shots.push({ ...s, is: await from.photo(s.is as string) });
     // Another one may read it there: how likely it is, is shown again only if one says so. Where it comes from, and which state of it: gone there and back, it is not taken for the one from before.
@@ -847,7 +931,7 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     try {
       for (let i = 1; ; i++) {
         const { messages, reactions, along, last, closed } = await leavingWith(from, id, to);
-        await talkTo(to, made.id, again || i > 1, source, along ? [...messages, ...reactions] : [], closed, asked);
+        await talkTo(to, made.id, again || i > 1, source, along ? [...messages, ...reactions] : [], closed, asked?.gen);
         try {
           await from.remove(id, e.version, last);
           break;
@@ -867,7 +951,17 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
       }
     }
     if (!isOpen(to)) throw new Unopened();
-    typedToo(id, made.id);
+    const left = draftOf('page:' + id),
+      who = (g: Garden): string => (ring()!.sure(g.id) && ring()!.guests.get(g.id)?.member) || '';
+    if (left) {
+      const at = new Map(shots.map((_, n) => [e.content.photos[n], made.content.photos[n]]));
+      // The same person of a group reads both: it is still for them.
+      typedToo(
+        made.id,
+        followed(left, toDream(made, to), at),
+        (who(to) && who(to) === who(from) && String(left.fields.talkTo || '')) || NOBODY,
+      );
+    }
     dropSecret('page:' + id);
     for (const [n, s] of shots.entries()) keepPicture(to, made.content.photos[n], s.is as Bytes);
     return toDream(made, to);

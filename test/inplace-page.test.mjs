@@ -4,6 +4,7 @@ import { after, before, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import './keys.mjs';
 import { cdp, drag, page, PNG, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { center, glide, middle, touch } from './touch.mjs';
 import { buildUi } from './ui.mjs';
@@ -152,6 +153,29 @@ const cut = words =>
     `window.real ??= window.fetch; window.fetch = (u, o) => String(u).includes(${JSON.stringify(words)}) && o?.method !== 'GET' && o?.method ? Promise.reject(new TypeError('x')) : real(u, o)`,
   );
 
+test('the title has its size on each screen, and nothing moves as it is opened', { skip }, async () => {
+  for (const title of ['Un phare', 'Visiter les Pays-Bas à vélo', 'Traverser le Canada en train, de Halifax à Vancouver, sans se presser'])
+    for (const [width, height, font] of [
+      [375, 812, '24px'],
+      [820, 1180, '28px'],
+      [1180, 820, '28px'],
+    ]) {
+      await size(width, height);
+      const { id: of } = await call('POST', '/dreams', { title, category: 'travel', since: { kind: 'about', at: '1994' } });
+      await open(of);
+      const seen = await page(`await document.fonts.ready;
+        const tops = () => ['since', 'why'].map(k => q('[data-field=' + k + ']').getBoundingClientRect().top + scrollY);
+        const was = tops(), h1 = getComputedStyle(q('.dream h1')).fontSize, pens = [...document.querySelectorAll('.pen')].map(e => e.getBoundingClientRect());
+        q('[data-field=title] [data-edit]').click();
+        const box = await until(() => q('.inplace textarea'));
+        return { h1, box: getComputedStyle(box).fontSize, moved: Math.max(...tops().map((t, i) => Math.abs(t - was[i]))),
+          small: pens.filter(r => r.width < 44 || r.height < 44).length, wide: document.documentElement.scrollWidth > innerWidth }`);
+      const { moved, ...rest } = seen;
+      assert.deepEqual(rest, { h1: font, box: font, small: 0, wide: false }, `${title}, ${width}`);
+      assert.ok(moved < 0.5, `${title}, ${width}: moved by ${moved}`);
+    }
+});
+
 test('a title, by the mouse: typed in its own place, saved by Enter; « Undo » puts it back', { skip }, async () => {
   await size(1200, 850);
   await center(says('title'));
@@ -187,7 +211,7 @@ test('Escape gives back what was there; an empty title is not one', { skip }, as
   await pen('title');
   await put('title', '  ');
   await key('Enter');
-  await page("await until(() => q('.inplace .err'))");
+  await page("await until(() => q('.inplace .err:not(:empty)'))");
   assert.equal(await opened(), 'title');
   assert.equal((await now()).title, 'Un phare');
 });
@@ -484,7 +508,7 @@ test('« Save » in a locked category: the same, by a finger, the mouse and the 
       way,
       BOXES.filter(([name]) => ['why', 'due', 'since', 'odds'].includes(name)),
     );
-    assert.doesNotMatch(await stored(), /raison|pluie/);
+    nothingOf(['raison', 'pluie'], await stored());
   }
 });
 
@@ -602,7 +626,7 @@ test('replaced what another device put there, by what was there before, and refu
   await call('PUT', '/dreams/' + id, { title: 'Ailleurs' });
   await put('title', 'Ici');
   await key('Enter');
-  await page("await until(() => q('.inplace .err'))");
+  await page("await until(() => q('.inplace .err:not(:empty)'))");
   await put('title', 'Un phare');
   await page(`window.net ??= fetch; window.fetch = (u, o) => o?.method === 'PUT' ? Promise.resolve(new Response(JSON.stringify({ error: 'non' }), { status: 429 })) : net(u, o);
     q('.inplace [data-save]').click(); await wait(300)`);
@@ -817,7 +841,7 @@ test('a step of a dream come true, changed without a network and gone meanwhile:
   await pen('step:0');
   await put('step:0', 'Partir tôt');
   await key('Enter');
-  await page("await until(() => q('.inplace .err'))");
+  await page("await until(() => q('.inplace .err:not(:empty)'))");
   await done([{ text: 'Rester', done: true }]);
   await open();
   await toast('encore ici');
@@ -839,7 +863,7 @@ test('a step gone meanwhile, and the page drawn again at once: its words are not
       await pen('step:0');
       await put('step:0', 'Partir tôt');
       await steps(['Rester']);
-      await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+      await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)'))");
       await pen('title');
       await put('title', 'Un phare ' + (begun ? 'rouge' : 'blanc'));
       await page(`${at('title')}.querySelector('[data-save]').click(); await until(() => !q('.inplace')); await settled()`);
@@ -967,7 +991,7 @@ test('refused: the words stay, and why; sent again, they are saved', { skip }, a
   await cut('/dreams/');
   await pen('why');
   await put('why', 'à ne pas perdre');
-  await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)'))");
   assert.equal(await page("return q('.inplace textarea').value"), 'à ne pas perdre');
   assert.equal((await now()).why, WHY);
   // The page loaded again, without a network still.
@@ -1001,7 +1025,7 @@ test('changed on another device meanwhile: both are shown, and a button chooses;
   await call('PUT', '/dreams/' + id, { title: 'Ailleurs', why: 'Autre raison' });
   await put('title', 'Ici');
   await key('Enter');
-  await page("await until(() => q('.inplace .err'))");
+  await page("await until(() => q('.inplace .err:not(:empty)'))");
   assert.match(await page("return q('.inplace').textContent"), /Ailleurs/);
   assert.equal((await now()).title, 'Ailleurs');
   await page("q('.inplace [data-no]').click()");
@@ -1011,7 +1035,7 @@ test('changed on another device meanwhile: both are shown, and a button chooses;
   await call('PUT', '/dreams/' + id, { title: 'Encore ailleurs' });
   await put('title', 'Ici');
   await key('Enter');
-  await page("await until(() => q('.inplace .err')); q('.inplace [data-save]').click()");
+  await page("await until(() => q('.inplace .err:not(:empty)')); q('.inplace [data-save]').click()");
   await shut();
   assert.equal((await now()).title, 'Ici');
   await call('PUT', '/dreams/' + id, { url: 'https://exemple.test/autre' });
@@ -1095,7 +1119,7 @@ test('what can no longer be changed there stops nothing, and is not read as word
   await cut('/dreams/');
   await pen('due');
   await page(
-    "const i = q('.inplace input:not([type=radio])') ?? q('.inplace input'); q('#due').value = 'bientôt'; q('#due').dispatchEvent(new Event('input', { bubbles: true })); q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))",
+    "const i = q('.inplace input:not([type=radio])') ?? q('.inplace input'); q('#due').value = 'bientôt'; q('#due').dispatchEvent(new Event('input', { bubbles: true })); q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)'))",
   );
   await call('PUT', '/dreams/' + id, { status: 'done', doneOn: '2020' });
   await open();
@@ -1110,7 +1134,7 @@ test('who sees it, chosen but not saved, then changed elsewhere: said, and not w
   assert.equal((await now()).own.audience, 'private');
   await call('PUT', '/dreams/' + id, { audience: 'some', shares: [{ kind: 'member', id: 'm-fanny' }] });
   await open();
-  await page("await until(() => q('.inplace .err'))");
+  await page("await until(() => q('.inplace .err:not(:empty)'))");
   assert.match(await page("return q('.inplace [data-why]').textContent"), /Fanny/);
   assert.equal((await now()).own.audience, 'some');
 });
@@ -1144,10 +1168,10 @@ test('a locked dream: nothing in clear, and what is being typed as the garden cl
   await page(`${enter} entry('Secret').click(); await until(() => q('.dream'))`);
   await pen('why');
   await put('why', 'mots défendus');
-  assert.doesNotMatch(await stored(), /défendus|Secret/);
+  nothingOf(['défendus', 'Secret'], await stored());
   await page("q('[data-shut]').click(); await until(() => q('#gPass')); await settled()");
-  assert.doesNotMatch(await stored(), /défendus|Secret/);
-  assert.doesNotMatch(await page('return document.documentElement.outerHTML'), /défendus/);
+  nothingOf(['défendus', 'Secret'], await stored());
+  nothingOf('défendus', await page('return document.documentElement.outerHTML'));
   // The door gives back the page it was closed on.
   await page(
     `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('.dream') && (q('.inplace textarea')?.value === 'mots défendus' || ${says('why')}.textContent === 'mots défendus'))`,
@@ -1158,7 +1182,7 @@ test('a locked dream: nothing in clear, and what is being typed as the garden cl
   await page(`location.hash = 'c=garden'; await until(() => entry('Secret'))`);
   await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
   await page(`${enter} entry('Secret').click(); await until(() => ${says('why')}?.textContent === 'mots défendus')`);
-  assert.doesNotMatch(await stored(), /défendus|Secret/);
+  nothingOf(['défendus', 'Secret'], await stored());
 });
 
 test('into a locked category: asked first, and nothing of it stays in this browser', { skip }, async () => {
@@ -1180,7 +1204,7 @@ test('into a locked category: nothing else unsaved is left behind, nor typed mea
   await cut('/dreams/');
   await pen('why');
   await put('why', 'pas encore gardé');
-  await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  await page("q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)'))");
   await pen('category');
   await click(`${at('category')}.querySelector('[value=garden]').closest('label')`);
   await page(`await until(() => ${at('category')}.querySelector('.err'))`);
@@ -1195,7 +1219,7 @@ test('into a locked category: nothing else unsaved is left behind, nor typed mea
   );
   assert.equal(await now(), undefined);
   assert.equal(await page(`return ${says('why')}.textContent`), 'pas encore gardé');
-  assert.doesNotMatch(await stored(), /pas encore|phare/);
+  nothingOf(['pas encore', 'phare'], await stored());
 });
 
 test('left and come back to during that move: nothing can be typed there; a message begun stops it; « no » gives the keyboard back', {
@@ -1206,7 +1230,7 @@ test('left and come back to during that move: nothing can be typed there; a mess
   await page("type('#addNote textarea', 'un mot')");
   const lock = "q('.inplace [value=garden]').click();";
   await pen('category');
-  await page(`${lock} await until(() => q('.inplace .err')); q('.inplace [data-no]').click()`);
+  await page(`${lock} await until(() => q('.inplace .err:not(:empty)')); q('.inplace [data-no]').click()`);
   await page("type('#addNote textarea', '')");
   await pen('category');
   await page(`${lock} await until(() => !q('.inplace'))`);
@@ -1221,7 +1245,7 @@ test('left and come back to during that move: nothing can be typed there; a mess
 test('a choice saved just as the page was left asks nothing; Undo of a step leaves its twin alone', { skip }, async () => {
   await cut('/dreams/');
   await pen('status');
-  await page("q('.inplace [value=planned]').click(); await until(() => q('.inplace .err'))");
+  await page("q('.inplace [value=planned]').click(); await until(() => q('.inplace .err:not(:empty)'))");
   await call('PUT', '/dreams/' + id, {
     status: 'planned',
     steps: [
@@ -1255,7 +1279,7 @@ test('a step renamed, no answer, then its former name again: it has it back', { 
   await pen('step:0');
   await put('step:0', 'uno');
   await page(
-    "const f = window.fetch; window.fetch = async (u, o) => { await f(u, o); throw new TypeError('x'); }; q('.inplace [data-save]').click(); await until(() => q('.inplace .err')); window.fetch = f",
+    "const f = window.fetch; window.fetch = async (u, o) => { await f(u, o); throw new TypeError('x'); }; q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)')); window.fetch = f",
   );
   assert.equal((await now()).steps[0].text, 'uno');
   await put('step:0', 'un');
