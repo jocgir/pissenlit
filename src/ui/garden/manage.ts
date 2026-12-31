@@ -736,14 +736,38 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, pa
     there && !lost && state !== 'ended'
       ? `<button type="button" class="btn ghost" id="gInviteAgain">${h('garden.inviteAgain')}</button>`
       : ''
-  }<button type="button" class="btn ${state === 'ended' ? '' : 'ghost'}" id="gEnd">${h(state === 'ended' ? 'garden.endFinish' : waits ? 'garden.withdraw' : 'garden.end')}</button></div><p class="hint">${h('garden.endHint')}</p><p class="hint" id="gEnding" aria-live="polite"></p>`;
+  }<button type="button" class="btn ${state === 'ended' ? '' : 'ghost'}" id="gEnd">${h(state === 'ended' ? 'garden.endFinish' : waits ? 'garden.withdraw' : 'garden.end')}</button></div><p class="hint">${h('garden.endHint')}</p>${
+    there && !lost && state !== 'ended'
+      ? `<label class="chk mt"><input type="checkbox" id="gRanks" ${g.about.ranks ? 'checked' : ''}><span>${h('garden.ranks', { name })}<small>${h('garden.ranksHint')}</small></span></label>`
+      : ''
+  }<p class="hint" id="gEnding" aria-live="polite"></p>`;
   if ($('#gInviteAgain'))
     $('#gInviteAgain').onclick = e => {
       if (state === 'open' && !confirm(tx('garden.inviteAgainAsk', { name }))) return;
       void inviteNow(g, host, e.currentTarget as HTMLButtonElement, partner ? { member: u.member } : { again: true }, name, byMail);
     };
+  const ranks = $<HTMLInputElement>('#gRanks');
+  if (ranks)
+    ranks.onchange = () => {
+      const to = ranks.checked ? 'shown' : null;
+      ranks.disabled = true;
+      void attempt(null, async () => {
+        try {
+          // For this person: if the key changed since, it is someone else's.
+          await g.describe({ ranks: to }, gen);
+        } catch (e) {
+          if (host.isConnected) await guest(g).catch(() => {});
+          throw e;
+        } finally {
+          ranks.checked = !!g.about.ranks;
+          ranks.disabled = false;
+          if (ranks.isConnected && document.activeElement === document.body) ranks.focus();
+        }
+      });
+    };
   $('#gEnd').onclick = e => {
     if (state === 'open' && !confirm(tx('garden.endAsk', { name }))) return;
+    if (ranks) ranks.disabled = true;
     void attempt(e.currentTarget as HTMLButtonElement, async () => {
       try {
         await g.endAccess((n, total) => {

@@ -37,6 +37,8 @@ export interface ShareView extends ShareTarget {
   name: string;
   group: string;
   journal: boolean;
+  /** Of the list: whether it lets my priorities be seen. */
+  ranks: boolean;
   /** A guest who has not accepted yet, and sees nothing until then: until when it waits. `name` is then the address. */
   waiting?: string;
 }
@@ -48,6 +50,8 @@ export type JournalInput = 'keep' | { notes: string[] };
 /** A share as it is sent. Without `journal`, the journal is private: a page from before says nothing of it. */
 export interface ShareInput extends ShareTarget {
   journal?: JournalInput;
+  /** Of the list: whether they see my priorities. Not said, it stays as it is: a page that is late changes nothing. */
+  ranks?: boolean;
 }
 /** GET /api/guests: whom I invited by an address, by that address while it waits, then by the name they go by. */
 export interface GuestView {
@@ -180,6 +184,8 @@ export interface Dream {
   created: string;
   /** For someone else: how likely it is, only when its owner shows it. */
   odds?: Odds;
+  /** For someone else: its position among the owner's priorities, in its category and among those they see, when they are shown. */
+  place?: number;
   /** For someone else: the notes of the journal its owner lets them read, if any. */
   journal?: JournalNote[];
   /** Someone else's message there that I have not seen. */

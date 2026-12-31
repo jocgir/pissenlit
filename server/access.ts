@@ -43,6 +43,8 @@ export interface ShareRow {
 /** A share as asked for. `journal`: null for a journal kept private; `keep`: as it is now, never turned on by it. */
 interface ShareWanted extends ShareRow {
   journal: JournalInput | null;
+  /** Whether they see the priorities; undefined: as it is now. */
+  ranks?: boolean;
 }
 /** Where someone stands in Potluck: their groups, their member rows, and every id a share may name for them, as a guest too. */
 export interface Reach {
@@ -163,12 +165,14 @@ function journalWanted(x: unknown): JournalInput | null {
   return Array.isArray(notes) && notes.every(n => typeof n === 'string') ? { notes } : fail(400, 'share.bad');
 }
 /** The shares a request asks for, each once; not yet whether one may share with them. */
-export function sharesAsked(raw: unknown): { kind: ShareKind; id: string; journal: JournalInput | null }[] {
+type Asked = { kind: ShareKind; id: string; journal: JournalInput | null; ranks?: boolean };
+export function sharesAsked(raw: unknown): Asked[] {
   if (!Array.isArray(raw) || raw.length > LIMITS.shares) return fail(400, 'share.bad');
-  const out = new Map<string, { kind: ShareKind; id: string; journal: JournalInput | null }>();
+  const out = new Map<string, Asked>();
   for (const x of raw as (Partial<ShareInput> | null)[]) {
     if (!x || typeof x.id !== 'string' || !x.id || !KINDS.includes(x.kind as ShareKind)) return fail(400, 'share.bad');
-    out.set(x.id, { kind: x.kind as ShareKind, id: x.id, journal: journalWanted(x.journal) });
+    if (x.ranks !== undefined && typeof x.ranks !== 'boolean') return fail(400, 'share.bad');
+    out.set(x.id, { kind: x.kind as ShareKind, id: x.id, journal: journalWanted(x.journal), ranks: x.ranks });
   }
   return [...out.values()];
 }
@@ -217,8 +221,8 @@ export async function chosenShares(env: Env, me: Account, dreamId: string, raw: 
     groups = await targetsOfMine(env, me, new Map(asked.map(x => [x.id, x.kind])));
   // « As it is » was said of another journal than the one they read now, which may have more notes opened.
   if (read.some(x => x.journal === 'keep' && became.has(x.id) && !read.some(y => y.id === became.get(x.id)))) fail(409, 'share.changed');
-  return asked.flatMap(({ kind, id, journal }) =>
-    groups.has(id) ? [{ dream_id: dreamId, kind: written(kind), target: id, group_id: groups.get(id)!, journal }] : [],
+  return asked.flatMap(({ kind, id, journal, ranks }) =>
+    groups.has(id) ? [{ dream_id: dreamId, kind: written(kind), target: id, group_id: groups.get(id)!, journal, ranks }] : [],
   );
 }
 /**
@@ -248,6 +252,19 @@ export function shareStmts(env: Env, owner: string, dreamId: string, rows: Share
         s.group_id,
       ),
     ),
+    // The priorities are the list's: a dream shared by itself has no choice of its own.
+    ...[true, false].flatMap(on => {
+      const said = dreamId ? [] : rows.filter(s => s.ranks === on);
+      return said.length
+        ? [
+            env.DB.prepare(`UPDATE dream_shares SET ranks=? WHERE owner=? AND dream_id='' AND target ${inJson}`).bind(
+              Number(on),
+              owner,
+              targets(said),
+            ),
+          ]
+        : [];
+    }),
     ...(fresh.length
       ? [
           env.DB.prepare(`UPDATE dream_shares SET journal=1 WHERE owner=? AND dream_id=? AND target ${inJson}`).bind(
@@ -273,9 +290,9 @@ export function shareStmts(env: Env, owner: string, dreamId: string, rows: Share
 /** An owner's shares with their names, by dream ('' for the list). One that no longer reaches anyone is left out. */
 export async function shareViews(env: Env, owner: string, lang: Lang): Promise<Map<string, ShareView[]>> {
   const rows = (
-    await env.DB.prepare('SELECT dream_id, kind, target, group_id, journal FROM dream_shares WHERE owner=?')
+    await env.DB.prepare('SELECT dream_id, kind, target, group_id, journal, ranks FROM dream_shares WHERE owner=?')
       .bind(owner)
-      .all<ShareRow & { journal: number }>()
+      .all<ShareRow & { journal: number; ranks: number }>()
   ).results;
   const out = new Map<string, ShareView[]>();
   if (!rows.length || !env.PL) return out;
@@ -289,11 +306,15 @@ export async function shareViews(env: Env, owner: string, lang: Lang): Promise<M
     guests = rows.some(r => r.target.startsWith(GUEST)) ? await guestsOf(env, owner) : new Map<string, GuestView>();
   for (const r of rows) {
     const guest = guests.get(r.target);
-    if (guest) out.set(r.dream_id, [...(out.get(r.dream_id) ?? []), { kind: 'guest', group: '', journal: !!r.journal, ...guest }]);
+    if (guest)
+      out.set(r.dream_id, [...(out.get(r.dream_id) ?? []), { kind: 'guest', group: '', journal: !!r.journal, ranks: !!r.ranks, ...guest }]);
     const name = names.get(r.target),
       group = names.get(r.group_id);
     if (name && group)
-      out.set(r.dream_id, [...(out.get(r.dream_id) ?? []), { kind: r.kind, id: r.target, name, group, journal: !!r.journal }]);
+      out.set(r.dream_id, [
+        ...(out.get(r.dream_id) ?? []),
+        { kind: r.kind, id: r.target, name, group, journal: !!r.journal, ranks: !!r.ranks },
+      ]);
   }
   for (const l of out.values()) l.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind) || cmp(a.name, b.name));
   return out;
@@ -327,6 +348,12 @@ export async function partnersOf(env: Env, me: Account): Promise<PartnerView[]> 
   }
   return [...out.values()];
 }
+
+/** Whether someone with these targets sees an owner's priorities: a share of the list says so. */
+export const seesRanks = async (env: Env, owner: string, targets: string[]): Promise<boolean> =>
+  !!(await env.DB.prepare(`SELECT 1 FROM dream_shares WHERE owner=? AND dream_id='' AND ranks=1 AND target ${inJson}`)
+    .bind(owner, JSON.stringify(targets))
+    .first());
 
 /** GET /api/share-options: my groups, each with its families and its active people (me apart), for the picker. */
 export async function shareOptions(env: Env, me: Account, lang: Lang): Promise<ShareGroup[]> {

@@ -12,7 +12,9 @@ import {
   isWhen,
   lastRank,
   LIMITS,
+  compareRanks,
   placeBeside,
+  placeIn,
   rankOf,
   readDue,
   readSince,
@@ -40,6 +42,7 @@ import {
   reach,
   reachOfMember,
   readersStmt,
+  seesRanks,
   sharedNotes,
   shareOptions,
   shareStmts,
@@ -244,6 +247,19 @@ export async function saveLink(env: Env, req: Request, b: Body): Promise<Respons
   await env.DB.prepare('UPDATE dream_lists SET link=? WHERE owner=?').bind(link, me.id).run();
   return json({ link });
 }
+/**
+ * My priorities as someone else sees them: each dream's position in its category, among those that they see and that are still
+ * to come. Never the rank itself, whose gaps would tell of the others.
+ */
+function setPlaces(rows: DreamRow[], dreams: Dream[], categories: ListView['categories']): void {
+  const ranks = new Map(rows.map(d => [d.id, rankOf(d)])),
+    count = new Map<string, number>();
+  for (const d of dreams.filter(toCome).sort((a, b) => compareRanks(ranks.get(a.id)!, ranks.get(b.id)!))) {
+    const c = placeIn(categories, d);
+    d.place = (count.get(c) ?? 0) + 1;
+    count.set(c, d.place);
+  }
+}
 /** Whose eyes a list is seen with: someone with these targets, or whoever has its secret link, at `base`. */
 type Eyes = { targets: string[] } | { base?: string };
 /** What someone else sees of a list: its dreams, their photos and the times they came true, their journal if it is shared with them, and the categories they are in. */
@@ -265,7 +281,9 @@ async function seen(env: Env, list: ListRow, eyes: Eyes): Promise<ListView> {
       const journal = notes.get(d.id);
       return { ...view(d, own, photos.get(d.id), times.get(d.id)), ...(targets ? told(d) : {}), ...(journal ? { journal } : {}) };
     });
-  return { name: list.name, dreams, categories: seenCategories(allCategories(list, own), dreams) };
+  const categories = seenCategories(allCategories(list, own), dreams);
+  if (targets && (await seesRanks(env, owner, targets))) setPlaces(rows.results, dreams, categories);
+  return { name: list.name, dreams, categories };
 }
 /** GET /api/list/as/:member (« link » for the secret link): my list as that person sees it. */
 export async function listAs(env: Env, req: Request, who: string): Promise<Response> {

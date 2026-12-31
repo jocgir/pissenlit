@@ -1789,6 +1789,95 @@ test('how likely a dream is, shown to a guest: only then, and the server cannot 
   await r.drop(a);
 });
 
+test('« Show my priorities » in a locked category: positions for its guest, and the server cannot tell', async () => {
+  const r = await Ring.open(await open()),
+    a = await r.add({ name: 'En ordre' });
+  for (const t of ['Un', 'Deux', 'Trois', 'Quatre']) await a.save(null, 0, content(t), []);
+  const id = t => [...a.entries.values(), ...a.bin.values()].find(e => e.content.title === t).id,
+    put = (t, more) => a.save(id(t), a.entries.get(id(t)).version, { ...a.entries.get(id(t)).content, ...more }, []);
+  const given = await a.invite({ member: 'm-fanny' }),
+    f = await acceptInvite(
+      F,
+      device(),
+      (await readGardens(F)).others.find(o => o.id === a.id),
+      given,
+      FANNY,
+    ),
+    size = () => app.sql('DB', `SELECT length(idx) n FROM dream_gardens WHERE id='${a.id}'`)[0].n,
+    entries = () => app.sql('DB', `SELECT id, version, updated FROM dream_garden_entries WHERE garden='${a.id}' ORDER BY id`),
+    seen = async () => {
+      await f.load();
+      return Object.fromEntries([...f.entries.values()].map(e => [e.content.title, f.placeOf(e.id)]));
+    },
+    none = { Un: undefined, Deux: undefined, Trois: undefined, Quatre: undefined };
+  await put('Un', { rank: 'a' });
+  await put('Deux', { rank: 'd' });
+  await put('Trois', { rank: 'b' });
+  await put('Quatre', { rank: 'c' });
+  assert.deepEqual(await seen(), none, 'off at the start');
+  const was = size(),
+    before = entries();
+  await a.describe({ ranks: 'shown' });
+  assert.deepEqual(await seen(), { Un: 1, Trois: 2, Quatre: 3, Deux: 4 });
+  assert.deepEqual([size(), entries()], [was, before], 'as long, and no entry written again');
+  assert.equal(f.about.ranks, undefined, 'the choice itself is for its owner');
+  assert.ok([...f.entries.values()].every(e => e.content.rank === undefined));
+  // One that moves, comes true, goes to the bin or comes back leaves no gap.
+  await put('Deux', { rank: '0' });
+  await put('Un', { status: 'done', doneOn: '2025-01-01' });
+  assert.deepEqual(await seen(), { Deux: 1, Trois: 2, Quatre: 3, Un: undefined });
+  await a.remove(id('Trois'), a.entries.get(id('Trois')).version);
+  assert.deepEqual(await seen(), { Deux: 1, Quatre: 2, Un: undefined });
+  await a.restore(id('Trois'));
+  await put('Un', { again: true });
+  assert.deepEqual(await seen(), { Deux: 1, Un: 2, Trois: 3, Quatre: 4 });
+  // Read again from the server, by its owner.
+  const back = (await Ring.open(await open())).others.find(g => g.id === a.id);
+  assert.deepEqual([back.about.ranks, back.placeOf(id('Trois'))], ['shown', 3]);
+  assert.equal(back.bin.size, 0);
+  assert.deepEqual(back.wrong, { lost: [], index: false, older: false });
+  // Neither to the next person, unless it is said again.
+  await a.endAccess();
+  assert.deepEqual([a.about.ranks, a.name, a.placeOf(id('Deux'))], [undefined, 'En ordre', undefined]);
+  assert.deepEqual([...a.entries.values()].map(e => e.content.rank).sort(), ['0', 'a', 'b', 'c'], 'its owner keeps the order');
+  const code = await a.invite({ member: 'm-fanny' });
+  let g = await acceptInvite(
+    F,
+    device(),
+    (await readGardens(F)).others.find(o => o.id === a.id),
+    code,
+    FANNY,
+  );
+  assert.ok([...g.entries.keys()].every(x => g.placeOf(x) === undefined));
+  // Chosen for the person before: on a page read then, or behind the change of key on this one.
+  await assert.rejects(a.describe({ ranks: 'shown' }, a.gen - 1), e => e.code === 'garden.changed');
+  const late = (await Ring.open(await open())).others.find(x => x.id === a.id),
+    then = late.gen;
+  await a.endAccess();
+  await assert.rejects(late.describe({ ranks: 'shown' }, then), e => e.code === 'garden.changed');
+  const ending = a.endAccess().catch(e => e),
+    queued = a.describe({ ranks: 'shown' }, a.gen).catch(e => e);
+  await ending;
+  assert.equal((await queued)?.code, 'garden.changed');
+  await a.load();
+  assert.equal(a.about.ranks, undefined);
+  const third = await a.invite({ member: 'm-fanny' });
+  g = await acceptInvite(
+    F,
+    device(),
+    (await readGardens(F)).others.find(o => o.id === a.id),
+    third,
+    FANNY,
+  );
+  await a.describe({ ranks: 'shown' }, a.gen);
+  await a.describe({ ranks: null });
+  await g.load();
+  assert.ok([...g.entries.keys()].every(x => g.placeOf(x) === undefined));
+  assert.equal(size(), was);
+  await a.endAccess();
+  await r.drop(a);
+});
+
 test('put elsewhere among the priorities since a backup, a dream does not come back beside itself', async () => {
   const r = await Ring.open(await open()),
     a = await r.add({ name: 'À ranger' });

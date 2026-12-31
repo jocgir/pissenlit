@@ -72,6 +72,7 @@ export const together = (list: ListView): Dream[] => list.dreams.filter(d => !d.
 export const placeOf = (id: string, { created, rank }: Content): string => rankOf({ id, created, rank });
 export function toDream({ id, content: c }: Entry, g: Garden): Dream {
   seen.add(id);
+  const place = g.placeOf(id);
   const photos = (memory: boolean, time?: string): Photo[] =>
     c.photos
       .filter(p => c.memoryPhotos.includes(p) === memory && c.timed?.[p] === time)
@@ -114,9 +115,7 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
             rank: placeOf(id, c),
           },
         }
-      : toldOf(c)
-        ? { odds: toldOf(c) }
-        : {}),
+      : { ...(toldOf(c) ? { odds: toldOf(c) } : {}), ...(place ? { place } : {}) }),
   };
 }
 const oldest = (ds: Dream[]): Dream[] =>

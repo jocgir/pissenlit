@@ -41,7 +41,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 - **Mes priorités** : dans une catégorie, on met ses rêves en ordre par leur poignée, ou avec des boutons au clavier; sur « Tous
   mes rêves », les priorités de chaque catégorie se suivent. Un nouveau rêve, un rêve déplacé ou repris de la corbeille va à la
   fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre est pour
-  le propriétaire seul, toujours : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent rien.
+  le propriétaire seul, sauf s'il choisit « Montrer mes priorités », éteint au départ : par personne ou groupe avec qui la liste
+  est partagée, et par catégorie verrouillée. On reçoit alors la position de chaque rêve parmi ceux qu'on voit (1, 2, 3…), jamais
+  le rang enregistré, qui laisserait deviner les autres. Ni le lien secret ni la copie en texte n'en disent rien.
 - **Les chances d'un rêve de se réaliser**, si on le souhaite : un niveau de 1 à 5, sur sa page et dans le formulaire, dit avec
   les mots et les images d'un thème choisi pour chaque rêve (Simple, Pissenlit, Météo, Ce qu'il faut). Changer de thème garde le
   niveau. Il filtre l'accueil et « Tous mes rêves », et trie cette dernière page. Les réglages disent de quel thème part un rêve
@@ -237,7 +239,8 @@ WebCrypto, avant d'être envoyé.
     l'administre, peuvent le savoir.
   - Le journal, les priorités et les chances d'un rêve sont chiffrés à part, par la clé maîtresse : elle ne les reçoit pas. Quand
     le propriétaire montre les chances d'un rêve, elles seules partent avec lui, dans un champ toujours présent et toujours de même
-    longueur : ni le serveur ni la taille ne le révèlent. Elle pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
+    longueur : ni le serveur ni la taille ne le révèlent. De même, quand il montre ses priorités, la position de chaque rêve est dans
+    l'index chiffré, toujours en quatre signes, blancs quand rien n'est montré; ce choix s'éteint avec l'accès. Elle pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
     puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a été lu ou copié.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce

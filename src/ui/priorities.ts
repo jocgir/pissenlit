@@ -1,11 +1,12 @@
 // My priorities: the dreams of a category in the order I put them in, by their handle (order.ts) or with buttons. Only the one that
-// moves is saved, beside the one it was put next to (shared/dream.ts). For me alone: nobody I share with sees this order.
+// moves is saved, beside the one it was put next to (shared/dream.ts). Only I put them in order; those I
+// show it to (order-shown.ts) get each dream's position.
 import type { Dream } from '../../shared/api.ts';
 import { compareRanks, placeBeside, toCome, type PlaceInput } from '../../shared/dream.ts';
-import { $, $$, oops } from './dom.ts';
+import { $, $$, esc, oops } from './dom.ts';
 import { onClose } from './garden/open.ts';
 import { Changed } from './garden/source.ts';
-import { h, tx } from './lang.ts';
+import { tx } from './lang.ts';
 import { redraw } from './nav.ts';
 import { free, GRIP, moves, orderable, orderHint } from './order.ts';
 import { inTurn } from './steps.ts';
@@ -25,7 +26,10 @@ onClose(() => {
 });
 const rank = (d: Dream): string => moving.get(d.id) ?? d.own!.rank;
 /** Those still to come, by my priorities. */
-export const prioritized = (ds: Dream[]): Dream[] => ds.filter(toCome).sort((a, b) => compareRanks(rank(a), rank(b)));
+export const prioritized = (ds: Dream[]): Dream[] =>
+  ds.filter(toCome).sort((a, b) => (a.own && b.own ? compareRanks(rank(a), rank(b)) : (a.place ?? 1e6) - (b.place ?? 1e6)));
+/** Whether there is such an order here: always in my own list, elsewhere only when its owner shows it. */
+export const hasOrder = (own: boolean, ds: Dream[]): boolean => own || ds.some(d => d.place);
 /** Those that came true: they have left the priorities, and keep their place for when they are to do again. */
 export const fulfilled = (ds: Dream[]): Dream[] => ds.filter(d => !toCome(d));
 
@@ -38,8 +42,9 @@ export const priorityHandle = (d: Dream, i: number, n: number): string =>
         { what: 'down', id: '', label: '↓', says: tx('cat.down', { name: d.title }), off: i === n - 1 },
       ])}`;
 /** What is said above, and what a screen reader is told of a move. */
-export const priorityHint = (): string =>
-  `<p class="hint">${orderHint()} ${h('order.mineHint')}</p><p class="unseen" id="moved" role="status"></p>`;
+/** `seen`: who else sees this order (order-shown.ts). */
+export const priorityHint = (seen: string): string =>
+  `<p class="hint">${orderHint()} ${esc(seen)}</p><p class="unseen" id="moved" role="status"></p>`;
 
 /** Lets the lists in `host` be put in order. `moved`: at each move; `draw`: shows them again, as they are saved. */
 export function bindPriorities(host: HTMLElement, ds: Dream[], moved: () => void, draw: () => void): void {

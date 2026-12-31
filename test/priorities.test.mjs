@@ -245,3 +245,42 @@ test('shown to those who see the dream, only once its owner says so: the level a
   await change('B', { oddsShown: true, audience: 'private' });
   assert.equal(await from('fan', '/shared/' + id, 'B'), undefined);
 });
+
+test('« Show my priorities », per share of the list: positions among the dreams seen, in each category, and nothing of the others', async () => {
+  const c = await ok('jules', 'POST', '/categories', { name: 'Ordre', drawing: 'fjord' }),
+    [{ id }] = await ok('fan', 'GET', '/shared'),
+    { shares } = (await ok('jules', 'GET', '/list')).own,
+    asked = more => shares.map(({ kind, id }) => ({ kind, id, ...(id === 'm-fan' ? more : {}) })),
+    save = more => ok('jules', 'PUT', '/list', { shares: asked(more) }),
+    places = l => Object.fromEntries(l.dreams.filter(d => d.custom?.id === c.id).map(d => [d.title, d.place]));
+  for (const t of ['P1', 'P2', 'P3', 'P4']) await plant(t, c.id);
+  await place('P4', 'before', 'P1');
+  await change('P1', { audience: 'private' });
+  await change('P2', { status: 'done', doneOn: '2025-01-01' });
+  const none = { P2: undefined, P3: undefined, P4: undefined },
+    seen = () => ok('fan', 'GET', '/shared/' + id);
+  assert.deepEqual(places(await seen()), none, 'off at the start');
+  await save({ ranks: true });
+  // P1, that she does not see, leaves no gap; P2 came true.
+  assert.deepEqual(places(await seen()), { P2: undefined, P3: 2, P4: 1 });
+  assert.deepEqual(await ok('jules', 'GET', '/list/as/m-fan'), { ...(await seen()) }, 'and « See as… » says the same');
+  assert.doesNotMatch(JSON.stringify(await seen()), /rank/);
+  // One shared with her by itself is among them; and it counts in its own category only.
+  await change('P1', { audience: 'some', shares: [{ kind: 'member', id: 'm-fan' }] });
+  assert.deepEqual(places(await seen()), { P1: 2, P2: undefined, P3: 3, P4: 1 });
+  // Each share has its own, and the secret link none.
+  for (const l of [await ok('lea', 'GET', '/shared/' + id), await ok('jules', 'GET', '/list/as/link')])
+    assert.ok(l.dreams.length && l.dreams.every(d => !('place' in d)));
+  // A page from before, or one that is late, says nothing of it: it stays.
+  await save({});
+  assert.equal(places(await seen()).P4, 1);
+  assert.equal((await ok('jules', 'GET', '/list')).own.shares.find(s => s.id === 'm-fan').ranks, true);
+  await no(400, 'share.bad', 'jules', 'PUT', '/list', { shares: asked({ ranks: 'yes' }) });
+  await save({ ranks: false });
+  assert.deepEqual(places(await seen()), { P1: undefined, ...none });
+  // Taken out of the shares and put back: off again.
+  await save({ ranks: true });
+  await ok('jules', 'PUT', '/list', { shares: asked({}).filter(s => s.id !== 'm-fan') });
+  await save({});
+  assert.deepEqual(places(await seen()), { P1: undefined, ...none });
+});
