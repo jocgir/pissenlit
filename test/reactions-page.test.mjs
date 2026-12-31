@@ -344,3 +344,53 @@ test('nothing goes past the screen of a small phone, in any language', { skip },
     assert.ok((await page('return document.documentElement.scrollWidth - innerWidth')) <= 0, lang);
   }
 });
+
+test('a box edited in place and the row leave each other alone: both are saved, and Escape is for the row first', { skip }, async () => {
+  await plant('Boîtes', { audience: 'list', note: 'Première note' });
+  await say('Boîtes', 'Bravo');
+  const tap = async on => {
+    await center(on);
+    await touch('touchStart', await middle(on));
+    await touch('touchEnd');
+  };
+  const field = k => `[...document.querySelectorAll('[data-field]')].find(e => e.dataset.field.startsWith('${k}'))`;
+  const edit = k => page(`${field(k)}.querySelector('[data-edit]').click(); await until(() => ${field(k)}.querySelector('.inplace'))`);
+  const mine = async () => (await call('GET', '/list')).dreams.find(d => d.id === D.Boîtes);
+  const face = "q('#talk .said .react')";
+  const choose = async e => {
+    await page("await until(() => q('.reacting'))");
+    await tap(`q('.reacting [data-emoji="${e}"]')`);
+    await page("await until(() => !q('.reacting')); await settled()");
+  };
+  const words = `const t = q('.inplace textarea'); t.value = `,
+    typed = `; t.dispatchEvent(new Event('input', { bubbles: true }))`;
+  await visit(`${site}/#d=${D.Boîtes}`, '#talk .said .react');
+  // A text changed, then the row: it is saved, and the row is there to choose from.
+  await edit('why');
+  await page(`${words}'Pour voir'${typed}`);
+  await tap(face);
+  await page("await until(() => !q('.inplace')); await settled()");
+  assert.equal((await mine()).why, 'Pour voir');
+  await choose('🙋');
+  assert.deepEqual(rows('Boîtes'), ['acc-jules 🙋']);
+  // Who sees it, changed: it stays as it was, behind the row too.
+  await edit('seen');
+  await page("const r = q('.inplace [value=private]'); r.focus(); r.click()");
+  await tap(face);
+  await page("await until(() => q('.reacting'))");
+  await key('Escape');
+  await page("await until(() => !q('.reacting'))");
+  assert.equal(await page("return !!q('.inplace [value=private]:checked')"), true);
+  await tap(face);
+  await choose('❤️');
+  assert.deepEqual(rows('Boîtes'), ['acc-jules ❤️']);
+  assert.equal(await page("return !!q('.inplace [value=private]:checked')"), true);
+  assert.equal((await mine()).own.audience, 'list');
+  // Unchanged, a touch on the row's button closes it; the row open, a touch on a pencil closes the row and opens the box.
+  await page("q('.inplace [data-no]').click()");
+  await edit('seen');
+  await tap(face);
+  await page("await until(() => !q('.inplace') && q('.reacting'))");
+  await tap(`${field('why')}.querySelector('[data-edit]')`);
+  await page("await until(() => q('.inplace textarea') && !q('.reacting'))");
+});
