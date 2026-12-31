@@ -6,7 +6,7 @@ import { $, $$, app, esc } from './dom.ts';
 import { api } from './api.ts';
 import { hideEmpty, hidesEmpty, shownCategories, tilePhotos } from './categories.ts';
 import { countSeeds, dandelion, nameSeeds, openDandelion, smallDandelion, welcomeDandelion } from './dandelion.ts';
-import { gardenLinks, gardenNotes, guestGardens } from './garden/extras.ts';
+import { asGuests, gardenLinks, gardenNotes, guestGardens, guestNotes } from './garden/extras.ts';
 import { mine, ofCat, onClose, theirs } from './garden/open.ts';
 import { asTheyOpen, dreamNow, inGarden, together } from './garden/source.ts';
 import { bindInbox, inbox } from './inbox.ts';
@@ -21,7 +21,7 @@ import { follow } from './trail.ts';
 import { firstPhotos, rotateTiles } from './rotate.ts';
 import { drawing, LOCK, scenesOf } from './scenes.ts';
 import { getSession, known, loginUrl, navLinks, needSession } from './session.ts';
-import { href, see, shareGroups, type Place } from './store.ts';
+import { aboutGarden, asOf, asSomeone, href, see, shareGroups, type Place } from './store.ts';
 import { unreadDot } from './talk.ts';
 import {
   appName,
@@ -69,11 +69,13 @@ function setMineFirst(on: boolean): void {
   } catch {}
 }
 
-/** The bar that says whose eyes these are, on « See as… ». */
-async function asBar(p: Place): Promise<string> {
+/** Whose eyes these are, on « See as… », by name. */
+const seenAs = async (p: Place): Promise<string> =>
+  asSomeone(p) ? ((await shareGroups()).flatMap(g => g.members).find(m => m.id === p.id)?.name ?? '?') : '';
+/** The bar that says it. */
+function asBar(p: Place, who: string): string {
   if (p.kind !== 'as') return '';
-  const who = p.id === 'link' ? null : (await shareGroups()).flatMap(g => g.members).find(m => m.id === p.id);
-  return `<div class="seeing"><div class="wrap row between"><span>${p.id === 'link' ? h('view.asLink') : h('view.as', { name: who?.name ?? '?' })}</span><a href="#share">${h('view.back')}</a></div></div>`;
+  return `<div class="seeing"><div class="wrap row between"><span>${p.id === 'link' ? h('view.asLink') : h('view.as', { name: who })}</span><a href="#share">${h('view.back')}</a></div></div>`;
 }
 /**
  * The frame of a list's page, or undefined when there is nothing to draw: signed out (sent to sign in), refused, or the
@@ -82,7 +84,7 @@ async function asBar(p: Place): Promise<string> {
 export async function open(
   p: Place,
   read: (p: Place) => Promise<ListView> = see,
-): Promise<{ list: ListView; bar: string; nav: string } | undefined> {
+): Promise<{ list: ListView; bar: string; nav: string; who: string } | undefined> {
   const here = location.hash;
   const s = p.kind === 'link' ? await getSession() : await needSession();
   if (!s || s === 'away') return;
@@ -92,8 +94,11 @@ export async function open(
       : navLinks(s, p.kind === 'mine' ? 'list' : p.kind === 'list' || p.kind === 'garden' ? 'shared' : p.kind === 'as' ? 'share' : '');
   try {
     const list = await read(p),
-      bar = await asBar(p);
-    return here === location.hash ? { list, bar, nav } : undefined;
+      who = await seenAs(p);
+    if (here !== location.hash) return;
+    // Closed while it was read: its door.
+    if (p.kind === 'as' && p.of && !mine()) return void redraw();
+    return { list, bar: asBar(p, who), nav, who };
   } catch (e) {
     if (here !== location.hash) return;
     // Closed while it was read: its door.
@@ -287,9 +292,16 @@ export async function viewList(p: Place): Promise<void> {
       return;
     }
   }
-  const o = await open(p);
+  let about: Promise<void> | undefined;
+  const o = await open(p, async x => {
+    const list = see(x);
+    if (!asSomeone(x)) return list;
+    about = aboutGarden(x);
+    // Closed, there is only a line to add: the list hardly waits for it.
+    return (await Promise.all([list, mine() ? about : Promise.race([about, list.then(() => new Promise(r => setTimeout(r, 300)))])]))[0];
+  });
   if (!o) return;
-  const { list, bar, nav } = o,
+  const { list, bar, nav, who } = o,
     ds = together(list),
     { waiting, gone, back } = countSeeds(ds),
     toDream = (id: string): string => href(p, 'd', id),
@@ -306,7 +318,7 @@ export async function viewList(p: Place): Promise<void> {
         ? `<div class="row"><a class="btn" href="#new">${h('home.addDream')}</a><a class="btn line" href="#import">${h('home.addLink')}</a></div>`
         : ''
     }${ds.length ? `<p class="tip" id="tip">${h('home.touch')}</p>` : ''}</div>${dandelion(ds, toDream)}${ds.length ? smallDandelion(ds) : ''}</div>`,
-  )}${bar}<main class="wrap" ${p.kind === 'mine' && mine() ? 'data-garden' : ''}>${p.kind === 'mine' ? inbox(list) : ''}
+  )}${bar}<main class="wrap" ${(p.kind === 'mine' || asSomeone(p)) && mine() ? 'data-garden' : ''}>${p.kind === 'mine' ? inbox(list) : ''}${asSomeone(p) ? '<section id="apart"></section>' : ''}
   ${
     ds.length
       ? `${searchBar(list)}<p class="home-ways"><a class="to-all" href="${href(p, 'all')}">${seeAll(p)}</a>${p.kind === 'mine' ? `<a class="to-who" href="#who">${h('sees.title')}</a>` : ''}</p>`
@@ -315,6 +327,18 @@ export async function viewList(p: Place): Promise<void> {
   const host = $('#results');
   drawResults(host, list, p);
   bindInbox(list);
+  if (asSomeone(p)) {
+    const apart = $('#apart');
+    asGuests(apart, p, who, list);
+    if (!mine() && !apart.firstChild)
+      void about?.then(() => {
+        // Another page, or the garden opened since.
+        if (!apart.isConnected || mine()) return;
+        // Come late, it is said after the list: nothing that is being read moves.
+        host.after(apart);
+        asGuests(apart, p, who, list);
+      });
+  }
   if (p.kind === 'mine' && mine())
     void asTheyOpen(() =>
       inPlace(host, () => {
@@ -338,7 +362,8 @@ onClose(() => {
   if (!$('#q') || $('main[data-garden]')) forgetSearch();
 });
 
-export async function viewCategory(p: Place, c: string): Promise<void> {
+export async function viewCategory(at: Place, c: string): Promise<void> {
+  const p = asOf(at, { category: c });
   const o = await open(p);
   if (!o) return;
   const { categories } = o.list;
@@ -351,13 +376,15 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
   // Closed while it was read: its door.
   if (secret && !g) return void redraw();
   const name = nameIn(o.list, c),
-    guest = p.kind === 'garden';
+    guest = p.kind === 'garden',
+    /** One of mine as its guest reads it: without what is mine to do there. */
+    seen = p.kind === 'as';
   if (secret) document.title = tx('layout.appName');
   else pageTitle(name);
-  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${guest ? '#shared' : href(p)}">‹ ${h(guest ? 'shared.title' : 'home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1><div class="row">${g ? gardenLinks(g) : ''}${
+  app.innerHTML = `${top(o.nav)}${o.bar}<main class="wrap" ${secret ? 'data-garden' : ''}><p><a href="${guest ? '#shared' : href(p)}">‹ ${h(guest ? 'shared.title' : 'home.categories')}</a></p><div class="row between head"><h1>${esc(name)}</h1><div class="row">${g && !seen ? gardenLinks(g) : ''}${
     p.kind === 'mine' ? `<a class="btn" href="#new&c=${encodeURIComponent(c)}">${h('home.addDream')}</a>` : ''
-  }</div></div>${secret ? '<div id="gNotes"></div>' : ''}<div class="row between" id="order"></div><div id="results"></div></main>${footer()}`;
-  if (g) gardenNotes($('#gNotes'), g);
+  }</div></div>${secret && !seen ? '<div id="gNotes"></div>' : ''}${secret && seen ? `<p class="soft">${LOCKED()}${h('view.lockedWhere', { name: o.who, shared: tx('nav.shared') })}</p>${guestNotes(g!)}` : ''}<div class="row between" id="order"></div><div id="results"></div></main>${footer()}`;
+  if (g && !seen) gardenNotes($('#gNotes'), g);
   const host = $('#results');
   const show = (all: Dream[]): void => {
     const order = $('#order'),
@@ -398,7 +425,10 @@ export async function viewCategory(p: Place, c: string): Promise<void> {
   const ds = o.list.dreams.filter(d => placeIn(categories, d) === c && !d.own?.inbox);
   show(ds);
   if (secret)
-    void asTheyOpen(() => void free().then(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id) ?? [])))), g ?? undefined);
+    void asTheyOpen(
+      () => void free().then(() => inPlace(host, () => show(ds.flatMap(d => dreamNow(d.id, seen || undefined) ?? [])))),
+      g ?? undefined,
+    );
 }
 
 export async function viewShared(): Promise<void> {

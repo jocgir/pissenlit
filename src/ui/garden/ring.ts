@@ -33,6 +33,15 @@ export class Ring {
   broken = 0;
   /** Whom each is open to, by its id. */
   who = new Map<string, string>();
+  /** Whom each was opened to, accepted or not, as the server says it, by its id. */
+  guests = new Map<string, GardenGuest>();
+  /** When that was last said. */
+  told = 0;
+  /** Those whose guest is being changed from here, and how many such changes there were: an answer from before one is not believed. */
+  #going = new Map<string, number>();
+  #changes = new Map<string, number>();
+  /** Those changed without an answer: only another reading says whom they are open to. */
+  #doubt = new Set<string>();
   #own: Own = {};
   #was: string | null = null;
   #closed = false;
@@ -66,6 +75,8 @@ export class Ring {
     this.others = [];
     this.off = [];
     this.who.clear();
+    this.guests.clear();
+    this.#doubt.clear();
     this.#own = {};
   }
   /** Once for all that is seen at the same time. */
@@ -92,7 +103,8 @@ export class Ring {
     return this.#turn(() => this.#read());
   }
   async #read(): Promise<void> {
-    const v = await this.root.rings();
+    const before = new Map(this.#changes),
+      v = await this.root.rings();
     let own: Own = {};
     if (v.own)
       try {
@@ -131,9 +143,10 @@ export class Ring {
     this.broken = broken;
     this.#own = own;
     this.#was = v.own;
-    this.who = new Map(
-      [{ id: this.root.id, guest: v.guest }, ...v.others].map(o => [o.id, o.guest?.state === 'open' ? this.nameOf(o.id, o.guest) : '']),
-    );
+    const all = [{ id: this.root.id, guest: v.guest }, ...v.others];
+    for (const id of [...this.who.keys()]) if (!all.some(o => o.id === id)) this.#forget(id);
+    for (const o of all) if (!this.#going.get(o.id) && this.#changes.get(o.id) === before.get(o.id)) this.setGuest(o.id, o.guest);
+    this.told = Date.now();
     this.#note();
   }
   /** Whether the root is one of the categories, and not only what opens the others. One that holds something always is. */
@@ -208,6 +221,46 @@ export class Ring {
   /** The guest of a garden, as I call them; « ? » when that was lost. */
   nameOf(garden: string, u: GardenGuest): string {
     return u.byMail ? (this.#own.names?.[garden] ?? '?') : u.name;
+  }
+  #forget(garden: string): void {
+    this.who.delete(garden);
+    this.guests.delete(garden);
+    this.#doubt.delete(garden);
+  }
+  /** Whether what is known of whom it is open to can be said: not while that changes, nor after a change without an answer. */
+  sure(garden: string): boolean {
+    return !this.#going.get(garden) && !this.#doubt.has(garden);
+  }
+  /** Whether another reading would say more. */
+  get doubtful(): boolean {
+    return [...this.#doubt].some(id => !this.#going.get(id));
+  }
+  /** Changes whom one is open to; `then`: who it is once done. */
+  async changing<T>(g: Garden, then: GardenGuest | null, act: () => Promise<T>): Promise<T> {
+    const { id } = g,
+      count = (all: Map<string, number>, n: number): void => void all.set(id, (all.get(id) ?? 0) + n);
+    count(this.#going, 1);
+    count(this.#changes, 1);
+    this.#doubt.add(id);
+    try {
+      const r = await act();
+      if (!this.#closed) this.setGuest(id, then);
+      return r;
+    } catch (e) {
+      // Read meanwhile, it may have been from before.
+      if (!this.#closed) this.#doubt.add(id);
+      throw e;
+    } finally {
+      count(this.#going, -1);
+      count(this.#changes, 1);
+    }
+  }
+  setGuest(garden: string, u: GardenGuest | null): void {
+    this.told = Date.now();
+    this.#doubt.delete(garden);
+    this.who.set(garden, u?.state === 'open' ? this.nameOf(garden, u) : '');
+    if (u) this.guests.set(garden, u);
+    else this.guests.delete(garden);
   }
   named(g: Garden): string | null {
     return this.#own.names?.[g.id] ?? null;

@@ -26,7 +26,7 @@ import { aged } from '../birth.ts';
 import { dropDraft } from '../drafts.ts';
 import { tx } from '../lang.ts';
 import { photosOf, today } from '../words.ts';
-import { ageless, clean, shotsOf, toldOf, type Again, type Content, type Credit, type Shot } from './content.ts';
+import { ageless, clean, forGuest, shotsOf, toldOf, type Again, type Content, type Credit, type Shot } from './content.ts';
 import { b64, newId, Unopened, type Bytes } from './crypto.ts';
 import { during } from './lock.ts';
 import {
@@ -45,8 +45,6 @@ import {
   ring,
   said,
   shown,
-  theirs,
-  whoOf,
 } from './open.ts';
 import { lossAccepted, lossOf } from './talk-loss.ts';
 import { Conflict, Damaged, unsure, type Entry, type Garden } from './vault.ts';
@@ -72,8 +70,10 @@ export const together = (list: ListView): Dream[] => list.dreams.filter(d => !d.
 
 /** Its place among the priorities. */
 export const placeOf = (id: string, { created, rank }: Content): string => rankOf({ id, created, rank });
-export function toDream({ id, content: c }: Entry, g: Garden): Dream {
+/** `guest`: as whoever it is open to reads it, even when its owner asks. */
+export function toDream({ id, content }: Entry, g: Garden, guest = !g.owner): Dream {
   seen.add(id);
+  const c = guest ? forGuest(content) : content;
   const photos = (memory: boolean, time?: string): Photo[] =>
     c.photos
       .filter(p => c.memoryPhotos.includes(p) === memory && c.timed?.[p] === time)
@@ -87,12 +87,13 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
     // The app's own that it would go by: never shown.
     category: 'joy',
     custom: { id: catOf(g), drawing: g.drawing },
-    since: g.owner ? aged(c.since) : c.since,
+    // Years worked out from my date of birth as it is now are for me alone: a guest reads those that were saved.
+    since: guest ? c.since : aged(c.since),
     why: c.text || null,
     url: c.url,
     status: c.status,
     due: c.due,
-    dueOn: g.owner ? aged(c.dueOn) : c.dueOn,
+    dueOn: guest ? c.dueOn : aged(c.dueOn),
     doneOn: c.doneOn,
     thanks: c.thanks,
     memory: c.memory,
@@ -103,7 +104,7 @@ export function toDream({ id, content: c }: Entry, g: Garden): Dream {
     photos: photos(false),
     memoryPhotos: photos(true),
     created: c.created,
-    ...(g.owner
+    ...(!guest
       ? {
           own: {
             audience: 'private',
@@ -139,26 +140,25 @@ export function withGarden(list: ListView, settings = false): ListView {
   const more = settings ? [] : (all?.all ?? []).flatMap(g => [...g.entries.values()].map(e => toDream(e, g)));
   return { ...list, categories, dreams: more.length ? oldest([...list.dreams, ...more]) : list.dreams };
 }
-/** The garden opened to me, as a list of one category. */
-export function guestList(id: string): ListView {
-  const g = theirs(id)!,
-    who = whoOf(g);
-  return {
-    name: who,
-    categories: [{ id: GARDEN_ID, name: g.name ?? tx('garden.of', { name: who }), drawing: g.drawing }],
-    dreams: oldest([...g.entries.values()].map(e => toDream(e, g))),
-  };
-}
+/**
+ * One opened to someone, as a list of one category: what its guest reads, and what « See as… » shows its owner of it, so that the
+ * two are the same. `who`: its owner, by name.
+ */
+export const guestList = (g: Garden, who: string): ListView => ({
+  name: who,
+  categories: [{ id: catOf(g), name: g.name ?? tx('garden.of', { name: who }), drawing: g.drawing }],
+  dreams: oldest([...g.entries.values()].map(e => toDream(e, g, true))),
+});
 /** The locked category an entry is in. */
 export const categoryOf = (id: string): string | undefined => {
   const g = holder(id);
   return g && catOf(g);
 };
-/** A dream of the open garden, as it is now. */
-export function dreamNow(id: string): Dream | null {
+/** A dream of the open garden, as it is now. `guest`: see toDream. */
+export function dreamNow(id: string, guest?: boolean): Dream | null {
   const g = holder(id),
     e = g?.entries.get(id);
-  return e ? toDream(e, g!) : null;
+  return e ? toDream(e, g!, guest) : null;
 }
 /** The first photo of each dream first, then the others. */
 async function decryptAll(of: Garden[], coversOnly: boolean): Promise<boolean> {

@@ -87,7 +87,8 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   descaps.ca, ou par un lien secret qu'on peut désactiver. On tape un nom pour les choisir, parmi ses groupes seulement, ou
   l'adresse courriel de quelqu'un d'autre : il voit ce qu'on partage avec lui une fois l'invitation acceptée. Une
   case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
-  « Voir comme… » montre ce qu'une personne voit vraiment.
+  « Voir comme… » montre ce qu'une personne voit vraiment; le jardin ouvert, les catégories verrouillées qui lui sont ouvertes
+  y sont aussi, telles qu'elle les lit sur des pages à part.
 - **« Qui voit quoi »** : tous ses rêves avec qui voit chacun, à trouver par visibilité, par catégorie et par mots. On en coche plusieurs,
   et un seul choix vaut pour tous : comme la liste, certaines personnes ou privé. Avant de changer, la page dit qui verra ces rêves et qui ne les
   verra plus; ensuite, « Annuler » remet chacun comme il était. On y arrive de la page de partage et de la liste.
@@ -210,7 +211,12 @@ pas une app à part :
   de bon. Une sauvegarde de la base faite avant peut encore la contenir. Un rêve qui en sort redevient lisible, et privé,
   après une question claire.
 
-Il n'apparaît jamais dans le partage, « Voir comme… », le lien secret ni la copie en texte. Tout ce que contient un de ses
+Il n'apparaît jamais dans le partage, le lien secret ni la copie en texte. Dans « Voir comme… », ce qui est ouvert à une personne
+ne se montre que pendant que le jardin est ouvert, dessiné sur l'appareil par la fonction même qui dessine la page de la
+personne invitée ([src/ui/garden/seen-by.ts](src/ui/garden/seen-by.ts)) : sans le journal ni les priorités. La personne est
+reconnue par les identifiants de ses places dans les groupes, jamais par un nom; quelqu'un d'invité par une adresse n'est pas
+reconnu, et la page le dit. Fermé, une seule ligne, la même pour tout le monde, dit qu'il y a peut-être plus à voir; aucune si le
+jardin est caché de la liste. Tout ce que contient un de ses
 rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos, priorité, chances) est chiffré par le navigateur, avec
 WebCrypto, avant d'être envoyé.
 

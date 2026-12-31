@@ -1994,11 +1994,21 @@ footer {
 .tile .lock,
 .list .lock,
 .cats .lock,
+#apart .lock,
 main > p .lock {
   width: 15px;
   height: 15px;
   margin-inline-end: 5px;
   vertical-align: -2px;
+}
+#apart {
+  overflow-wrap: anywhere;
+}
+#apart:not(:empty) {
+  margin-bottom: 18px;
+}
+#results + #apart:not(:empty) {
+  margin-top: 18px;
 }
 .veil :is(#app, #toast, dialog) {
   visibility: hidden;

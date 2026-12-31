@@ -5,10 +5,13 @@ import type { Dream, DreamInput, GuestView, ListView, NoteReaders, ShareGroup, S
 import { GUEST, isCategory, isLocked, sinceRank, stepsInOrder, yearless, type PhotoKind, type PlaceInput } from '../../shared/dream.ts';
 import { api, refused, upload, writes, type ApiError } from './api.ts';
 import { tx } from './lang.ts';
-import { closedError, fresh, old, readingAgain, theirs } from './garden/open.ts';
+import { catOf, closedError, fresh, holder, mine, ofCat, old, readingAgain, theirs, whoOf } from './garden/open.ts';
+import { learn, seenBy } from './garden/seen-by.ts';
 import * as garden from './garden/source.ts';
 
-export type Place = { kind: 'mine' } | { kind: 'as' | 'list' | 'link'; id: string } | { kind: 'garden'; id: string };
+/** `of`: on « See as… », the locked category of mine that is looked at: for that person, a page of its own (asOf). */
+export type Place =
+  { kind: 'mine' } | { kind: 'list' | 'link'; id: string } | { kind: 'as'; id: string; of?: string } | { kind: 'garden'; id: string };
 export const MINE = { kind: 'mine' } as const satisfies Place;
 const PARAM = { as: 'as', list: 'l', link: 's', garden: 'g' } as const;
 
@@ -29,17 +32,33 @@ export function href(p: Place, key?: 'd' | 'c' | 'all', value = ''): string {
   return '#' + parts.join('&');
 }
 
+/** « See as… » someone: whoever has the secret link never reads anything of a garden. */
+export const asSomeone = (p: Place): p is Place & { kind: 'as' } => p.kind === 'as' && p.id !== 'link';
+/** The place, on « See as… », of a category or a dream: within the locked category it is, or is in, while mine are open. */
+export function asOf(p: Place, { category, dream }: { category?: string; dream?: string }): Place {
+  if (!asSomeone(p) || !mine()) return p;
+  const g = dream ? holder(dream) : isLocked(category) ? ofCat(category!) : undefined;
+  return g?.owner ? { ...p, of: catOf(g) } : p;
+}
+/** That category as its guest reads it; null when it is closed, or not open to this person. `list`: mine, as they see it. */
+function asTheirs(p: Place & { kind: 'as' }, list: ListView): ListView | null {
+  const g = seenBy(p.id)?.open.find(x => catOf(x) === p.of);
+  return g ? garden.guestList(g, list.name) : null;
+}
+
 /** How long a list read is used again as is: moving from page to page is instant, and another device's changes come soon. */
 const FRESH = 20_000;
-let kept: { path: string; at: number; list: ListView } | null = null;
+let kept: { path: string; at: number; list: ListView; asked: number } | null = null;
 /** The one being read. Forgotten meanwhile, its answer is not kept. */
 let asking: { path: string; at: number; list: Promise<ListView> } | null = null;
 /** How long its answer is waited for by whoever asks for the same; then it is asked again. And how long at most, in ms. */
 const SOON = 5000;
 const LONGEST = 30_000;
 let groups: Promise<ShareGroup[]> | null = null;
+/** Whether I have a garden, as my list last said. */
+let owns: { at: number; garden: NonNullable<ListView['own']>['garden'] } | null = null;
 export const forgetList = (): void => {
-  kept = asking = groups = null;
+  kept = asking = groups = owns = null;
 };
 const past = (): boolean => !!kept && Date.now() - kept.at > FRESH;
 /** Whether what is shown was read a while ago; a garden opened to me is read without any list. */
@@ -68,6 +87,7 @@ export async function load(p: Exclude<Place, { kind: 'garden' }>): Promise<ListV
 }
 /** `wanted`: whether its answer is still to be kept. */
 async function ask(path: string, wanted: () => boolean): Promise<ListView> {
+  const asked = Date.now();
   for (let i = 0; ; i++) {
     const { over } = writes;
     let list: ListView;
@@ -83,18 +103,40 @@ async function ask(path: string, wanted: () => boolean): Promise<ListView> {
     }
     // Something was changed from here meanwhile: this may be from before, and it is not put over what the change gave.
     if (over !== writes.over && i < 3 && wanted()) continue;
-    if (wanted()) kept = { path, at: over === writes.over ? Date.now() : 0, list };
+    if (list.own) owns = { at: Date.now(), garden: list.own.garden };
+    if (wanted()) kept = { path, at: over === writes.over ? Date.now() : 0, list, asked };
     return list;
   }
 }
 /** How long the list of someone else may be shown from what was read, while it is read again. */
 const SHORTLY = 300_000;
+/**
+ * What « See as… » is to know of my garden besides that list. Open: whom each category is open to now. Closed: whether there is
+ * one to speak of, which my own list says; asked for as it always is, when it is no longer fresh. After `see`, whose list it is about.
+ */
+export async function aboutGarden(p: Place): Promise<void> {
+  if (!asSomeone(p)) return;
+  await fresh();
+  if (mine()) {
+    const path = pathOf(p);
+    await learn(p.id, asking?.path === path ? asking.at : kept?.path === path ? kept.asked : Date.now());
+  } else if (!owns || Date.now() - owns.at > FRESH) await ask('/list', () => false).catch(() => {});
+}
+/**
+ * Whether I have a garden, closed, that may be spoken of: hidden, nothing says that there is one. What was fresh enough not to be
+ * asked again (aboutGarden) still is once the page is there: that takes LONGEST at most.
+ */
+export const closedGarden = (): boolean => !mine() && !!owns?.garden && !owns.garden.hidden && Date.now() - owns.at <= FRESH + LONGEST;
 /** A list as it was last read, however long ago, to show at once what is then read again (behind); null when there is none. */
 export function already(p: Place): ListView | null {
-  if (p.kind === 'garden') return theirs(p.id) ? garden.guestList(p.id) : null;
+  if (p.kind === 'garden') {
+    const g = theirs(p.id);
+    return g && garden.guestList(g, whoOf(g));
+  }
   if (kept?.path !== pathOf(p)) return null;
   if (p.kind === 'mine') return garden.withGarden(kept.list);
-  return Date.now() - kept.at < SHORTLY ? kept.list : null;
+  if (Date.now() - kept.at >= SHORTLY) return null;
+  return p.kind === 'as' && p.of ? asTheirs(p, kept.list) : kept.list;
 }
 /** Waits for the list of this place that is being read, if one is, whatever comes of it. */
 export async function arriving(p: Place): Promise<void> {
@@ -113,8 +155,13 @@ export async function behind(p: Place): Promise<boolean> {
 export async function see(p: Place): Promise<ListView> {
   if (p.kind === 'garden') {
     await fresh();
-    if (!theirs(p.id)) throw closedError();
-    return garden.guestList(p.id);
+    const g = theirs(p.id);
+    if (!g) throw closedError();
+    return garden.guestList(g, whoOf(g));
+  }
+  if (p.kind === 'as' && p.of) {
+    const [l] = await Promise.all([load(p), aboutGarden(p)]);
+    return asTheirs(p, l) ?? l;
   }
   if (p.kind !== 'mine') return load(p);
   const [list] = await Promise.all([load(p), fresh()]);

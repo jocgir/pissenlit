@@ -120,7 +120,7 @@ async function empty(g: Garden, say: Say, on: () => boolean): Promise<Left> {
     };
   if (g === all.root) {
     // It still opens the others: whoever could read it no longer can.
-    if ((await all.root.rings()).guest) await g.endAccess();
+    if ((await all.root.rings()).guest) await all.changing(g, null, () => g.endAccess());
     await g.describe({ leaving: null, name: null, drawing: null });
     if (g.entries.size) return back();
     await all.stand(false);

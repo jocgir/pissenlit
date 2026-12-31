@@ -798,6 +798,10 @@ export class Garden {
       };
     });
   }
+  /** How many do not open for a guest either, who is not sent the deleted ones. */
+  get lostToGuest(): number {
+    return this.wrong.lost.filter(id => !(id in this.#index.bin)).length;
+  }
   /** Goes on from an older garden than the last one seen here. */
   acceptOlder(): void {
     this.wrong.older = false;

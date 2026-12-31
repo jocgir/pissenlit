@@ -9,7 +9,7 @@ import { readDraft } from './drafts.ts';
 import { allOf, facts, fieldsOf, type Fields } from './fields.ts';
 import { keepTyped, typedFiles, typedOn } from './garden/extras.ts';
 import { refused, writes } from './api.ts';
-import { decryptOf, garden, holder, onClose, whoOf } from './garden/open.ts';
+import { decryptOf, garden, holder, mine, onClose, whoOf } from './garden/open.ts';
 import { dreamNow, inGarden } from './garden/source.ts';
 import { viewDoor } from './garden/door.ts';
 import { h, tx } from './lang.ts';
@@ -24,10 +24,14 @@ import { orderHint } from './order.ts';
 import { filesOf, sendPhotos } from './photo.ts';
 import { reducedMotion, roll, thrifty } from './rotate.ts';
 import {
+  aboutGarden,
   addNote,
   already,
+  asOf,
+  asSomeone,
   behind,
   changeSteps,
+  closedGarden,
   dropTime,
   forgetList,
   href,
@@ -195,6 +199,12 @@ async function check(p: Place, id: string, nav: string, bar: string): Promise<vo
   for (; still(); await new Promise(r => setTimeout(r, AGAIN))) {
     const l = already(p),
       d = l?.dreams.find(x => x.id === id);
+    // No longer open to the person whose eyes these are: as on their own page, it goes.
+    if (!l && p.kind === 'as' && p.of && onPage?.d.id === id) {
+      hush();
+      document.title = tx('layout.appName');
+      return void redraw();
+    }
     // Changed from here meanwhile, in a way that the list is to be read again for: the page has the answer.
     if (!l || !onPage || onPage.d.id !== id) return;
     if (!d) {
@@ -227,8 +237,9 @@ function ahead(): void {
   }, 100);
 }
 
-export async function viewDream(p: Place, id: string): Promise<void> {
+export async function viewDream(from: Place, id: string): Promise<void> {
   visit++;
+  const p = asOf(from, { dream: id });
   // From one dream to the next, at once: from the list already there, which is read again behind.
   const there = stepping(id) ? already(p) : null,
     quick = there?.dreams.some(x => x.id === id) ? there : null,
@@ -243,6 +254,12 @@ export async function viewDream(p: Place, id: string): Promise<void> {
     if (skip(p, id, o.list)) return;
     // The page of a dream of the garden, loaded again: it cannot tell. Hidden, the garden is not named.
     if (o.list.categories.some(c => c.locked)) return viewDoor('');
+    if (asSomeone(p) && !mine()) {
+      const here = location.hash;
+      await aboutGarden(p);
+      if (here !== location.hash) return;
+      if (closedGarden()) return viewDoor('');
+    }
     fatal(tx('dream.gone'), o.nav);
     return;
   }
@@ -250,6 +267,12 @@ export async function viewDream(p: Place, id: string): Promise<void> {
     draw(p, d, o.list, o.nav, o.bar);
     then();
     return;
+  }
+  if (p.kind === 'as') {
+    // What is being typed on my own page of it stays there.
+    draw(p, d, o.list, o.nav, o.bar);
+    then();
+    return photosBad(d);
   }
   const here = location.hash,
     credited = typedOn(d).cPhoto,
@@ -265,7 +288,12 @@ export async function viewDream(p: Place, id: string): Promise<void> {
   }
   const credit = photosShown(d).findIndex(x => x.id === typedOn(d).cPhoto);
   if (credit >= 0) $$('#arrange [data-do="credit"]')[credit]?.click();
-  if (!(await decryptOf(id, [...d.photos, ...memories(d)])) && garden() && here === location.hash) toast(tx('garden.photoBad'), 5000, true);
+  await photosBad(d, here);
+}
+/** Says when photos of a locked dream do not open, once all were tried. */
+async function photosBad(d: Dream, here = location.hash): Promise<void> {
+  if (!(await decryptOf(d.id, [...d.photos, ...memories(d)])) && garden() && here === location.hash)
+    toast(tx('garden.photoBad'), 5000, true);
 }
 
 /** Its title, since when, why, and what is chosen of it; its owner touches each to change it. */

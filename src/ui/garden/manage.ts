@@ -35,7 +35,7 @@ import {
 } from './vault.ts';
 import { APART, askCode, askDoor, codeBox, newPass, newPassFields, passField, passForm, turnOff, wireCode } from './door.ts';
 import { DELAYS, delay, setDelay, UNTIL_LEFT } from './lock.ts';
-import { attempt, catOf, garden, mine, nameOf, opened, ring, said, setGuest, whoOf } from './open.ts';
+import { attempt, catOf, garden, mine, nameOf, opened, ring, said, whoOf } from './open.ts';
 import {
   askPresent,
   at,
@@ -654,7 +654,7 @@ async function guest(g: Garden): Promise<void> {
   if (!host.isConnected || !v) return;
   const u = v.guest,
     ids = partners.flatMap(p => p.ids);
-  setGuest(g, u?.state === 'open' ? ring()!.nameOf(g.id, u) : '');
+  ring()?.setGuest(g.id, u);
   if (u) return drawGuest(g, host, u, v.gen, ids.includes(u.member));
   host.innerHTML = `<p class="soft">${h('garden.guestHint')}</p>${partners
     .map(
@@ -692,16 +692,31 @@ const alsoRead = (g: Garden): string => {
   const n = [...g.entries.values()].filter(e => toldOf(e.content)).length;
   return n ? tx('odds.someSeen', { n }) + ' ' : '';
 };
-const inviteNow = (g: Garden, host: HTMLElement, b: HTMLButtonElement, who: Whom, name: string, byMail = false): Promise<void> =>
+const inviteNow = (
+  g: Garden,
+  host: HTMLElement,
+  b: HTMLButtonElement,
+  who: Whom,
+  name: string,
+  byMail = false,
+  u: GardenGuest | null = null,
+): Promise<void> =>
   attempt(b, async () => {
     const email = 'email' in who ? who.email : undefined,
       all = ring()!,
       was = all.named(g);
     if (email) await all.call(g, name);
-    const code = await g.invite(who).catch(async e => {
-      if (email && !unsure(e)) await all.call(g, was).catch(() => {});
-      throw e;
-    });
+    const now: GardenGuest | null = email
+      ? { member: '', byMail: true, name: '', state: 'invited' }
+      : 'member' in who
+        ? { member: who.member, byMail: false, name, state: 'invited' }
+        : u && { ...u, state: 'invited' };
+    const code = await all
+      .changing(g, now, () => g.invite(who))
+      .catch(async e => {
+        if (email && !unsure(e)) await all.call(g, was).catch(() => {});
+        throw e;
+      });
     if (!host.isConnected) return;
     const link = inviteLink(g.id, code),
       shares = typeof navigator.share === 'function',
@@ -740,15 +755,17 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, pa
   if ($('#gInviteAgain'))
     $('#gInviteAgain').onclick = e => {
       if (state === 'open' && !confirm(tx('garden.inviteAgainAsk', { name }))) return;
-      void inviteNow(g, host, e.currentTarget as HTMLButtonElement, partner ? { member: u.member } : { again: true }, name, byMail);
+      void inviteNow(g, host, e.currentTarget as HTMLButtonElement, partner ? { member: u.member } : { again: true }, name, byMail, u);
     };
   $('#gEnd').onclick = e => {
     if (state === 'open' && !confirm(tx('garden.endAsk', { name }))) return;
     void attempt(e.currentTarget as HTMLButtonElement, async () => {
       try {
-        await g.endAccess((n, total) => {
-          if ($('#gEnding')) $('#gEnding').textContent = tx('garden.ending', { n, total });
-        }, gen);
+        await ring()!.changing(g, null, () =>
+          g.endAccess((n, total) => {
+            if ($('#gEnding')) $('#gEnding').textContent = tx('garden.ending', { n, total });
+          }, gen),
+        );
         // Nobody to recognise any more.
         await ring()
           ?.call(g, null)
