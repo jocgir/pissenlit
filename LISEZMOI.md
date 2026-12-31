@@ -300,6 +300,12 @@ Ouvrez ensuite http://localhost:8796 et inscrivez-vous : le code s'affiche dans 
 tests passent côte à côte, chaque fichier sur sa propre copie de bases préparées une fois (`test/setup.mjs`);
 `node --test test/api.test.mjs` en lance un seul. Ceux de la page demandent Chrome.
 
+La CI répartit les tests sur six machines (`npm test -- --part=2/6`), selon le temps que prend chaque fichier
+([test/times.json](test/times.json)) : chaque machine dit à la fin combien de temps ont pris les siens, pour mettre cette
+liste à jour de temps en temps. Un temps faux ou absent ne fait qu'allonger la ronde, aucun fichier n'est oublié. Sur `main`,
+les tests ne sont pas refaits quand exactement les mêmes fichiers viennent de réussir dans leur demande de fusion; les
+règles sont dans [scripts/already-tested.mjs](scripts/already-tested.mjs), et au moindre doute tout est testé.
+
 ## La mettre en ligne
 
 `npx descaps-secrets check`, puis `push` (voir descaps-common), et `npm run db:remote` pour les migrations, avant le code

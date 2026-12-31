@@ -290,7 +290,13 @@ Then open http://localhost:8796 and sign up: the code shows on the page.
 run side by side, each file on its own copy of databases made once (`test/setup.mjs`); `node --test test/api.test.mjs` runs
 one alone. Those of the page need Chrome.
 
+The CI shares the tests out over six machines (`npm test -- --part=2/6`), by the time each file takes
+([test/times.json](test/times.json)): each machine says at the end how long its files took, to bring that list up to date
+now and then. A wrong or missing time only makes the round longer, a file is never left out. On `main`, the tests are not
+run again when the very same files have just passed on their pull request; the rules are in
+[scripts/already-tested.mjs](scripts/already-tested.mjs), and at the first doubt everything is tested.
+
 ## Put it online
 
 `npx descaps-secrets check`, then `push` (see descaps-common), and `npm run db:remote` for the migrations, before the code
-that needs them. Every push to `main` is deployed once the tests pass; the deploy stops if a migration is missing.
+that needs them. Every push to `main` is deployed once the tests have passed; the deploy stops if a migration is missing.

@@ -3,8 +3,29 @@ on:
   pull_request:
   push:
     branches: [main]
+# What the tests run must not be able to change anything here.
+permissions:
+  contents: read
 jobs:
-  test:
+  # On main only: did these very files already pass on their pull request? When it is not sure, or fails, everything is tested.
+  before:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      tested: ${{ steps.look.outputs.tested }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: look
+        run: node scripts/already-tested.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  checks:
+    needs: before
+    if: ${{ !cancelled() && needs.before.outputs.tested != 'yes' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -18,12 +39,53 @@ jobs:
       - run: cp wrangler.example.toml wrangler.toml
       - run: npm run typecheck
       - run: npm run build
-      - run: npm test
 
-  # Every merge to main goes online once the tests pass.
+  # Each machine takes its part of the tests (test/parts.mjs).
+  suite:
+    needs: before
+    if: ${{ !cancelled() && needs.before.outputs.tested != 'yes' }}
+    runs-on: ubuntu-latest
+    strategy:
+      # One round says everything that fails.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: cp wrangler.example.toml wrangler.toml
+      - run: npm test -- --part=${{ matrix.part }}/${{ strategy.job-total }}
+
+  # The one check to wait for. It always gives an answer: a job left out would pass for a success.
+  test:
+    needs: [before, checks, suite]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "before: $BEFORE ($TESTED), checks: $CHECKS, suite: $SUITE"
+          if [ "$CHECKS $SUITE" = "success success" ]; then exit 0; fi
+          [ "$EVENT $BEFORE $TESTED $CHECKS $SUITE" = "push success yes skipped skipped" ]
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ needs.before.result }}
+          TESTED: ${{ needs.before.outputs.tested }}
+          CHECKS: ${{ needs.checks.result }}
+          SUITE: ${{ needs.suite.result }}
+      # Read by scripts/already-tested.mjs once merged: GitHub itself fills in the commit, the pull request merged with its base.
+      - name: Tested ${{ github.sha }}
+        if: github.event_name == 'pull_request'
+        run: "true"
+
+  # Every merge to main goes online once the tests pass, here or on the pull request.
   deploy:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Said in full: when the tests were skipped, GitHub would skip this too without a word.
+    if: ${{ !cancelled() && needs.test.result == 'success' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
