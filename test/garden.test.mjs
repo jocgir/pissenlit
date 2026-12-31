@@ -663,6 +663,21 @@ test('for when: encrypted with the rest, and brought back by a backup', async ()
   await g.remove(e.id, e.version);
 });
 
+test('ages: encrypted with the rest; a backup from before the years were worked out again adds nothing twice', async () => {
+  const g = await open(),
+    age = (at, n) => ({ kind: 'age', at, age: n }),
+    said = (a, b) => ({ ...content('Tenir un phare'), since: age(a, 8), dueOn: age(b, 50) }),
+    at = await g.save(null, 0, said('1988', '2030'), []),
+    file = await backupOf(g);
+  await g.save(at, 1, said('1990', '2032'), []);
+  assert.equal((await restoreBackup(g, await openBackup(file, { passphrase: PASS }))).added, 0);
+  await g.remove(at, 2);
+  assert.equal((await restoreBackup(g, await openBackup(file, { passphrase: PASS }))).added, 1);
+  const e = [...(await open()).entries.values()].find(x => x.content.title === 'Tenir un phare');
+  assert.deepEqual([e.content.since, e.content.dueOn], [age('1988', 8), age('2030', 50)]);
+  await g.remove(e.id, e.version);
+});
+
 test('a backup made before entries held all of a dream is put back', async () => {
   const g = await open(),
     count = g.entries.size,

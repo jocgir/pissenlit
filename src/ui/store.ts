@@ -2,7 +2,7 @@
 // drawn by the same views; only mine has buttons that change something. What is done with a dream of my garden goes to
 // garden/source.ts, which encrypts it: nothing here sends it as it is.
 import type { Dream, DreamInput, GuestView, ListView, NoteReaders, ShareGroup, Step, Time, TimeInput } from '../../shared/api.ts';
-import { GUEST, isCategory, isLocked, sinceRank, stepsInOrder, type PhotoKind, type PlaceInput } from '../../shared/dream.ts';
+import { GUEST, isCategory, isLocked, sinceRank, stepsInOrder, yearless, type PhotoKind, type PlaceInput } from '../../shared/dream.ts';
 import { api, refused, upload, writes, type ApiError } from './api.ts';
 import { tx } from './lang.ts';
 import { closedError, fresh, old, readingAgain, theirs } from './garden/open.ts';
@@ -118,6 +118,7 @@ export async function see(p: Place): Promise<ListView> {
   }
   if (p.kind !== 'mine') return load(p);
   const [list] = await Promise.all([load(p), fresh()]);
+  void garden.followBirth();
   return garden.withGarden(list);
 }
 /** My groups, to share with, then those I invited by an address, as if they were one more; asked again with my list. */
@@ -197,7 +198,7 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
   }
   if (isLocked(b.category)) return moving(garden.moveIn(id, b));
   // One of the app's is a choice here, even the one that a category of my own goes by.
-  const c = isCategory(b.category) ? { ...b, custom: null } : b;
+  const c = { ...b, ...(isCategory(b.category) ? { custom: null } : {}), ...(b.dueOn === undefined ? {} : { ages: true }) };
   if (!base) return put(await api<Dream>('PUT', at(id), c));
   const keys = Object.keys(b).filter(k => k !== 'first'),
     // Who sees it is never changed over anything that this page has not read.
@@ -209,7 +210,8 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
     id,
     base,
     d => api<Dream>('PUT', at(id), { ...c, was: was(d) }),
-    now => (b.first === undefined || b.first === now.first) && keys.every(k => J(saidOf(now, k)) === J(saidOf(base, k))),
+    now =>
+      (b.first === undefined || b.first === now.first) && keys.every(k => J(yearless(saidOf(now, k))) === J(yearless(saidOf(base, k)))),
   );
 };
 /** Changes the steps of a dream: those it has now, whatever another device did to them since. */

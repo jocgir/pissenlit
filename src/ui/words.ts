@@ -14,6 +14,7 @@ import {
   yearsSince,
   type Audience,
   type Category,
+  type Dated,
   type Due,
   type Since,
 } from '../../shared/dream.ts';
@@ -46,8 +47,14 @@ export function whenText(on: string): string {
 /** « J'en rêve depuis environ 10 ans » ; once done, for how long it was dreamed of; empty when not specified. */
 export function sinceText(since: Since, doneOn: string | null = null): string {
   if (since.kind === 'unknown') return '';
-  const to = doneOn ? whenAt(doneOn) : today(),
-    about = aboutLong(since, to);
+  const to = doneOn ? whenAt(doneOn) : today();
+  if (since.kind === 'age') {
+    const said = tx(doneOn ? 'since.doneAge' : 'since.age', { age: since.age! }),
+      n = yearsSince(since, to);
+    // The year itself is under it (sinceDetail).
+    return n ? tx(doneOn ? 'since.ageFor' : 'since.ageAgo', { said, n }) : said;
+  }
+  const about = aboutLong(since, to);
   if (about?.unit === 'months') return tx(doneOn ? 'since.doneAboutMonths' : 'since.aboutMonths', { n: about.n });
   if (about?.unit === 'half') return tx(doneOn ? 'since.doneAboutHalf' : 'since.aboutHalf', { n: about.n });
   const n = about ? about.n : yearsSince(since, to);
@@ -74,13 +81,14 @@ export const timesText = (d: Dream): string =>
 export function sinceDetail(d: Dream): string {
   if (d.status === 'done') return timesText(d) || (d.times[0] ? timeText(d.times[0]) : '');
   if (d.since.kind === 'day') return tx('since.fromDay', { when: longDate(d.since.at!) });
-  return d.since.kind === 'year' ? tx('since.from', { when: d.since.at! }) : '';
+  return d.since.at && (d.since.kind === 'year' || d.since.kind === 'age') ? tx('since.from', { when: d.since.at! }) : '';
 }
 const months = (): Intl.DateTimeFormat => new Intl.DateTimeFormat(locale(lang()), { month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** « juin – août 2027 »: the months of a season. */
-export const seasonMonths = (d: Due): string => months().formatRange(new Date(d.at), new Date(seasonEnd(d)));
+export const seasonMonths = (d: Dated): string => months().formatRange(new Date(d.at), new Date(seasonEnd(d)));
 /** « été 2027 », « dans environ 2 ans »: for when. One gone by is said as it was, never as late; an « about », « soon ». */
 export function dueText(d: Due): string {
+  if (d.kind === 'age') return tx('due.age', { age: d.age }) + (d.at ? ` (${d.at})` : '');
   if (d.kind === 'day') return longDate(d.at);
   if (d.kind === 'month') return months().format(new Date(d.at));
   if (d.kind === 'year') return tx('due.year', { year: d.at });

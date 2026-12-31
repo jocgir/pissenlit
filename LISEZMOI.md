@@ -9,7 +9,7 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 ## Ce qu'elle fait
 
 - **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années ou de mois,
-  l'enfance, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, un jour, ou quelques mots à soi), de petites étapes,
+  un âge, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, avant un âge, un jour, ou quelques mots à soi), de petites étapes,
   mises en ordre par glisser-déposer.
 - **Modifié là où on le lit** : sur la page d'un rêve, son propriétaire touche ce qu'il veut changer. Un texte s'ouvre à sa
   place, un choix dans un petit panneau juste dessous; quitter le champ enregistre, ou Entrée sur une seule ligne, Échap remet ce qui était là,
@@ -52,6 +52,12 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   le disent jamais. Partager un tel rêve avec plus de monde rappelle que cela se verra aussi. Retirer la réponse, déplacer le
   rêve vers une catégorie verrouillée, hors d'elle ou d'une à l'autre, ou le reprendre d'une copie, décoche la case; un rêve
   accompli ne montre rien tant qu'il n'est pas « à refaire ».
+- **Âges** : « depuis l'âge de 8 ans, il y a environ 40 ans », « avant d'avoir 50 ans (2030) », offerts à qui a donné sa date
+  de naissance dans « Mon compte ». Cette date reste sur le compte : elle n'est envoyée qu'à son propriétaire, et jamais gardée
+  ici. Ce qu'un rêve garde, et ce que les autres lisent, c'est l'âge écrit et l'année calculée, qui disent l'année de
+  naissance : la page du lien secret le signale. La date changée, les années suivent, tout de suite ou à la prochaine visite
+  du propriétaire; effacée, les âges restent tels quels, sans année. Dans une catégorie verrouillée, le navigateur fait le
+  calcul, et tout est chiffré. « Depuis l'enfance » n'est plus offert, et reste là où c'est dit.
 - **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
   photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
   bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos (un trait

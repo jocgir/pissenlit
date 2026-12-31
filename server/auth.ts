@@ -13,12 +13,14 @@ import {
   accountsConfig,
   accountMail,
   sendAccountMail,
+  sessionAccount,
   signInApi,
   type AccountsConfig,
   type CodePurpose,
   type Lang,
   type Mail,
 } from 'descaps-common';
+import { birthDate, saveYears } from './ages.ts';
 import { t } from './i18n.ts';
 import { fail } from './util.ts';
 import type { Body, Env } from './types.ts';
@@ -91,6 +93,11 @@ export async function accountRoute(env: Env, req: Request, path: string, body: B
     sendCode: (purpose, to, code) => mailCode(cfg, req, lang, purpose, to, code),
     sendNotice: (to, mail) => sendFramed(cfg, req, lang, to, mail),
   });
+  if (path === '/birth-date' && r?.ok) {
+    // Others read the years at once as they are now. Not done, they are at their owner's next visit (withYears).
+    const me = env.PL && (await sessionAccount(env.PL, req));
+    if (me) await saveYears(env, me.id, await birthDate(env, req)).catch(() => console.log('Ages: years not worked out'));
+  }
   return r ?? fail(404, 'request.notFound');
 }
 

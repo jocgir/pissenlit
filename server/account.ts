@@ -12,6 +12,7 @@ import {
   locale,
   needsEmail,
   sessionAccount,
+  sessionBirthDate,
   sessionCookies,
   setAccountLang,
   type Lang,
@@ -76,6 +77,13 @@ export async function sessionView(env: Env, req: Request, lang: Lang): Promise<R
   out.lang = a.lang;
   out.needsEmail = await needsEmail(env.PL, a.id);
   out.groups = await myGroups(env.PL, a, lang);
+  // For this person's own page alone. Not read: the page is not told there is none.
+  await sessionBirthDate(env.PL, a).then(
+    d => {
+      out.birthDate = d;
+    },
+    () => console.log('Accounts: no date of birth read'),
+  );
   const image = (await appImageIds(env.PL, [a.id], 'pissenlit'))[a.id];
   out.image = image ? imageUrl(IMAGE_BASE, image) : null;
   const r = json(out);

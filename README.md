@@ -9,7 +9,7 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 ## What it does
 
 - **Dreams**, in fifteen categories (each may be hidden, or all the empty ones at once, on the device in hand): since when (not
-  specified, a year, about so many years or months, childhood, an exact day), why, a link, for when (a year, in about so many years or months, a season, a month, a day, or a few words of one's own), small steps, put in order
+  specified, a year, about so many years or months, an age, an exact day), why, a link, for when (a year, in about so many years or months, a season, a month, before an age, a day, or a few words of one's own), small steps, put in order
   by drag and drop.
 - **Changed where it is read**: on a dream's page, its owner touches what they want to change. A text opens in its own place, a
   choice in a small panel under it; leaving it saves, or Enter on a single line, Escape gives back what was there, and « Saved »
@@ -48,6 +48,12 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
   says who that is and what they read, in the words of the theme. The secret link and the text copy never say it. Sharing such a
   dream with more people says that this will be seen too. Taking the answer back, or a dream into, out of or between locked
   categories, or bringing it back from a backup, unticks it; one come true shows nothing until it is « to do again ».
+- **Ages**: « since the age of 8, about 40 years ago », « before I am 50 (2030) », offered to whoever gave a date of birth in
+  « My account ». That date stays on the account: it is sent to its owner only, and never kept here. What a dream holds, and
+  what others read, is the age typed and the year worked out, which tell the year of birth: the page of the secret link says
+  so. The date changed, the years follow, at once or at the owner's next visit; erased, the ages stay as typed, without a
+  year. In a locked category the browser works it out, and all of it is encrypted. « Since childhood » is no longer offered,
+  and stays where it is said.
 - **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
   in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
   that list, where it was left. The keys are left to a field, a menu, a dialog, the photos (a dashed line then goes around

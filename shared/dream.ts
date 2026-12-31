@@ -150,14 +150,16 @@ export const LIMITS = {
 } as const;
 
 /**
- * Since when: not specified, a year, about a year, childhood, or a day. `at`: « 2014 » or « 2014-05-31 »; null without one.
+ * Since when: not specified, a year, about a year, childhood, an age, or a day. `at`: « 2014 » or « 2014-05-31 »; null without one.
+ * `age`: for « since the age of 8 », as it was typed; `at` is then the year of that age, or null when no date of birth says it.
  * `month` (1 to 12): for « about », the month it started, when known. Apart from the year, so that a page from before it,
  * still open, reads the year as it always did.
  */
 export interface Since {
-  kind: 'unknown' | 'year' | 'about' | 'childhood' | 'day';
+  kind: 'unknown' | 'year' | 'about' | 'childhood' | 'age' | 'day';
   at: string | null;
   month?: number;
+  age?: number;
 }
 /** What a new dream starts with. */
 export const UNKNOWN: Since = { kind: 'unknown', at: null };
@@ -169,6 +171,22 @@ export function isDay(x: unknown): x is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === x;
 }
 
+/** The oldest age that can be typed. */
+export const MAX_AGE = 120;
+const isAge = (x: unknown): x is number => Number.isInteger(x) && Number(x) >= 1 && Number(x) <= MAX_AGE;
+/** The year someone born that day has that age; null without a date of birth. */
+export const yearOfAge = (birth: string | null, age: number): string | null => birth && String(Number(birth.slice(0, 4)) + age);
+/** The age on a day of someone born on another: both as YYYY-MM-DD, compared as text, so that no time zone moves them. */
+export const ageOn = (birth: string, day: string): number =>
+  Number(day.slice(0, 4)) - Number(birth.slice(0, 4)) - (day.slice(5) < birth.slice(5) ? 1 : 0);
+/** What a field says, but for the year worked out from an age: it follows the date of birth, and is nobody's change. */
+export const yearless = <T>(x: T): T => ((x as { kind?: unknown } | null)?.kind === 'age' ? { ...x, at: null } : x);
+/** An age and its year, as a request says them; null when it makes no sense. */
+function readAge({ at, age }: { at?: unknown; age?: unknown }): { kind: 'age'; at: string | null; age: number } | null {
+  return isAge(age) && (at === null || at === undefined || /^(19|20|21)\d\d$/.test(String(at)))
+    ? { kind: 'age', at: at ? String(at) : null, age }
+    : null;
+}
 /**
  * When a dream came true: a day (2024-08-17), a month (2024-08) or a year (2024); « ~ » before a month or a year: about then.
  * « About so long ago » is kept as the month it was, so that it stays true later. Any day will do, a mistyped year too: the
@@ -194,6 +212,7 @@ export const memories = <P>(d: { times: { photos: P[] }[] }): P[] => d.times.fla
 export function readSince(x: unknown): Since | null {
   const { kind, at, month } = (x ?? {}) as Partial<Record<keyof Since, unknown>>;
   if (kind === 'unknown' || kind === 'childhood') return { kind, at: null };
+  if (kind === 'age') return readAge(x as object);
   if (kind === 'day') return isDay(at) && at >= '1900' ? { kind, at } : null;
   if (kind !== 'year' && kind !== 'about') return null;
   if (!/^(19|20)\d\d$/.test(String(at))) return null;
@@ -279,7 +298,7 @@ export function yearsSince(s: Since, to: string): number | null {
   return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5, to.length) ? n - 1 : n);
 }
 
-/** What sorts the oldest dreams first: childhood before any year, not specified after them all. */
+/** What sorts the oldest dreams first: childhood, or an age without its year, before any year, not specified after them all. */
 export const sinceRank = (s: Since): string => (s.kind === 'unknown' ? '9999' : (sinceAt(s) ?? ''));
 
 /** The first month of each season, north of the equator; south of it, six months later. */
@@ -294,13 +313,17 @@ const startOf = (s: Season, south: boolean): number => (south ? ((SEASON_STARTS[
  * month, a season (its first month, which says of which hemisphere), or a day. Null when not specified. Apart from `due`, the
  * free words, so that a page from before it, which knows only those, never touches it.
  */
-export interface Due {
+export interface Dated {
   kind: 'year' | 'about' | 'month' | Season | 'day';
   at: string;
+  age?: undefined;
 }
+/** Or before an age, as it was typed; `at`: the year it is reached, or null when no date of birth says it. */
+export type Due = Dated | { kind: 'age'; at: string | null; age: number };
 /** What a request, or an entry of the garden, says of « for when », or null when it makes no sense. */
 export function readDue(x: unknown): Due | null {
   const { kind, at } = (x ?? {}) as Partial<Record<keyof Due, unknown>>;
+  if (kind === 'age') return readAge(x as object);
   if (typeof at !== 'string' || !/^(19|20|21)/.test(at)) return null;
   if (kind === 'day') return isDay(at) ? { kind, at } : null;
   if (kind === 'year') return /^\d{4}$/.test(at) ? { kind, at } : null;
@@ -310,16 +333,16 @@ export function readDue(x: unknown): Due | null {
   const month = Number(at.slice(5));
   return month === startOf(kind, false) || month === startOf(kind, true) ? { kind, at } : null;
 }
-export const aboutDue = (months: number, day: string): Due => ({ kind: 'about', at: monthFrom(day, months) });
+export const aboutDue = (months: number, day: string): Dated => ({ kind: 'about', at: monthFrom(day, months) });
 /** The season that starts in that year. */
-export const seasonDue = (kind: Season, year: string, south: boolean): Due => ({
+export const seasonDue = (kind: Season, year: string, south: boolean): Dated => ({
   kind,
   at: `${year}-${String(startOf(kind, south)).padStart(2, '0')}`,
 });
 /** Whether a season is one of the south; null when it is not a season. */
-export const isSouthern = (d: Due): boolean | null => (isSeason(d.kind) ? Number(d.at.slice(5)) !== startOf(d.kind, false) : null);
+export const isSouthern = (d: Dated): boolean | null => (isSeason(d.kind) ? Number(d.at.slice(5)) !== startOf(d.kind, false) : null);
 /** The next season to start after a day. */
-export function nextSeason(day: string, south: boolean): Due {
+export function nextSeason(day: string, south: boolean): Dated {
   const year = Number(day.slice(0, 4));
   return [year, year + 1]
     .flatMap(y => SEASONS.map(s => seasonDue(s, String(y), south)))
@@ -327,15 +350,17 @@ export function nextSeason(day: string, south: boolean): Due {
     .sort((a, b) => a.at.localeCompare(b.at))[0];
 }
 /** The last month of a season. */
-export const seasonEnd = (d: Due): string => monthFrom(d.at, 2);
+export const seasonEnd = (d: Dated): string => monthFrom(d.at, 2);
 /** The months left of an « about », none once it is gone by. */
-const monthsLeft = (d: Due, day: string): number =>
+const monthsLeft = (d: Dated, day: string): number =>
   Math.max(0, (Number(d.at.slice(0, 4)) - Number(day.slice(0, 4))) * 12 + Number(d.at.slice(5)) - Number(day.slice(5, 7)));
 /** An « about » as it is typed, and as it is said, on that day. */
-export const aheadOf = (d: Due, day: string): { n: number; unit: AgoUnit } => typed(monthsLeft(d, day));
-export const aboutAhead = (d: Due, day: string): { n: number; unit: AgoUnit | 'half' } => spoken(monthsLeft(d, day));
+export const aheadOf = (d: Dated, day: string): { n: number; unit: AgoUnit } => typed(monthsLeft(d, day));
+export const aboutAhead = (d: Dated, day: string): { n: number; unit: AgoUnit | 'half' } => spoken(monthsLeft(d, day));
 /** The last day it may be, for sorting; an « about » gone by is still « soon ». */
-function dueEnd(d: Due, day: string): string {
+function dueEnd(d: Due, day: string): string | null {
+  // Within that year: which day, only its owner knows.
+  if (d.kind === 'age') return d.at && `${d.at}-12-31`;
   if (d.kind === 'day') return d.at;
   if (d.kind === 'year') return `${d.at}-12-31`;
   if (d.kind === 'about') return `${monthFrom(day, monthsLeft(d, day))}-31`;
@@ -348,8 +373,8 @@ function dueEnd(d: Due, day: string): string {
 export function dueRank(d: { dueOn: Due | null; due: string | null; status: Status; again?: boolean }, day: string): string {
   // To do again: what it said before it came true is no longer when.
   if (d.status === 'done') return d.again ? '3' : '4';
-  if (!d.dueOn) return d.due ? '2' : '3';
-  const end = dueEnd(d.dueOn, day);
+  const end = d.dueOn && dueEnd(d.dueOn, day);
+  if (!end) return d.due || d.dueOn ? '2' : '3';
   return (end < day ? '1' : '0') + end;
 }
 

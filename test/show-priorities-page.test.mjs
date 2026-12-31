@@ -78,6 +78,7 @@ before(async () => {
   const code = await garden.invite({ member: 'm-fanny' });
   await acceptInvite(F, device(), (await readGardens(F)).others[0], code, FANNY);
   await startChrome(site, 't-jules');
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
 });
 after(async () => {
   await stopChrome();
