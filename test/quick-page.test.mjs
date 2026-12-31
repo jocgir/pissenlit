@@ -70,12 +70,13 @@ before(async () => {
     await wire.bytes(`/dreams/${id}/photo/dream`, PNG);
   }
   await call('PUT', '/list', { shares: [{ kind: 'member', id: 'm-fanny' }] });
+  // Titles long enough never to be spelled by chance in what is encrypted: two letters are, once in twenty times.
   garden = await createGarden(wire, { get: () => 0, set: () => {} }, PASS, newCode());
   for (let i = 1; i <= N; i++)
     await garden.save(
       null,
       0,
-      { title: `S${i}`, text: '', since: year(2000 + i), status: 'someday', created: '2026-01-02T03:04:05.000Z' },
+      { title: `Secret${i}`, text: '', since: year(2000 + i), status: 'someday', created: '2026-01-02T03:04:05.000Z' },
       // Not the same bytes: each is decrypted for itself.
       [{ is: Uint8Array.from([...PNG, i]) }],
     );
@@ -130,7 +131,7 @@ async function open(hash, t) {
 }
 async function unlock() {
   await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
-  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('S1'))`);
+  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret1'))`);
 }
 const title = () => page("return q('h1').textContent");
 /** Every title shown from now on, in order. */
@@ -355,17 +356,19 @@ test('the photos of the dreams before and after are fetched ahead, but not with 
 test('a locked category: at once without its photo, which comes; those beside are decrypted ahead', { skip }, async () => {
   await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
   slowly();
-  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('S1')); entry('S1').click()`);
-  await is('S1');
+  await page(
+    `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret1')); entry('Secret1').click()`,
+  );
+  await is('Secret1');
   slow.photo = 1500;
-  for (const t of ['S2', 'S3', 'S4', 'S5', 'S6', 'S7']) {
+  for (const t of ['Secret2', 'Secret3', 'Secret4', 'Secret5', 'Secret6', 'Secret7']) {
     const ms = await time(t);
     assert.ok(ms < 700, `${t}: ${ms} ms`);
   }
   await page("await until(() => q('#big img')?.src.startsWith('blob:'))");
   await sleep(2500);
   await press('ArrowRight');
-  await is('S8');
+  await is('Secret8');
   await sleep(150);
   assert.ok(await pictured());
   assert.ok(await page("return q('#big img').src.startsWith('blob:')"));
@@ -378,8 +381,10 @@ const alive = () => page('return (await Promise.all(made.map(u => fetch(u).then(
 test('closed: nothing is left, neither the photos decrypted ahead, those on their way, nor the keys pressed', { skip }, async () => {
   await visit(`${site}/?${Math.random()}#c=garden`, '#gPass');
   await page(URLS);
-  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('S1')); entry('S3').click()`);
-  await is('S3');
+  await page(
+    `q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret1')); entry('Secret3').click()`,
+  );
+  await is('Secret3');
   await sleep(500);
   assert.ok((await alive()) > 2);
   slowly();
@@ -392,9 +397,9 @@ test('closed: nothing is left, neither the photos decrypted ahead, those on thei
   assert.equal(await alive(), 0);
   assert.doesNotMatch(
     await page('return document.documentElement.outerHTML + JSON.stringify([{ ...localStorage }, { ...sessionStorage }])'),
-    /S[1-8]\b/,
+    /Secret[1-8]/,
   );
-  assert.ok(!(await seen()).some(t => /^S[45]$/.test(t)), 'nor drawn on the way');
+  assert.ok(!(await seen()).some(t => /^Secret[45]$/.test(t)), 'nor drawn on the way');
   await press('ArrowRight');
   await sleep(200);
   assert.ok(await page("return !!q('#gPass')"));
@@ -408,10 +413,10 @@ test('closed from an ordinary dream, while its neighbours come: that page stays,
   slowly();
   await later();
   await press('End');
-  await page("await until(() => ['R8', 'S8'].includes(q('h1').textContent))");
+  await page("await until(() => ['R8', 'Secret8'].includes(q('h1').textContent))");
   await press('Home');
-  await page("await until(() => ['R1', 'S1'].includes(q('h1').textContent))");
-  if ((await title()) === 'S1') await press('ArrowRight');
+  await page("await until(() => ['R1', 'Secret1'].includes(q('h1').textContent))");
+  if ((await title()) === 'Secret1') await press('ArrowRight');
   await is('R1');
   await page("q('[data-shut]').click()");
   await sleep(1800);
