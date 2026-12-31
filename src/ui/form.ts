@@ -276,8 +276,8 @@ export async function viewForm(id: string | null, category: string | null): Prom
     /** Its category and who sees it as this form starts: left as they are, the next one starts from those of then. */
     began: Draft = { cat: val('#category'), who: whoIn(read()) };
   if (draft) {
-    // One kept by a page of before says only which of the three it started on.
-    const sameWho = !!d && (draft.who === undefined ? first !== 'some' && draft['a-' + first] === true : draft.who === whoIn(draft));
+    // One kept by a page of before says only which of the three it first started on: private, it may have been chosen again since.
+    const sameWho = !!d && (draft.who === undefined ? first === 'list' && draft['a-list'] === true : draft.who === whoIn(draft));
     if (sameWho) for (const k of WHO) delete draft[k];
     if (d && draft.cat === draft.category) delete draft.category;
     // Begun when another time was the one here: its words are not this one's.
