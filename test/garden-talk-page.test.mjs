@@ -1450,7 +1450,10 @@ test('who sees a dream: the last choice made in a form left and opened again, ne
     LINK = "type('#url', 'https://exemple.test/a'); ",
     FANNY = { kind: 'member', id: 'm-fanny' },
     MAX = { kind: 'member', id: 'm-max' },
-    shares = async d => (await clear(d)).own.shares.map(s => s.id);
+    shares = async d => (await clear(d)).own.shares.map(s => s.id),
+    // As a page of before leaves it.
+    BEFORE = d =>
+      `{ const k = 'pissenlit-draft:${d}', { was, who, cat, ...x } = JSON.parse(localStorage[k]); localStorage[k] = JSON.stringify(x); } `;
   // Private again after « like my list », which another device chose meanwhile.
   let d = await begunOn('Privé, encore', { audience: 'private' });
   await at('c=garden');
@@ -1481,13 +1484,22 @@ test('who sees a dream: the last choice made in a form left and opened again, ne
   d = await begunOn('Rendu privé', { audience: 'list' });
   await at('c=garden');
   await page(`${FORM(d)} ${LINK} ${LEFT(d)}
-    { const k = 'pissenlit-draft:${d}', { was, who, cat, ...x } = JSON.parse(localStorage[k]); localStorage[k] = JSON.stringify(x); }`);
+    ${BEFORE(d)}`);
   await J.call('PUT', `/dreams/${d}`, { audience: 'private' });
   await at('c=garden');
   assert.equal((await page(`${BACK(d)} return ${SEEN}`))[0], 'a-private');
   await page(SAVED);
   const x = await clear(d);
   assert.deepEqual([x.own.audience, x.url], ['private', 'https://exemple.test/a']);
+  // And one where private was chosen again: it stays the choice, whatever another device made of it meanwhile.
+  d = await begunOn('Privé, choisi de nouveau', { audience: 'private' });
+  await at('c=garden');
+  await page(`${FORM(d)} q('#a-list').click(); ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { audience: 'list' });
+  await at('c=garden');
+  assert.equal((await page(`${BACK(d)} q('#a-private').click(); ${LEFT(d)} ${BEFORE(d)} ${BACK(d)} return ${SEEN}`))[0], 'a-private');
+  await page(`${LINK} ${SAVED}`);
+  assert.equal((await clear(d)).own.audience, 'private');
 });
 
 test('two notes, or two steps, put together and too long: said, and nothing is cut', { skip }, async () => {
