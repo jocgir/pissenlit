@@ -18,7 +18,7 @@ import { startPwa } from 'descaps-common/ui/pwa';
 import { lang, setLang, useLang, onLang, tx } from './lang.ts';
 import { api } from './api.ts';
 import { known } from './session.ts';
-import { href, placeOf, stale } from './store.ts';
+import { asSomeone, href, placeOf, stale } from './store.ts';
 import { viewAll } from './all.ts';
 import { forgetSearch, viewCategory, viewList, viewShared } from './list.ts';
 import { viewDream } from './dream.ts';
@@ -71,7 +71,7 @@ function view(): Promise<void> {
     if (!theirs(place.id)) return viewDoor(place.id);
     return dream ? viewDream(place, dream) : viewCategory(place, GARDEN_ID);
   }
-  if (place.kind === 'mine' && !mine()) {
+  if ((place.kind === 'mine' || asSomeone(place)) && !mine()) {
     const one = edit ?? dream;
     if (isLocked(category) || (one && isEntry(one)) || ((one || h.has('new')) && closedHere())) return viewDoor('');
   }

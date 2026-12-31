@@ -47,7 +47,6 @@ export const isOpen = (g: Garden | null | undefined): boolean => !!g && every().
 export const holder = (entry: string): Garden | undefined => every().find(g => g.entries.has(entry) || g.bin.has(entry));
 /** Whom one of mine is open to; for a guest, whose it is. */
 export const whoOf = (g: Garden): string => now?.guests.get(g.id)?.who ?? (now?.ring ? (now.ring.who.get(g.id) ?? '') : (now?.who ?? ''));
-export const setGuest = (g: Garden, name: string): void => void now?.ring?.who.set(g.id, name);
 /** Names of this page's own: the history says neither which category was seen nor, from one visit to another, how many. */
 const aliases = new Map<string, string>();
 export function catOf(g: Garden): string {
