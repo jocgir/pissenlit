@@ -58,7 +58,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: cp wrangler.example.toml wrangler.toml
-      - run: npm test -- --part=${{ matrix.part }}/${{ strategy.job-total }}
+      - run: npm test -- --part=${{ matrix.part }}/6
 
   # The one check to wait for. It always gives an answer: a job left out would pass for a success.
   test:
@@ -89,7 +89,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    concurrency: deploy
+    # One at a time, and none takes the place of one that waits: it may be the older one, which then leaves the newer out.
+    concurrency:
+      group: deploy
+      queue: max
     steps:
       - uses: actions/checkout@v7
       # An older run that ends late, or is run again, must not take back a newer version.
