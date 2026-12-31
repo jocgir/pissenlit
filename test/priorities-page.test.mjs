@@ -796,28 +796,30 @@ test('on a phone, a tablet and a computer, in every language', { skip }, async (
   const langs = readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''));
   await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: { level: 4, theme: 'needs' }, oddsShown: true, audience: 'list' });
   await travel();
-  for (const [w, high] of [
-    [375, 667],
-    [820, 1180],
-    [1280, 800],
-  ]) {
-    await size(w, high);
-    for (const lang of langs) {
-      await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
-      for (const [hash, wait, parts] of [
-        ['c=travel', '[data-grip]', '#order .link, [data-grip]'],
-        ['d=' + D['Longer un fjord'], '[data-field=odds]', '.odds .chip, #oddsTheme, #oddsShow'],
-        ['', '#likely', '#likely'],
-        ['edit=' + D['Longer un fjord'], '#oddsTheme', '.odds .chip, #oddsTheme'],
-        ['settings', '#oddsCard', '#oddsCard .chk'],
+  for (const lang of langs) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    for (const [hash, wait, parts] of [
+      ['c=travel', '[data-grip]', '#order .link, [data-grip]'],
+      ['d=' + D['Longer un fjord'], '[data-field=odds]', '.odds .chip, #oddsTheme, #oddsShow'],
+      ['', '#likely', '#likely'],
+      ['edit=' + D['Longer un fjord'], '#oddsTheme', '.odds .chip, #oddsTheme'],
+      ['settings', '#oddsCard', '#oddsCard .chk'],
+    ])
+      for (const [w, high] of [
+        [375, 667],
+        [820, 1180],
+        [1280, 800],
       ]) {
-        await at(hash, wait);
-        if (hash.startsWith('d=')) await page(unfold);
+        await size(w, high);
+        // Only the styles know the size: the page is turned to it, and loaded at each in one language.
+        if (w === 375 || lang === 'fr') {
+          await at(hash, wait);
+          if (hash.startsWith('d=')) await page(unfold);
+        }
         const r = await page(
-          `return [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll('${parts}')].every(e => { const { height, width, right } = e.getBoundingClientRect(); return e.matches('.link') || (height >= 43 && (!e.matches('select') || (width > 90 && right <= innerWidth))); })]`,
+          `await until(() => innerWidth === ${w}); return [document.documentElement.scrollWidth <= innerWidth, [...document.querySelectorAll('${parts}')].every(e => { const { height, width, right } = e.getBoundingClientRect(); return e.matches('.link') || (height >= 43 && (!e.matches('select') || (width > 90 && right <= innerWidth))); })]`,
         );
         assert.deepEqual(r, [true, true], `${lang} ${w} ${hash}`);
       }
-    }
   }
 });

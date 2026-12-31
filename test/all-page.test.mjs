@@ -309,17 +309,18 @@ test('several hundred dreams: soon there, their photos only as they come near, a
 
 test('on a phone, a tablet and a computer, in every language', { skip }, async () => {
   const langs = readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''));
-  for (const [w, high] of [
-    [375, 667],
-    [820, 1180],
-    [1280, 800],
-  ]) {
-    await size(w, high);
-    for (const lang of langs) {
-      await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
-      await all();
+  for (const lang of langs) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    for (const [w, high] of [
+      [375, 667],
+      [820, 1180],
+      [1280, 800],
+    ]) {
+      await size(w, high);
+      // Only the styles know the size: the page is turned to it, and loaded at each in one language.
+      if (w === 375 || lang === 'fr') await all();
       const r = await page(
-        `q('.only summary').click(); return [document.documentElement.scrollWidth, [...document.querySelectorAll('main :is(.chip, #by, .pick, summary, .list a)')].every(e => e.getBoundingClientRect().height >= 43)]`,
+        `await until(() => innerWidth === ${w}); q('.only').open = true; return [document.documentElement.scrollWidth, [...document.querySelectorAll('main :is(.chip, #by, .pick, summary, .list a)')].every(e => e.getBoundingClientRect().height >= 43)]`,
       );
       assert.deepEqual(r, [w, true], `${lang} ${w}`);
       if (lang === 'fr') await shot(`all-${w}`);

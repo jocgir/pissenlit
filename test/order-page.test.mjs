@@ -266,17 +266,19 @@ test('from one list to another, an empty one too', { skip }, async () => {
 });
 
 test('it fits in every language, on a phone and an iPad', { skip }, async () => {
-  for (const w of [375, 820]) {
-    await size(w, 900);
-    for (const lang of readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''))) {
-      await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
-      await photos();
-      const fits =
-        "return [...document.querySelectorAll('[data-order] > li')].every(l => [...l.querySelectorAll('.row > *')].every(b => b.getBoundingClientRect().right <= l.getBoundingClientRect().right + 1)) && document.documentElement.scrollWidth === innerWidth";
-      assert.ok(await page(fits), `photos ${lang} ${w}`);
-      await visit(`${site}/?${Math.random()}#settings`, '.cats li');
-      assert.ok(await page(fits), `categories ${lang} ${w}`);
-    }
+  for (const lang of readdirSync(new URL('../locales/ui/', import.meta.url)).map(f => f.replace('.json', ''))) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    for (const [what, load] of [
+      ['photos', photos],
+      ['categories', () => visit(`${site}/?${Math.random()}#settings`, '.cats li')],
+    ])
+      for (const w of [375, 820]) {
+        await size(w, 900);
+        // Only the styles know the size: the page is turned to it, and loaded at each in one language.
+        if (w === 375 || lang === 'fr') await load();
+        const fits = `await until(() => innerWidth === ${w}); return [...document.querySelectorAll('[data-order] > li')].every(l => [...l.querySelectorAll('.row > *')].every(b => b.getBoundingClientRect().right <= l.getBoundingClientRect().right + 1)) && document.documentElement.scrollWidth === innerWidth`;
+        assert.ok(await page(fits), `${what} ${lang} ${w}`);
+      }
   }
 });
 
