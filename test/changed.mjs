@@ -2,14 +2,14 @@
 // and the server's are not imported by the tests that go through a browser or through the network: those are left to the CI,
 // and said.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
 
 /** What a file imports of this repository, from its text; `read` gives a file's, or null. */
 const imports = (file, text) =>
   [...text.matchAll(/^(?:import|export)\b[^'"]*?['"](\.[^'"]+)['"]/gm)].map(([, to]) => normalize(join(dirname(file), to)));
 
-export function touched(tests, changed, read = f => (existsSync(f) ? readFileSync(f, 'utf8') : null)) {
+export function touched(tests, changed, read = f => (statSync(f, { throwIfNoEntry: false })?.isFile() ? readFileSync(f, 'utf8') : null)) {
   const seen = new Map();
   const reaches = f => {
     if (changed.includes(f)) return true;
