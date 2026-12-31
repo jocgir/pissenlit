@@ -485,7 +485,7 @@ test('« Save » in a locked category: the same, by a finger, the mouse and the 
       way,
       BOXES.filter(([name]) => ['why', 'due', 'since', 'odds'].includes(name)),
     );
-    assert.doesNotMatch(await stored(), /raison|pluie/);
+    nothingOf(['raison', 'pluie'], await stored());
   }
 });
 
