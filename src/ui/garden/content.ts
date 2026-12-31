@@ -12,6 +12,7 @@ import {
   STATUSES,
   toCome,
   UNKNOWN,
+  yearless,
   type Due,
   type Odds,
   type Since,
@@ -146,6 +147,10 @@ export function clean(x: Partial<Content>): Content {
     ...(x.origin ? { origin: text(x.origin) } : {}),
     ...(x.moved ? { moved: text(x.moved) } : {}),
   };
+}
+/** Without the years worked out from an age: they follow the date of birth, and are nobody's words. */
+export function ageless(c: Content): Content {
+  return { ...c, since: yearless(c.since), dueOn: yearless(c.dueOn) };
 }
 export const same = (a: Content, b: Content): boolean =>
   JSON.stringify({ ...clean(a), updated: '' }) === JSON.stringify({ ...clean(b), updated: '' });

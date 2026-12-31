@@ -63,7 +63,9 @@ export async function viewShare(): Promise<void> {
     dreams = sorted(o.list),
     privates = dreams.filter(d => d.own!.audience === 'private'),
     some = dreams.filter(d => d.own!.audience === 'some'),
-    also = alsoSeen(dreams.filter(d => d.own!.audience === 'list'));
+    also = alsoSeen(dreams.filter(d => d.own!.audience === 'list')),
+    // An age and its year, in a dream the link shows.
+    saysAge = dreams.some(d => d.own!.audience === 'list' && [d.since, d.dueOn].some(x => x?.kind === 'age' && x.at));
   pageTitle(tx('share.title'));
   app.innerHTML = `${top(navLinks(known(), 'share'))}<main class="wrap"><h1>${h('share.title')}</h1><p class="intro">${h('share.intro')}</p>${
     dreams.length
@@ -71,7 +73,7 @@ export async function viewShare(): Promise<void> {
       : ''
   }<div class="two">
   <section class="card"><h2>${h('share.with')}</h2><div id="with">${peopleField('whom', groups, shares)}${journalPicker(shares)}</div>${also ? `<p class="notice">${esc(also)}</p>` : ''}${follow(o.list)}</section>
-  <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${
+  <div><section class="card"><h2>${h('share.secret')}</h2><p class="soft">${h('share.secretHint')}</p>${saysAge ? `<p class="notice" id="saysAge">${h('share.secretAge')}</p>` : ''}${
     link
       ? `<p class="url"><b>${esc(address)}</b></p><div class="row"><button type="button" class="btn" id="copyLink">${h('share.copyLink')}</button><button type="button" class="btn ghost" id="endLink">${h('share.endLink')}</button></div><p class="hint">${h('share.endLinkHint')}</p>`
       : `<button type="button" class="btn" id="makeLink">${h('share.makeLink')}</button>`

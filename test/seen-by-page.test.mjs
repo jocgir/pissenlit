@@ -273,6 +273,58 @@ test('the category and its dreams are to the letter what the guest reads on thei
   assert.doesNotMatch(mine.list, /Rêve effacé/);
 });
 
+test('an age is what its guest reads, with the year that was saved: never worked out from my date of birth, nor that date', {
+  skip,
+}, async () => {
+  const BORN = '1982-02-28',
+    title = 'Traverser un lac gelé',
+    born = (who, date) => app.sql('PL', `UPDATE accounts SET birth_date=${date ? `'${date}'` : 'NULL'} WHERE id='acc-${who}'`),
+    dream = `(await until(() => entry(${JSON.stringify(title)}))).click(); await until(() => q('h1')?.textContent === ${JSON.stringify(title)} && q('.dream'));`,
+    read = `${exact} ${dream} return { is: await exact('.dream', 0), says: q('.dream').innerText, all: ${all} };`,
+    both = async () => {
+      await as('jules');
+      await preview('m-max');
+      const mine = await page("q('#apart .tile').click(); " + read);
+      await as('max');
+      await goTo('g=' + G.max.id, '#gPass');
+      const theirs = await page(enter(HERS) + read);
+      assert.deepEqual([mine.is, mine.says], [theirs.is, theirs.says]);
+      for (const x of [mine.all, theirs.all]) assert.ok(!x.includes(BORN) && !x.includes('1950'));
+      return mine.says;
+    };
+  // Saved for someone born in 1980; my date was changed since, in another app, and the guest has one too.
+  await G.max.load();
+  const id = await G.max.save(
+    null,
+    0,
+    { ...plain(title), since: { kind: 'age', at: '1988', age: 8 }, dueOn: { kind: 'age', at: '2090', age: 110 } },
+    [],
+  );
+  born('jules', BORN);
+  born('max', '1950-05-05');
+  try {
+    const before = await both();
+    for (const x of [/8 ans/, /1988/, /110 ans/, /2090/]) assert.match(before, x);
+    assert.doesNotMatch(before, /1990|2092/);
+    // My own page works them out from my date as it is now, and has them saved: then both follow.
+    await as('jules');
+    await goTo('c=garden', '#gPass');
+    await page(`${enter(PASS)} await until(() => q('[data-shut]'))`);
+    for (let i = 0; i < 40 && G.max.entries.get(id).content.since.at !== '1990'; i++) {
+      await sleep(250);
+      await G.max.load();
+    }
+    const after = await both();
+    for (const x of [/8 ans/, /1990/, /110 ans/, /2092/]) assert.match(after, x);
+    assert.doesNotMatch(after, /1988|2090/);
+  } finally {
+    born('jules', null);
+    born('max', null);
+    await G.max.load();
+    await G.max.remove(id, G.max.entries.get(id).version);
+  }
+});
+
 test("what does not open is told as on the guest's page, without a button; a deleted one that does not is not", { skip }, async () => {
   const both = async () => {
     const wrong =
