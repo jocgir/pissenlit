@@ -2,7 +2,7 @@
 // It decides what goes online without being tested again, so it says yes only when all of this is true, and no at the first doubt:
 //  - `main` is now at a merge of two commits, the second one being the head of the pull request;
 //  - the tests of that head succeeded, in this workflow, for a pull request, on a branch of this very repository (never a
-//    fork's), less than a day ago;
+//    fork's), less than a day ago, and at the first try: what passes only once run again is a doubt;
 //  - what they ran on is known (GitHub merges the pull request with its base first: the step « Tested <commit> » of the job
 //    « test » names that merge), it is a merge of that same head, and its tree is the one `main` has now. The same tree means the
 //    same files to the last byte, this workflow and the packages' versions included.
@@ -22,13 +22,14 @@ export async function alreadyTested(get, repo, sha, now = Date.now()) {
   );
   for (const run of runs) {
     // What was asked for is checked again: a filter that GitHub would not know is ignored without a word.
-    const age = now - Date.parse(run.run_started_at);
+    const age = now - Date.parse(run.created_at);
     if (
       run.path !== WORKFLOW ||
       run.event !== 'pull_request' ||
       run.status !== 'completed' ||
       run.conclusion !== 'success' ||
       run.head_sha !== head ||
+      run.run_attempt !== 1 ||
       run.repository?.full_name !== repo ||
       run.head_repository?.full_name !== repo ||
       !(age >= 0 && age < DAY)
