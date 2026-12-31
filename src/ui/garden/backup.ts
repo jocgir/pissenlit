@@ -9,7 +9,7 @@
 import { GARDEN, isGardenId, type GardenView, type PassSlot } from '../../../shared/garden.ts';
 import type { Drawing } from '../../../shared/dream.ts';
 import { b64, mark, newId, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
-import { type Content, same, shotsOf, unplaced, type Shot } from './content.ts';
+import { ageless, type Content, same, shotsOf, unplaced, type Shot } from './content.ts';
 import type { Ring } from './ring.ts';
 import { masterOf, openEntries, type Entry, type Garden, type Index, type Secret } from './vault.ts';
 
@@ -245,9 +245,9 @@ export async function restoreBackup(
     const whole = e.content.origin ?? `${b.origin}/${e.id}/${e.version}/${b.mark(e.id)}`,
       own = b.origin === g.id ? g.entries.get(e.id) : undefined;
     // A version's number says little: an older garden went on from there with other words, and one only put elsewhere among the
-    // priorities is the same one.
+    // priorities, or whose years were worked out again since, is the same one.
     if (
-      (own && same(unplaced(own.content), unplaced(e.content))) ||
+      (own && same(unplaced(ageless(own.content)), unplaced(ageless(e.content)))) ||
       origins.has(whole) ||
       (await again(g, b, e, whole.split('/').slice(0, 2).join('/') + '/'))
     )

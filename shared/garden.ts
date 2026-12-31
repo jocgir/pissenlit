@@ -5,7 +5,7 @@ export const GARDEN = {
    * What an entry may hold (src/ui/garden/content.ts). A page that writes entries says which one it knows: one from before
    * would drop what it does not know, so the server refuses its changes. To raise with any new field.
    */
-  format: 8,
+  format: 9,
   /** Of an entry: LIMITS.photos of the dream, and as many of each of the LIMITS.times it came true. */
   photos: 372,
   entries: 500,

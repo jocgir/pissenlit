@@ -30,7 +30,7 @@ export interface DreamRow {
   custom: string | null;
   /** 0 when not specified: since_kind and since_at then mean nothing. */
   since_known: number;
-  since_kind: Exclude<Since['kind'], 'unknown'>;
+  since_kind: Exclude<Since['kind'], 'unknown' | 'age'>;
   since_at: string | null;
   why: string | null;
   url: string | null;
@@ -38,6 +38,9 @@ export interface DreamRow {
   due: string | null;
   due_kind: Due['kind'] | null;
   due_at: string | null;
+  /** The ages typed; since_at and due_at are then their years, or null without a date of birth. */
+  since_age: number | null;
+  due_age: number | null;
   done_on: string | null;
   thanks: string | null;
   memory: string | null;

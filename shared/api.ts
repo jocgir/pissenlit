@@ -23,6 +23,8 @@ export interface SessionView {
   lang: string | null;
   needsEmail: boolean;
   image: string | null;
+  /** The person's own date of birth (YYYY-MM-DD), null without one; absent when it could not be read. Never anyone else's. */
+  birthDate?: string | null;
   groups: MyGroup[];
 }
 
@@ -322,6 +324,8 @@ export interface DreamInput {
   status?: Status;
   due?: string | null;
   dueOn?: Due | null;
+  /** This page knows the ages: its « not specified » takes one out, where a page from before says it unasked. */
+  ages?: true;
   odds?: Odds | null;
   /** Of a dream that says it, and not with a new one: `odds: null` takes it back. */
   oddsShown?: boolean;

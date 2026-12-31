@@ -74,9 +74,9 @@ test('nothing, zero, or too long: said, and not saved', { skip }, async () => {
   assert.equal(await page('return location.hash'), '#edit=' + id);
   assert.deepEqual((await find(id)).since, since);
   // Another choice: the field out of sight stops nothing.
-  await page("q('#s-childhood').click()");
+  await page("q('#s-unknown').click()");
   await save();
-  assert.equal((await find(id)).since.kind, 'childhood');
+  assert.equal((await find(id)).since.kind, 'unknown');
 });
 
 test('an older dream keeps its year alone when something else changes', { skip }, async () => {
