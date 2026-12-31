@@ -1445,6 +1445,51 @@ test('a draft of a dream come true, or that comes true since: what was not touch
   assert.deepEqual([x.own.audience, x.why], ['private', 'Depuis']);
 });
 
+test('who sees a dream: the last choice made in a form left and opened again, never one from before', { skip }, async () => {
+  const SEEN = "[q('[name=audience]:checked').id, [...document.querySelectorAll('#some .pick [data-id]')].map(x => x.dataset.id)]",
+    LINK = "type('#url', 'https://exemple.test/a'); ",
+    FANNY = { kind: 'member', id: 'm-fanny' },
+    MAX = { kind: 'member', id: 'm-max' },
+    shares = async d => (await clear(d)).own.shares.map(s => s.id);
+  // Private again after « like my list », which another device chose meanwhile.
+  let d = await begunOn('Privé, encore', { audience: 'private' });
+  await at('c=garden');
+  await page(`${FORM(d)} q('#a-list').click(); ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { audience: 'list' });
+  await at('c=garden');
+  assert.equal((await page(`${BACK(d)} q('#a-private').click(); ${LEFT(d)} ${BACK(d)} return ${SEEN}`))[0], 'a-private');
+  await page(`${LINK} ${SAVED}`);
+  assert.equal((await clear(d)).own.audience, 'private');
+  // Someone taken away after another device let them in.
+  d = await begunOn('Sans Max', { audience: 'some', shares: [FANNY] });
+  await at('c=garden');
+  await page(`${FORM(d)} pick('#some', 'Max'); ${LEFT(d)}`);
+  await J.call('PUT', `/dreams/${d}`, { shares: [FANNY, MAX] });
+  await at('c=garden');
+  const GONE = `q('#some .pick [data-id="m-max"]').click(); `;
+  assert.deepEqual(await page(`${BACK(d)} ${GONE} ${LEFT(d)} ${BACK(d)} return ${SEEN}`), ['a-some', ['m-fanny']]);
+  await page(`${LINK} ${SAVED}`);
+  assert.deepEqual(await shares(d), ['m-fanny']);
+  // Left for the garden and opened several times: whom it is shared with is still there.
+  d = await begunOn('Toujours Fanny', { audience: 'some', shares: [FANNY] });
+  await at('c=garden');
+  await page(`${FORM(d)} ${LOCK} ${LEFT(d)} ${BACK(d)} ${LEFT(d)}`);
+  assert.deepEqual(await page(`${BACK(d)} ${LOCK.replace('Jardin', 'Voyages')} return ${SEEN}`), ['a-some', ['m-fanny']]);
+  await page(`${LINK} ${SAVED}`);
+  assert.deepEqual(await shares(d), ['m-fanny']);
+  // A draft kept by a page of before, the dream made private since.
+  d = await begunOn('Rendu privé', { audience: 'list' });
+  await at('c=garden');
+  await page(`${FORM(d)} ${LINK} ${LEFT(d)}
+    { const k = 'pissenlit-draft:${d}', { was, who, cat, ...x } = JSON.parse(localStorage[k]); localStorage[k] = JSON.stringify(x); }`);
+  await J.call('PUT', `/dreams/${d}`, { audience: 'private' });
+  await at('c=garden');
+  assert.equal((await page(`${BACK(d)} return ${SEEN}`))[0], 'a-private');
+  await page(SAVED);
+  const x = await clear(d);
+  assert.deepEqual([x.own.audience, x.url], ['private', 'https://exemple.test/a']);
+});
+
 test('two notes, or two steps, put together and too long: said, and nothing is cut', { skip }, async () => {
   const other = await second(),
     { root } = await now(),
