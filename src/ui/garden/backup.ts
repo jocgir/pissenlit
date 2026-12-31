@@ -4,7 +4,8 @@
 //
 // The file: « PLGARDEN » · the header's length (4 bytes) · the header (JSON: the keys as the server keeps them, the index,
 // the ids and sizes) · the entries and the photos, one after the other · the messages of their discussions, when there are any:
-// a list like the server's, each encrypted (format 2; without any, format 1 as before). Nothing in it is in clear but ids, sizes,
+// a list like the server's, each encrypted (format 2; without any, format 1 as before). A reaction is one of them, as on the
+// server: a page that does not know them gives the emoji back as a message. Nothing in it is in clear but ids, sizes,
 // times, whether each message is its owner's or a guest's, and which discussions are closed.
 // With several locked categories: « PLGARDNS » · a header's length · the header (their sizes) · such a file for each, the root
 // first. Those after it have no passphrase in theirs: their master key is encrypted by the root's.
@@ -13,7 +14,7 @@ import type { Drawing } from '../../../shared/dream.ts';
 import { b64, mark, newId, readCode, unb64, Unopened, unseal, unsealJson, useDataKey, useMaster, type Bytes } from './crypto.ts';
 import { ageless, type Content, same, shotsOf, unplaced, type Shot } from './content.ts';
 import type { Ring } from './ring.ts';
-import { openAll } from './said.ts';
+import { byEntry, openAll, standing } from './said.ts';
 import { Damaged, masterOf, openEntries, type Entry, type Garden, type Heard, type Index, type Secret } from './vault.ts';
 
 const MAGIC = 'PLGARDEN',
@@ -109,7 +110,7 @@ export interface Backup {
   /** The other locked categories of the file. */
   others: Backup[];
   entries: Entry[];
-  /** By entry, what was said of it. */
+  /** By entry, what was said of it, and the reactions. */
   talk: Map<string, Heard[]>;
   /** The entries whose discussion is closed. */
   closed: Set<string>;
@@ -245,9 +246,14 @@ async function talkIn(file: Blob, key: CryptoKey, head: Header): Promise<{ talk:
     good = all.filter(
       (m): m is SealedMessage => isGardenId(m?.id) && there.has(m.entry) && Number.isSafeInteger(m.pos) && typeof m.data === 'string',
     ),
-    { said } = await openAll(key, head.id, head.gen, good);
-  for (const { id, entry, guest, text, at } of said.sort((a, b) => a.pos - b.pos))
-    talk.set(entry, [...(talk.get(entry) ?? []), { from: id, guest, text, at }]);
+    { said, mute } = await openAll(key, head.id, head.gen, good);
+  for (const [entry, some] of byEntry(said)) {
+    const { messages, reactions } = standing(some, mute);
+    talk.set(
+      entry,
+      [...messages, ...reactions].map(({ id, guest, text, at, on }) => ({ from: id, guest, text, at, on })),
+    );
+  }
   return { talk, mute: all.length - said.length };
 }
 
@@ -282,7 +288,7 @@ const NEVER = ['talk.full', 'garden.talkFull'];
  * Puts back what a garden no longer has, and only adds: an entry changed since the backup stays as it is, and the one of the
  * backup comes beside it. Done again (or again after it stopped halfway), it adds nothing twice. The messages come back with
  * their entries, those of an entry that is still there too; not when `talk` is false. `unsaid`: how many could not. A closed
- * discussion comes back closed; that of an entry still there stays as it is.
+ * discussion comes back closed; that of an entry still there stays as it is. `unreacted`: the same as `unsaid`, for reactions.
  */
 export async function restoreBackup(
   g: Garden,
@@ -293,7 +299,8 @@ export async function restoreBackup(
   let added = 0,
     kept = 0,
     damaged = b.lost,
-    unsaid = 0;
+    unsaid = 0,
+    unreacted = 0;
   await g.load();
   await g.loadTalk();
   const origins = new Map([...g.entries.values()].map(e => [e.content.origin, e.id]));
@@ -344,12 +351,14 @@ export async function restoreBackup(
       } catch (x) {
         if (!(x instanceof Damaged) && !NEVER.includes((x as { code?: string }).code ?? '')) throw x;
         // Some may have come before there was no more room.
-        unsaid += await g.unsaid(at, all);
+        const left = await g.unsaid(at, all);
+        unsaid += left.messages;
+        unreacted += left.reactions;
       }
     progress(i + 1, b.entries.length);
   }
   if (b.name && !g.name) await g.describe({ name: b.name, drawing: b.drawing });
-  return { added, kept, damaged, unsaid };
+  return { added, kept, damaged, unsaid, ...(unreacted ? { unreacted } : {}) };
 }
 
 interface Restored {
@@ -357,6 +366,7 @@ interface Restored {
   kept: number;
   damaged: number;
   unsaid: number;
+  unreacted?: number;
 }
 /** Which locked category here is the one a file holds. */
 const placeOf = ({ every }: Ring, { origin }: Backup): Garden | undefined =>
@@ -382,7 +392,7 @@ export async function restoreAll(
   progress: (done: number, total: number) => void = () => {},
   talk = true,
 ): Promise<Restored> {
-  const sum = { added: 0, kept: 0, damaged: 0, unsaid: 0 },
+  const sum: Restored = { added: 0, kept: 0, damaged: 0, unsaid: 0 },
     all = [b, ...b.others],
     total = all.reduce((n, x) => n + x.entries.length, 0);
   let done = 0;
@@ -399,6 +409,7 @@ export async function restoreAll(
     const r = await restoreBackup(g, x, n => progress(done + n, total), talk);
     done += x.entries.length;
     for (const k of ['added', 'kept', 'damaged', 'unsaid'] as const) sum[k] += r[k];
+    if (r.unreacted) sum.unreacted = (sum.unreacted ?? 0) + r.unreacted;
     // It holds something again.
     if (g === ring.root && r.added) await ring.stand(true);
   }

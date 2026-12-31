@@ -595,15 +595,16 @@ function fromDream(d: Dream): Next {
 const at = (id: string): string => '/dreams/' + encodeURIComponent(id);
 /** My dreams in clear, as the server has them now. */
 const inClear = async (): Promise<Dream[]> => (await api<ListView>('GET', '/list')).dreams;
-/** Erases a dream in clear, only as it was read, with its reactions; true when it is gone. `talk`: its last message, lost or copied. */
-async function erase(d: Dream, talk = lossOf(d)): Promise<boolean> {
+/** Erases a dream in clear, only as it was read; true when it is gone. `talk`, `reactions`: its last message and its last reaction, lost or copied; `reacted`: as in EraseInput. */
+async function erase(d: Dream, talk = lossOf(d), reactions = lastReaction(d), reacted: string | null = null): Promise<boolean> {
   const b: EraseInput = {
     updated: d.own!.updated,
     notes: d.own!.notes.map(n => n.id),
     photos: photosIn(d).map(p => p.id),
     times: others(d).map(t => t.id),
     talk,
-    reactions: lastReaction(d),
+    reactions,
+    reacted,
   };
   try {
     await api('POST', at(d.id) + '/erase', b);
@@ -715,17 +716,36 @@ const sayOf = (t: Again | Time): string => J([t.on, t.thanks, t.memory]);
 /** Said by the page itself: with a code, so that it is not taken for the absence of an answer. */
 const refused = (key: 'talk.lossNew' | 'garden.moveMute' | 'garden.changed', params = {}): Error =>
   Object.assign(new Error(tx(key, params)), { code: key });
-/** What was said of a dream in clear, to come along with it: nothing when its owner accepted to lose it. */
-async function comingWith(g: Garden, d: Dream): Promise<{ all: Heard[]; last: string | null; closed: boolean }> {
-  // They never come along: one since the question stops it too.
-  if (!reactionsAccepted(d)) throw refused('talk.lossNew');
-  const { kept, messages, last, closed } = await g.incoming({ dream: d.id });
-  if (lossAccepted(d)) return { all: [], last: lossOf(d), closed };
-  // Someone else wrote since the question.
-  if (!kept) throw refused('talk.lossNew');
+/** What was said of a dream in clear, and the reactions, to come along with it: not what its owner accepted to lose. */
+async function comingWith(
+  g: Garden,
+  d: Dream,
+): Promise<{ all: Heard[]; last: string | null; reacted: string | null; chosen: string | null; closed: boolean }> {
+  const { kept, messages, last, closed, reactions } = await g.incoming({ dream: d.id }),
+    lost = lossAccepted(d),
+    without = reactionsAccepted(d);
+  // Someone else wrote or reacted since the question; or the messages they are on do not come along.
+  if ((!lost && !kept) || (!without && (!reactions?.kept || (lost && lossOf(d))))) throw refused('talk.lossNew');
   return {
-    all: messages.map(m => ({ from: m.id, guest: m.guest, text: m.text, at: m.created })),
-    last: last as string | null,
+    all: [
+      ...(lost ? [] : messages).map(m => ({ from: m.id, guest: m.guest, text: m.text, at: m.created })),
+      ...(without ? [] : reactions!.all).map(r => ({
+        from: r.id,
+        guest: r.guest,
+        text: r.emoji,
+        at: r.created,
+        on: r.on ?? '',
+        state: `${r.created}/${r.emoji}`,
+      })),
+    ],
+    last: lost ? lossOf(d) : (last as string | null),
+    reacted: without ? lastReaction(d) : reactions!.last,
+    chosen: without
+      ? null
+      : (reactions!.all
+          .map(r => r.created)
+          .sort()
+          .at(-1) ?? null),
     closed,
   };
 }
@@ -840,7 +860,7 @@ export const moveIn = (
         : '';
       let gone: boolean;
       try {
-        gone = await erase(d, talk.last);
+        gone = await erase(d, talk.last, talk.reacted, talk.chosen);
       } catch (e) {
         throw halfway(e);
       }
@@ -901,7 +921,8 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
       // Taken out of the bin since, it is not finishing that move: what came then stays as it is there.
       async there => {
         await to.loadTalk();
-        const copies = to.talkOf(there).messages.filter(m => m.how === 1);
+        const { messages, reactions } = to.talkOf(there),
+          copies = [...messages, ...reactions].filter(m => m.how === 1);
         if (!copies.length) return true;
         const { touched } = await to.incoming(source);
         return !!touched && copies.every(m => m.created >= touched);
@@ -909,8 +930,8 @@ export const moveBetween = (id: string, b: DreamInput, base?: Dream): Promise<Dr
     );
     try {
       for (let i = 1; ; i++) {
-        const { messages, along, last, closed } = await leavingWith(from, id, to);
-        await talkTo(to, made.id, again || i > 1, source, along ? messages : [], closed, asked?.gen);
+        const { messages, reactions, along, last, closed } = await leavingWith(from, id, to);
+        await talkTo(to, made.id, again || i > 1, source, along ? [...messages, ...reactions] : [], closed, asked?.gen);
         try {
           await from.remove(id, e.version, last);
           break;

@@ -395,8 +395,8 @@ test('a longest message goes through whatever is in it; limits are said', async 
   await refused('garden.talkFull', g.say(first, 'Plus de place'));
   empty();
   app.sql('DB', 'DELETE FROM dream_sends');
-  for (let i = 0; i < LIMITS.messagesMinute; i++) await g.say(first, `Vite ${i}`);
-  await refused('talk.tooFast', g.say(first, 'Trop vite'));
+  for (let i = 0; i < GARDEN.sendsMinute; i++) await g.say(first, `Vite ${i}`);
+  await refused('garden.talkFast', g.say(first, 'Trop vite'));
   await g.eraseSaid(
     g
       .talkOf(first)
@@ -674,6 +674,7 @@ test('from one locked category to another: only for the same two people', async 
     closed: false,
     touched: app.sql('DB', `SELECT updated FROM dream_garden_entries WHERE id='${here}'`)[0].updated,
     messages: [],
+    reactions: null,
   });
   await refused('garden.changed', a.bringSaid(to, source, (await g.leaving(here)).messages));
   assert.equal(rows(`garden='${a.id}'`).length, 0, 'all of them, or none');
@@ -1108,7 +1109,7 @@ test('a copy of a copy: what is there already is not doubled; two that are the s
     mark: () => 'm',
     photo: null,
   });
-  const file = b(Array.from({ length: 620 }, (_, i) => heard(`Trop ${i}`, i % 2)));
+  const file = b(Array.from({ length: GARDEN.talkEntry + 20 }, (_, i) => heard(`Trop ${i}`, i % 2)));
   assert.deepEqual(await restoreBackup(g, file), { added: 1, kept: 0, damaged: 0, unsaid: 20 });
   assert.deepEqual(await restoreBackup(g, file), { added: 0, kept: 1, damaged: 0, unsaid: 20 });
 });

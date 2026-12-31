@@ -1,11 +1,13 @@
 // The garden's rules and what its API sends and takes. The bytes are opaque to the server: only the page encrypts and
 // decrypts them (src/ui/garden/crypto.ts).
+import { LIMITS } from './dream.ts';
+
 export const GARDEN = {
   /**
    * What an entry may hold (src/ui/garden/content.ts). A page that writes entries says which one it knows: one from before
    * would drop what it does not know, so the server refuses its changes. To raise with any new field.
    */
-  format: 11,
+  format: 12,
   /** Of an entry: LIMITS.photos of the dream, and as many of each of the LIMITS.times it came true. */
   photos: 372,
   entries: 500,
@@ -24,10 +26,15 @@ export const GARDEN = {
   allBytes: 60_000_000,
   /** A message encrypted: LIMITS.message characters, however they are written in JSON, and what encryption adds. */
   messageBytes: 13 * 1024 + 29,
-  /** Messages of each of the two in one dream; and in bytes, those of a person's gardens together, and of every garden. */
+  /** Messages and reactions, which the server cannot tell apart, that each of the two writes with one dream; and in bytes, those of a person's gardens together, and of every garden. */
   messages: 300,
+  /** How many of both one person sends in a minute and in a day, in all gardens: as many as on readable dreams, where each has its own count. */
+  sendsMinute: LIMITS.messagesMinute + LIMITS.reactionsMinute,
+  sendsDay: LIMITS.messagesDay + LIMITS.reactionsDay,
   talkBytes: 20_000_000,
   allTalkBytes: 60_000_000,
+  /** What an entry holds at most once some are copied to it: a readable dream's 500 messages, with their reactions, and what is written since. */
+  talkEntry: 2200,
   /** Messages in one answer, encrypted again in one request, and copied in one: a value or more each, and D1 takes 100. */
   talkPage: 200,
   talkPageBytes: 400_000,
@@ -244,7 +251,7 @@ export interface RotationEnd {
   index: string;
 }
 /**
- * A message of a discussion. `guest`: written by the guest's token, not by the owner's. `since`: the data key it was written
+ * A message of a discussion, or a reaction to one or to the dream: which of them, only what is encrypted says. `guest`: written by the guest's token, not by the owner's. `since`: the data key it was written
  * under: only the present guest has the present one; 0 when put back from a backup. `how`: 0 written here; copied by the owner's
  * page, 1 with a dream that moved, 2 from a backup.
  */
@@ -300,6 +307,16 @@ export interface IncomingView {
   touched: string | null;
   /** Of a dream in clear, when they are kept: this garden's owner opens an entry's by themselves. */
   messages: { id: string; guest: 0 | 1; text: string; created: string }[];
+  /**
+   * The reactions to a dream in clear and to its messages, with the last one; null for an entry, where they count as messages.
+   * `kept`: all of them, and all the messages, are the owner's or the present guest's.
+   */
+  reactions: {
+    count: number;
+    kept: boolean;
+    last: string | null;
+    all: { id: string; on: string | null; guest: 0 | 1; emoji: string; created: string }[];
+  } | null;
 }
 /**
  * POST /api/garden/:id/messages/copies: the owner's page puts messages with an entry. The author of one that moves is read from

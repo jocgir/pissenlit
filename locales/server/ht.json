@@ -53,6 +53,8 @@
   "garden.guestTaken": "Jaden an deja louvri pou yon moun. Mete fen nan aksè sa a anvan.",
   "garden.devicesMax": "Pa plis pase {max} aparèy ka louvri jaden an. Retire youn anvan.",
   "garden.talkFull": "Kategori ou fèmen yo pa gen plas ankò pou lòt mesaj. Efase kèk anvan.",
+  "garden.talkFast": "Anpil mesaj oswa reyaksyon nan ti tan: anyen pa voye, e sa ou t ap ekri a toujou la. Eseye ankò nan yon minit.",
+  "garden.talkDay": "Anpil mesaj oswa reyaksyon depi yè: anyen pa voye, e sa ou t ap ekri a toujou la. Eseye ankò pita.",
   "garden.talkNew": "Gen yon nouvo mesaj nan diskisyon rèv sa a. Anyen pa chanje: li l, epi eseye ankò.",
   "mail.appName": "Pissenlit",
   "dream.changed": "Rèv sa a chanje sou yon lòt aparèy. Rechaje paj la epi eseye ankò.",

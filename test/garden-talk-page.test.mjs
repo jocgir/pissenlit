@@ -359,7 +359,7 @@ const react = async (w, d, emoji, on = null) => {
   await w.call('PUT', `/dreams/${d}/reactions`, { on, emoji, me, name });
 };
 
-test('into a locked category: its messages come along, its reactions do not, and that is said; one more meanwhile stops it', {
+test('into a locked category: its reactions come along with its messages; one of someone else meanwhile stops it, and they are lost once that is said', {
   skip,
 }, async () => {
   const d = await readable('Planter un verger', [J, 'Des pommiers']),
@@ -371,7 +371,7 @@ test('into a locked category: its messages come along, its reactions do not, and
   await page(`await go('d=${d}', '.dream'); hold('/entries'); ${MOVE('Jardin')} await asked('/entries')`);
   const [ask] = await page('return asks');
   assert.match(ask, /Le message de sa discussion vient avec lui, chiffré/);
-  assert.match(ask, /2 réactions seront effacées pour de bon/);
+  assert.doesNotMatch(ask, /réaction/);
   await react(M, d, '🎉');
   await page(`free('/entries'); await until(() => q('#toast').textContent && !q('#dreamForm').inert); await settled()`);
   const still = await J.call('GET', `/dreams/${d}/talk`);
@@ -382,7 +382,7 @@ test('into a locked category: its messages come along, its reactions do not, and
   let { root } = await now();
   const [e] = byTitle(root, 'Planter un verger');
   assert.deepEqual(heard(root, e.id), [['me', 'Des pommiers']]);
-  assert.equal(await page("return !!q('#reactions, .react')"), false);
+  assert.deepEqual(root.talkOf(e.id).reactions, []);
   // Without any message.
   const only = await page(`await go('d=${alone}', '.dream'); ${MOVE('Jardin')} ${MOVED} return asks[0]`);
   assert.match(only, /1 réaction sera effacée pour de bon/);
@@ -1176,6 +1176,71 @@ test('a move stopped, the readable dream changed elsewhere, the form opened agai
       byTitle((await now()).root, title).map(e => [e.content.text, e.content.photos.length]),
       there.map(text => [text, 1]),
     );
+  }
+});
+
+test('the same with a discussion and its reactions, which change too: it is asked, and each is there once', { skip }, async () => {
+  const g = (await now()).root;
+  await openTo('fanny', F, g);
+  const talkOf = async d => {
+    const { messages, reactions } = await J.call('GET', `/dreams/${d}/talk`);
+    return [messages.map(m => [m.text, ...(m.reactions ?? []).map(r => r.emoji)]), reactions.map(r => r.emoji)];
+  };
+  /** The same of an entry. */
+  const talkIn = (all, e) => {
+    const { messages, reactions } = all.talkOf(e.id),
+      on = id => reactions.filter(r => r.on === id).map(r => r.text);
+    return [messages.map(m => [m.text, ...on(m.id)]), on('')];
+  };
+  const before = [
+      [
+        ['De Jules', '👏'],
+        ['De Fanny', '❤️'],
+      ],
+      ['🌻'],
+    ],
+    after = [[['De Jules', '🎉'], ['De Fanny', '❤️'], ['Dit depuis']], ['🌻']];
+  for (const press of ['over', 'both']) {
+    const title = `Un phare à deux, ${press}`,
+      d = await readable(title, [J, 'De Jules'], [F, 'De Fanny']),
+      on = async text => (await J.call('GET', `/dreams/${d}/talk`)).messages.find(m => m.text === text).id;
+    await J.call('PUT', `/dreams/${d}`, { why: 'Avant' });
+    await react(F, d, '🌻');
+    await react(F, d, '👏', await on('De Jules'));
+    await react(J, d, '❤️', await on('De Fanny'));
+    await at('c=garden');
+    await page(
+      `await go('d=${d}', '.dream'); await toForm(); await until(() => q('#why')); type('#why', 'À moi'); ${LEFT(d)} ${STOPPED('Jardin')}`,
+    );
+    let { root } = await now();
+    assert.deepEqual(
+      byTitle(root, title).map(e => talkIn(root, e)),
+      [before],
+    );
+    // Elsewhere: the dream, a message, and another emoji in the place of the first.
+    await J.call('PUT', `/dreams/${d}`, { why: 'De l’autre' });
+    const { me, name } = await F.call('GET', `/dreams/${d}/talk`);
+    await F.call('POST', `/dreams/${d}/talk`, { text: 'Dit depuis', me, name });
+    await react(F, d, '🎉', await on('De Jules'));
+    await page(`${LEFT(d)} ${BACK(d)} ${ASKED}`);
+    assert.deepEqual([await why(d), await talkOf(d)], ['De l’autre', after], 'only asked');
+    await page(`q('dialog [data-${press}]').click(); await until(() => !q('dialog')); ${MOVED}`);
+    ({ root } = await now());
+    const there = byTitle(root, title);
+    if (press === 'over') {
+      assert.equal(await why(d), undefined);
+      assert.deepEqual(
+        there.map(e => [e.content.text, talkIn(root, e)]),
+        [['À moi', after]],
+      );
+    } else {
+      // Beside it: the discussion stays with the dream that stays, and what is kept beside takes none of it.
+      assert.deepEqual([await why(d), await talkOf(d)], ['De l’autre', after]);
+      assert.deepEqual(
+        there.map(e => talkIn(root, e)).sort((a, b) => b[0].length - a[0].length),
+        [before, [[], []]],
+      );
+    }
   }
 });
 

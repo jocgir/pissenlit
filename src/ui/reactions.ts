@@ -35,6 +35,10 @@ const names = (l: Reaction[]): string => new Intl.ListFormat(locale(lang())).for
 let over: { el: HTMLElement; from: HTMLElement; close: (back?: boolean) => void } | null = null;
 /** Closes it: what it is about is drawn anew, or gone. */
 export const closeReactions = (): void => over?.close();
+/** What waits for it to be closed: what is around it is not drawn anew meanwhile. */
+const waiting: (() => void)[] = [];
+/** Until the one that is open is closed; null when none is. */
+export const reacting = (): Promise<void> | null => (over?.el.isConnected ? new Promise(r => waiting.push(r)) : null);
 addEventListener('hashchange', closeReactions);
 /** After the keyboard was used in it: back to the pill or the button, on what is drawn by now; else to the page. */
 function focusBack(key: string, emoji = ''): void {
@@ -61,6 +65,7 @@ function float(from: HTMLElement, label: string, html: string): { el: HTMLElemen
   const close = (back = false): void => {
     if (over?.el !== el) return;
     over = null;
+    for (const then of waiting.splice(0)) then();
     stop.abort();
     el.remove();
     if (from.hasAttribute('aria-expanded')) from.setAttribute('aria-expanded', 'false');
