@@ -772,8 +772,7 @@ test('locking goes on: whoever was given access since is named, even when nothin
 
 /**
  * A finger as Safari has it on an iPhone or an iPad (test/inplace-page.test.mjs): the mouse's events come once it is up, to what is
- * under it then, and the focus goes to nothing. `meanwhile`: what happens before it is up; `then`, before the click. The page waits
- * 400 ms for that click (CLICK, src/ui/garden/talk.ts), and `then` alone may take as long here: that wait, and no other, is longer.
+ * under it then, and the focus goes to nothing. `meanwhile`: what happens before it is up; `then`, before the click.
  */
 const ipad = (on, meanwhile = '', then = '') =>
   page(`const e = ${on}; e.scrollIntoView({ block: 'center' }); await wait(60);
@@ -781,10 +780,7 @@ const ipad = (on, meanwhile = '', then = '') =>
     const finger = { ...at, pointerType: 'touch', pointerId: 7, isPrimary: true };
     e.dispatchEvent(new PointerEvent('pointerdown', finger));
     await wait(40); ${meanwhile}
-    const later = window.setTimeout;
-    window.setTimeout = (f, ms, ...x) => later(f, ms === 400 ? 4000 : ms, ...x);
     (e.isConnected ? e : document.body).dispatchEvent(new PointerEvent('pointerup', finger));
-    window.setTimeout = later;
     await wait(40); ${then}
     const under = document.elementFromPoint(at.clientX, at.clientY);
     if (!e.isConnected || !(e.contains(under) || under?.contains(e))) return 'gone';
