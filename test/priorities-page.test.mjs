@@ -272,7 +272,7 @@ test('how likely: on its page, the answer alone; touched, the five of them and t
   // Answered on another device meanwhile: said, and never replaced without a yes.
   await page(unfold);
   await call('PUT', '/dreams/' + D['Longer un fjord'], { odds: { level: 1, theme: 'needs' } });
-  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)'))");
   assert.match(await page("return q('.inplace [data-why]').textContent"), /Je n'ai qu'à me décider/);
   await page("q('.inplace [data-no]').click(); await until(() => !q('.inplace'))");
   assert.deepEqual([await said(), await oddsOf('Longer un fjord')], ["Je n'ai qu'à me décider", { level: 1, theme: 'needs' }]);
@@ -457,7 +457,7 @@ test('shown to those who see the dream: off at first, says who and what, and tak
   // Refused: still shown, and the page says so.
   await at('d=' + id, '[data-field=odds]');
   await page(
-    `${unfold} const real = window.fetch; window.fetch = (u, o) => (o?.method === 'PUT' ? Promise.reject(new TypeError('x')) : real(u, o)); q('#oddsShown').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err')); window.fetch = real`,
+    `${unfold} const real = window.fetch; window.fetch = (u, o) => (o?.method === 'PUT' ? Promise.reject(new TypeError('x')) : real(u, o)); q('#oddsShown').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)')); window.fetch = real`,
   );
   assert.equal((await ownOf(id)).oddsShown, true);
   assert.equal((await box())[3], "Ils lisent « Il me faut quelqu'un » jusqu'à l'enregistrement.");
@@ -513,14 +513,14 @@ test('shown: « Undo » puts the box back with the answer; another device’s is
   // Unticked elsewhere since: another answer is not shown by a page that does not know.
   await page(unfold);
   await call('PUT', '/dreams/' + id, { oddsShown: false });
-  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)'))");
   assert.deepEqual(await is(), [2, false]);
   assert.match(await page("return q('.inplace [data-why]').textContent"), /À portée de main · Personne d'autre ne le voit/);
   await leave();
   // Ticked elsewhere since: nor is one chosen as « nobody sees it ».
   await page(unfold);
   await call('PUT', '/dreams/' + id, { oddsShown: true });
-  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err'))");
+  await page("q('#odds-4').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)'))");
   assert.deepEqual(await is(), [2, true]);
   assert.match(await page("return q('.inplace [data-why]').textContent"), /À portée de main · Montré à : Fanny/);
   await leave();
@@ -540,7 +540,7 @@ test('shown: a lost answer, a slow one and a list only the link opens never pass
   assert.deepEqual(await under(), [ALONE, true]);
   // Nor can it be read again: the page says that it does not know, open or folded, until it does.
   await page(
-    `${unfold} { const real = window.fetch; window.fetch = async (u, o) => { if (o?.method === 'PUT') await real(u, o); throw new TypeError('x'); }; q('#oddsShown').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err')); await settled(); window.fetch = real }`,
+    `${unfold} { const real = window.fetch; window.fetch = async (u, o) => { if (o?.method === 'PUT') await real(u, o); throw new TypeError('x'); }; q('#oddsShown').click(); q('.inplace [data-save]').click(); await until(() => q('.inplace .err:not(:empty)')); await settled(); window.fetch = real }`,
   );
   assert.match((await box())[3], /^Le serveur n'a pas répondu/);
   await leave();
@@ -577,6 +577,8 @@ test('shown: a lost answer, a slow one and a list only the link opens never pass
 const LOST =
   "window.real = window.fetch; window.fetch = async (u, o) => { if (o?.method && o.method !== 'GET') await real(u, o); throw new TypeError('x'); };";
 const FOUND = 'window.fetch = real;';
+/** Said in the box, once what is saved could not be read again either; a panel may have an empty place for errors from the start. */
+const UNSAVED = "await until(() => q('.inplace .err:not(:empty)'));";
 const SAVE = "q('.inplace [data-save]').click();";
 const inGarden = `(await until(() => q('#gPass'))).value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => entry('Secret A'));`;
 const both = "[q('#oddsReads')?.textContent, q('#oddsSeen').textContent]";
@@ -602,7 +604,7 @@ test('shown: the locked categories closed meanwhile, another dream’s page stil
   await page("free('/dreams/'); await settled()");
   assert.deepEqual(await under(), [ALONE, true]);
   // No answer at all.
-  await page(`${unfold} ${LOST} q('#oddsShown').click(); ${SAVE} await until(() => q('.inplace .err')); await wait(100); ${FOUND}`);
+  await page(`${unfold} ${LOST} q('#oddsShown').click(); ${SAVE} ${UNSAVED} ${FOUND}`);
   assert.match((await under())[0], /^Le serveur n'a pas répondu/);
   // Taken back at once: it is asked, whatever was there before.
   await page(`q('#oddsShown').click(); ${SAVE} await settled()`);
@@ -617,7 +619,7 @@ test('shown in a locked category: no answer, and it cannot be read again: never 
   await page(`${inGarden} entry('Secret C').click(); await until(() => q('[data-field=odds]'))`);
   await answer(2);
   assert.deepEqual(await under(), [ALONE, true]);
-  await page(`${unfold} ${LOST} q('#oddsShown').click(); ${SAVE} await until(() => q('.inplace .err')); await wait(100); ${FOUND}`);
+  await page(`${unfold} ${LOST} q('#oddsShown').click(); ${SAVE} ${UNSAVED} ${FOUND}`);
   assert.match((await box())[3], /^Le serveur n'a pas répondu/);
   await leave();
   assert.match((await under())[0], /^Le serveur n'a pas répondu/);
@@ -667,7 +669,7 @@ test('shown: while who sees the dream changes, nor is it « nobody »', { skip }
   // Not read again either.
   await call('PUT', '/dreams/' + id, { audience: 'private' });
   await at('d=' + id, '#oddsSeen');
-  await page(`${open} ${LOST} ${SAVE} await until(() => q('.inplace .err')); await wait(100); ${FOUND}`);
+  await page(`${open} ${LOST} ${SAVE} ${UNSAVED} ${FOUND}`);
   assert.match((await under())[0], /^Le serveur n'a pas répondu/);
   await leave();
   await call('PUT', '/dreams/' + id, { audience: 'list', oddsShown: false });
