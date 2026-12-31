@@ -12,8 +12,9 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
   un âge, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, avant un âge, un jour, ou quelques mots à soi), de petites étapes,
   mises en ordre par glisser-déposer.
 - **Modifié là où on le lit** : sur la page d'un rêve, son propriétaire touche ce qu'il veut changer. Un texte s'ouvre à sa
-  place, un choix dans un petit panneau juste dessous; quitter le champ enregistre, ou Entrée sur une seule ligne, Échap remet ce qui était là,
-  et « Enregistré » permet d'annuler. La catégorie et l'état sont enregistrés dès qu'on choisit. Qui le voit, un passage vers ou depuis une catégorie verrouillée et la suppression demandent
+  place, un choix dans un petit panneau juste dessous; quitter le champ enregistre ce qui a changé, ou Entrée sur une seule ligne, Échap remet ce qui
+  était là, et « Enregistré » permet d'annuler. « Enregistrer » reste grisé tant que rien n'a changé. La catégorie et l'état sont
+  enregistrés dès qu'on choisit. Qui le voit ne s'enregistre que par son bouton : modifié, il reste ouvert jusque-là. Un passage vers ou depuis une catégorie verrouillée et la suppression demandent
   d'abord. Un doigt qui défile ou qui glisse, une sélection, un lien ou une photo déposée n'ouvrent rien. Ce qui n'a pas pu être
   enregistré reste là, et dit pourquoi; ce qu'un autre appareil a changé entre-temps est montré à côté, et jamais remplacé sans un
   oui. Un nouveau rêve garde son formulaire.
