@@ -161,9 +161,12 @@ dans [test/talk.test.mjs](test/talk.test.mjs).
 | repris | comme avant |
 | effacé pour de bon | effacée avec lui |
 | accompli | continue |
-| déplacé dans une catégorie verrouillée | effacée pour de bon, une fois que son propriétaire a lu combien de messages et de réactions partent. Le serveur refuse d'effacer le rêve lisible s'il en est venu un ou une depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
+| déplacé dans une catégorie verrouillée | chiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la personne à qui la catégorie est ouverte, membre d'un de ses groupes; sinon effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Ses réactions ne le suivent jamais : elles sont effacées pour de bon, et la question dit combien. Le serveur refuse d'effacer le rêve lisible si un message ou une réaction est venu depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
+| déplacé d'une catégorie verrouillée à une autre | rechiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la même personne, membre d'un de ses groupes, à qui les deux catégories sont ouvertes; sinon elle reste chiffrée avec l'original, dans la corbeille, pendant 30 jours, puis s'efface avec lui |
+| sorti d'une catégorie verrouillée | reste chiffrée avec l'original, dans la corbeille, puis s'efface avec lui, une fois que son propriétaire a lu combien de messages partent : elle ne devient jamais lisible |
 
-Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire. Ceux du jardin le sont.
+Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire. Ceux du jardin le sont :
+voir « La discussion d'un rêve verrouillé », plus bas.
 
 ### Les réactions
 
@@ -183,6 +186,7 @@ quoi montrer et quoi faire.
   Retirée, elle n'en est plus une; remplacée, elle n'en est pas une autre.
 - Discussion fermée : ses messages n'en prennent plus, et celles qui y sont restent. Le rêve, lui, en prend encore.
 - 30 par minute et 500 par jour pour une personne.
+- Dans une catégorie verrouillée, il n'y en a pas encore.
 - Le reste suit la discussion (le tableau plus haut). Une réaction s'efface aussi avec son message.
 
 ## Le jardin
@@ -209,14 +213,17 @@ pas une app à part :
 - **Verrouiller une catégorie** y fait entrer ses rêves un à un, comme ci-dessous, puis la catégorie lisible disparaît;
   déverrouiller fait l'inverse, et ses rêves redeviennent privés. Arrêté en chemin, chaque rêve est entier d'un côté ou de
   l'autre, et la page de la catégorie offre de continuer ([src/ui/garden/convert.ts](src/ui/garden/convert.ts)). Ce qui est
-  dans la corbeille ne bouge pas : ce qui était lisible le reste, ce qui était chiffré aussi.
+  dans la corbeille ne bouge pas : ce qui était lisible le reste, ce qui était chiffré aussi. La question dit combien de
+  messages de discussion suivent, et combien sont perdus.
 - **Un rêve qu'on y déplace** est chiffré, enregistré, relu et comparé; alors seulement, la version lisible est effacée pour
   de bon. Une sauvegarde de la base faite avant peut encore la contenir. Un rêve qui en sort redevient lisible, et privé,
-  après une question claire.
+  après une question claire. Avant tout déplacement vers une catégorie que quelqu'un d'autre lit, ou lira en acceptant son
+  invitation, la question nomme cette personne. Ouverte à quelqu'un d'autre entre cette question et le déplacement, rien n'y va.
 
 Il n'apparaît jamais dans le partage, le lien secret ni la copie en texte. Dans « Voir comme… », ce qui est ouvert à une personne
 ne se montre que pendant que le jardin est ouvert, dessiné sur l'appareil par la fonction même qui dessine la page de la
-personne invitée ([src/ui/garden/seen-by.ts](src/ui/garden/seen-by.ts)) : sans le journal ni les priorités. La personne est
+personne invitée ([src/ui/garden/seen-by.ts](src/ui/garden/seen-by.ts)) : sans le journal ni les priorités, et avec la
+discussion telle qu'elle la lit, sans rien pouvoir y faire. La personne est
 reconnue par les identifiants de ses places dans les groupes, jamais par un nom; quelqu'un d'invité par une adresse n'est pas
 reconnu, et la page le dit. Fermé, une seule ligne, la même pour tout le monde, dit qu'il y a peut-être plus à voir; aucune si le
 jardin est caché de la liste. Tout ce que contient un de ses
@@ -255,7 +262,7 @@ WebCrypto, avant d'être envoyé.
 - **Une autre personne** peut lire chacune. La page offre par son nom le ou la partenaire du propriétaire, selon ce que les
   organisateurs des groupes ont déclaré; cet accès finit aussi quand les deux ne sont plus dans un même groupe. Elle ne nomme
   personne d'autre des groupes : toute autre personne s'invite par une adresse courriel, relue avant de continuer, sans groupe
-  en commun, et lit jusqu'à ce que le propriétaire y mette fin. Seul un compte qui a confirmé cette adresse peut accepter. Un
+  en commun, et lit, et écrit dans les discussions, jusqu'à ce que le propriétaire y mette fin. Seul un compte qui a confirmé cette adresse peut accepter. Un
   couple qui change ensuite ne donne ni ne retire aucun accès.
   - Le propriétaire lui donne un lien, ou lui montre son code QR, autrement que par Pissenlit : « Envoyer le lien » ouvre son
     propre courriel ou ses messages. Le lien contient un code qui ouvre la clé de données une fois, pendant sept jours. Il est
@@ -277,9 +284,39 @@ WebCrypto, avant d'être envoyé.
     longueur : ni le serveur ni la taille ne le révèlent. De même, quand il montre ses priorités, la position de chaque rêve est dans
     l'index chiffré, toujours en quatre signes, blancs quand rien n'est montré; ce choix s'éteint avec l'accès. Elle pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
     puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a été lu ou copié.
+- **La discussion d'un rêve verrouillé** est celle de tout rêve partagé, entre le propriétaire et la personne invitée
+  ([src/ui/garden/talk.ts](src/ui/garden/talk.ts), [server/garden-talk.ts](server/garden-talk.ts)). Chacun y écrit et efface
+  ses messages; le propriétaire efface n'importe lequel et la ferme. Tant que personne d'autre n'a accès, elle ne se montre
+  pas, sauf au propriétaire s'il y reste des messages. 300 messages par personne et par rêve.
+  - Chaque message est chiffré par la clé de données, lié à sa catégorie, à son rêve, à son auteur et à la clé sous laquelle il
+    a été écrit ([src/ui/garden/said.ts](src/ui/garden/said.ts)). Ce qu'on est en train d'écrire attend dans la mémoire de la
+    page, chiffré dès que le jardin se ferme, jamais dans le stockage du navigateur. Jardin fermé, rien ne dit qu'il y a du
+    nouveau.
+  - Ce que le serveur sait d'un message : qu'il existe, de quelle entrée, s'il est du propriétaire ou de la personne invitée,
+    l'heure, sa taille au kilo-octet près, s'il a été écrit là, déplacé avec son rêve ou remis d'une sauvegarde, et sous
+    laquelle des clés successives il a été écrit d'abord. Il sait aussi qu'une discussion est fermée, et quand quelqu'un marque
+    des messages comme lus, pas lesquels. Quand un rêve déménage avec ses messages, il voit d'où ils viennent, et ne le garde pas.
+  - Les messages d'une personne invitée par une adresse ne suivent jamais un rêve d'un endroit à l'autre : le propriétaire
+    n'apprend jamais quel compte est le sien, et des messages qui suivent, ou non, le lui diraient. Ceux d'une personne qui n'a plus
+    accès ne suivent pas non plus.
+  - La page ne nomme qui lira qu'avec la clé en service : ouverte à quelqu'un d'autre depuis, elle le dit, et le message attend
+    qu'on l'envoie de nouveau. Une discussion fermée le reste quand son rêve déménage. Un déplacement arrêté puis repris ne met
+    jamais à la corbeille un rêve chiffré où quelque chose s'est écrit depuis : il finit là, ou la page dit que les deux restent.
+  - Quelqu'un de nouveau lit ce qui s'est dit avant : le propriétaire apprend combien de messages il y a avant d'inviter. Les
+    messages d'une personne qui n'a plus accès restent, signés « Quelqu'un qui avait accès avant », jamais du nom de la suivante. Un
+    message copié, avec son rêve ou depuis une sauvegarde, le dit.
+  - Un message qui ne s'ouvre pas est annoncé, jamais caché. Il empêche de changer la clé à la fin d'un accès, et de déplacer son
+    rêve avec sa discussion, jusqu'à ce que le propriétaire accepte de l'effacer. L'accès, lui, est coupé tout de suite.
+  - **Ses limites.** Les deux personnes ont la même clé de données; seul le serveur dit de qui vient un message. Avec l'aide du
+    serveur, l'une pourrait donc faire passer un message pour celui de l'autre. Seul, le propriétaire peut changer ce qu'on
+    montre comme écrit par la personne invitée, puisque c'est sa page qui chiffre tout de nouveau quand la clé change; elle ne
+    peut pas en faire autant. Le serveur peut cacher un message, changer leur ordre, ou en redonner un effacé jusqu'au prochain
+    changement de clé.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce
-  qui manque.
+  qui manque. Elle contient les discussions, et lesquelles sont fermées; un message déjà là, de la même personne, avec les mêmes
+  mots et la même heure, n'est pas remis; quand quelqu'un d'autre les lirait là où elles reviennent, la page le nomme et
+  demande d'abord. Une copie avec des messages ne s'ouvre pas dans une page d'avant les discussions verrouillées.
 - **Il se ferme** après quinze minutes sans un geste, à l'écran ou non (5, 30, 60, ou seulement à la fermeture de
   l'application, au choix sur chaque appareil), ou quand on quitte la page. Les clés et les textes ne sont que dans la mémoire de la page.
 - **Une page d'une ancienne version** restée ouverte peut le lire, mais n'y change rien : elle perdrait ce qu'elle ne

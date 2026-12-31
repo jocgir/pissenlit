@@ -7,11 +7,12 @@ import type { Draft } from '../drafts.ts';
 import { h, tx } from '../lang.ts';
 import { redraw } from '../nav.ts';
 import { closedGarden, href, type Place } from '../store.ts';
+import { unreadDot } from '../talk.ts';
 import { drawingsOf, LOCKED, nameIn, photosOf, picture } from '../words.ts';
 import { askDoor } from './door.ts';
 import { delay, delayKnown, setDelay } from './lock.ts';
 import { halfway, wireHalfway } from './convert.ts';
-import { attempt, catOf, decryptOf, draftOf, dropSecret, keepSecret, mine, nameOf, pending, resume, ring, theirs } from './open.ts';
+import { attempt, catOf, decryptOf, draftOf, dropSecret, holder, keepSecret, mine, nameOf, pending, resume, ring, theirs } from './open.ts';
 import { seenBy } from './seen-by.ts';
 import { dreamNow, guestList, inGarden } from './source.ts';
 import { readGardens, type Garden } from './vault.ts';
@@ -21,7 +22,7 @@ import { wire } from './wire.ts';
 export const typedBase = (d: Dream): Dream | undefined => (inGarden(d) ? draftOf('page:' + d.id)?.base : undefined);
 /** What is being typed on the page of a dream of the garden: the garden may close by itself, and gives it back (open.ts). */
 export function keepTyped(d: Dream, fields: Draft, files?: Blob[], base?: Dream | null): void {
-  if (!inGarden(d) || !mine()) return;
+  if (!inGarden(d) || !(mine() || holder(d.id))) return;
   const key = 'page:' + d.id,
     was = draftOf(key),
     all = { ...was?.fields, ...fields },
@@ -31,6 +32,9 @@ export function keepTyped(d: Dream, fields: Draft, files?: Blob[], base?: Dream 
   else dropSecret(key);
 }
 export const typedOn = (d: Dream): Draft => (inGarden(d) && draftOf('page:' + d.id)?.fields) || {};
+/** Whether something is begun on the page of one of these entries, and not sent: a message, a note, a step. Not a field changed in place. */
+export const begunOn = (ids: Iterable<string>): boolean =>
+  [...ids].some(id => Object.entries(draftOf('page:' + id)?.fields ?? {}).some(([k, v]) => !!v && !k.startsWith('in:')));
 export const typedFiles = (d: Dream): Blob[] => (inGarden(d) && draftOf('page:' + d.id)?.files) || [];
 
 /** What is done with a locked category: on the garden's own page when it is the only one. */
@@ -161,11 +165,13 @@ export function asGuests(host: HTMLElement, p: Place & { kind: 'as' }, who: stri
       });
 }
 
+/** Whether something was said there that I have not read: only while it is open. */
+const news = (g: Garden | null): boolean => !!g?.hasTalk && [...g.entries.keys()].some(id => g.talkOf(id).unread);
 /** The gardens opened to me, as lines of « Shared with me ». Without an answer, that page does without them. */
 export async function guestGardens(): Promise<string[]> {
   const { others } = await readGardens(wire).catch(() => ({ others: [] }));
   return others.map(
     o =>
-      `<li><a href="${href({ kind: 'garden', id: o.id })}"><b>${h('garden.of', { name: o.name })}</b><small>${h(o.invite ? 'garden.invitation' : theirs(o.id) ? 'garden.isOpen' : 'garden.locked')}</small></a></li>`,
+      `<li><a href="${href({ kind: 'garden', id: o.id })}">${unreadDot(news(theirs(o.id)))}<b>${h('garden.of', { name: o.name })}</b><small>${h(o.invite ? 'garden.invitation' : theirs(o.id) ? 'garden.isOpen' : 'garden.locked')}</small></a></li>`,
   );
 }

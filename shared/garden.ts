@@ -5,7 +5,7 @@ export const GARDEN = {
    * What an entry may hold (src/ui/garden/content.ts). A page that writes entries says which one it knows: one from before
    * would drop what it does not know, so the server refuses its changes. To raise with any new field.
    */
-  format: 10,
+  format: 11,
   /** Of an entry: LIMITS.photos of the dream, and as many of each of the LIMITS.times it came true. */
   photos: 372,
   entries: 500,
@@ -22,6 +22,19 @@ export const GARDEN = {
   totalBytes: 20_000_000,
   /** …and every garden's: apart from the dreams' photos (LIMITS.allBytes), in the same database. */
   allBytes: 60_000_000,
+  /** A message encrypted: LIMITS.message characters, however they are written in JSON, and what encryption adds. */
+  messageBytes: 13 * 1024 + 29,
+  /** Messages of each of the two in one dream; and in bytes, those of a person's gardens together, and of every garden. */
+  messages: 300,
+  talkBytes: 20_000_000,
+  allTalkBytes: 60_000_000,
+  /** Messages in one answer, encrypted again in one request, and copied in one: a value or more each, and D1 takes 100. */
+  talkPage: 200,
+  talkPageBytes: 400_000,
+  talkBatch: 40,
+  talkCopies: 25,
+  /** How far someone has read, encrypted. */
+  readsBytes: 32 * 1024 + 29,
   binDays: 30,
   inviteDays: 7,
   /** Invitations of an account in a day, to anyone. */
@@ -185,6 +198,8 @@ export interface ChangesInput {
   restore?: string[];
   /** Entries that no longer open, given up: erased, if they are there at all. */
   forget?: string[];
+  /** For those removed: the last message its owner accepted to lose (its `pos`). One said since refuses it all (garden.talkNew). */
+  heard?: { entry: string; last: number }[];
 }
 /** POST /api/garden/:id/rotation. `gen`: the key to replace; when it already is, nobody's access ends. */
 export interface RotationStart {
@@ -198,6 +213,11 @@ export type InviteInput = Whom & {
   proof: string;
   /** What the guest will show to set their passphrase: derived from the data key, which the invitation opens. */
   token: string;
+  /**
+   * Whether the owner was told that there are messages here, which whoever comes will read. When there are and they were not, nobody
+   * is invited; absent, the page is from before there were any.
+   */
+  told?: boolean;
 };
 /** My partner, as a person of one of my groups; anyone, by an address; or whoever already is the guest, once more. */
 export type Whom = { member: string } | { email: string } | { again: true };
@@ -222,6 +242,81 @@ export interface RotationEnd {
   rev: number;
   dataKey: string;
   index: string;
+}
+/**
+ * A message of a discussion. `guest`: written by the guest's token, not by the owner's. `since`: the data key it was written
+ * under: only the present guest has the present one; 0 when put back from a backup. `how`: 0 written here; copied by the owner's
+ * page, 1 with a dream that moved, 2 from a backup.
+ */
+export interface SealedMessage {
+  id: string;
+  entry: string;
+  pos: number;
+  guest: 0 | 1;
+  since: number;
+  how: 0 | 1 | 2;
+  created: string;
+  data: string;
+}
+/** GET /api/garden/:id/messages?after=<pos>: the messages after that one, by pages. A guest gets nothing of a deleted entry. */
+export interface TalkPage {
+  gen: number;
+  /** Whether someone else reads them now: without anyone, nobody writes. */
+  shared: boolean;
+  messages: SealedMessage[];
+  /** Not all of them are here: the rest is asked for after the last one. */
+  more: boolean;
+  /** With the last page: the pos of all there are, so that one erased goes; and the entries whose discussion is closed. */
+  there: number[];
+  closed: string[];
+  /** How far I have read, encrypted. */
+  reads: string | null;
+}
+/** POST /api/garden/:id/messages. Sent again as it was, it is there once. */
+export interface MessageInput {
+  format: number;
+  gen: number;
+  id: string;
+  entry: string;
+  data: string;
+}
+/** PUT /api/garden/:id/reads; `was`: as it was read. */
+export interface ReadsInput {
+  was: string | null;
+  data: string;
+}
+/** Where messages that are copied come from: a dream in clear of mine, an entry of another of my gardens, or a backup. */
+export type TalkSource = { dream: string } | { garden: string; of: string } | { backup: true };
+/** GET /api/garden/:id/incoming?dream=… or ?garden=…&of=…: what would come with a dream that moves into this garden. */
+export interface IncomingView {
+  count: number;
+  /** Whether all of them are the owner's or the present guest's, someone of their groups: else none can come. */
+  kept: boolean;
+  /** The last one: its id for a dream in clear, its pos for an entry; null when there is none. */
+  last: string | number | null;
+  /** Whether its discussion is closed: it stays so. */
+  closed: boolean;
+  /** When an entry last changed or was brought back; null for a dream in clear. What was copied from it before is of another time. */
+  touched: string | null;
+  /** Of a dream in clear, when they are kept: this garden's owner opens an entry's by themselves. */
+  messages: { id: string; guest: 0 | 1; text: string; created: string }[];
+}
+/**
+ * POST /api/garden/:id/messages/copies: the owner's page puts messages with an entry. The author of one that moves is read from
+ * where it is, by the server; from a backup, `guest` is what the page says, and is shown so.
+ */
+export interface CopiesInput {
+  format: number;
+  gen: number;
+  entry: string;
+  source: TalkSource;
+  messages: { id: string; from: string; guest: 0 | 1; data: string }[];
+}
+/** PUT /api/garden/:id/rotation/messages: messages under the next data key, once their entries are. */
+export interface TalkRotation {
+  format: number;
+  rotation: string;
+  messages: { id: string; data: string }[];
 }
 /** The name of what follows the # in the link of an invitation. */
 export const GARDEN_LINK = 'i';

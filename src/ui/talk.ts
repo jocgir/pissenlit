@@ -1,5 +1,6 @@
 // The discussion on a shared dream's page: what was said, by whom, and who will read it, said before anything is written. Words
-// only, always escaped. Nothing of it exists for a dream of a locked category, behind the secret link, nor for one to sort.
+// only, always escaped. Nothing of it exists behind the secret link, nor for one to sort. That of a dream of a locked category has
+// the same place and the same look, and nothing else in common: garden/talk.ts. It has no reactions yet.
 import type { Dream, ListView, Message, Reaction, ReactionInput, TalkView } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
@@ -35,20 +36,20 @@ function onScreen(all: Element[], then: () => void): void {
   for (const x of all) eye.observe(x);
 }
 const draftOf = (id: string): string => 'talk:' + id;
-const when = (s: string): string =>
+export const when = (s: string): string =>
   new Intl.DateTimeFormat(locale(lang()), { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(s));
 
-const none = (p: Place, d: Dream): boolean =>
-  inGarden(d) || !!d.own?.inbox || p.kind === 'link' || p.kind === 'garden' || (p.kind === 'as' && p.id === 'link');
+const none = (p: Place, d: Dream): boolean => !!d.own?.inbox || p.kind === 'link' || (p.kind === 'as' && p.id === 'link');
 /** Its place on the page; empty until it is read, and when there is none. */
 export const talkPlace = (p: Place, d: Dream): string => (none(p, d) ? '' : '<section id="talk" hidden></section>');
-/** The same for the reactions to the dream itself, read with it. */
-export const reactionPlace = (p: Place, d: Dream): string => (none(p, d) ? '' : '<div id="reactions" hidden></div>');
+/** The same for the reactions to the dream itself, read with it; none for a dream of a locked category. */
+export const reactionPlace = (p: Place, d: Dream): string => (none(p, d) || inGarden(d) ? '' : '<div id="reactions" hidden></div>');
 
-const said = (m: Message, erase: boolean): string => {
+/** One message; `note`: what else is said of it, in a word. */
+export const said = (m: Message, erase: boolean, note = ''): string => {
   const date = when(m.created),
     name = m.mine ? tx('talk.you') : m.name;
-  return `<li class="said${m.mine ? ' mine' : ''}"><div class="row between"><span><b>${esc(name)}</b> <small>${esc(date)}</small></span><span class="tools">${
+  return `<li class="said${m.mine ? ' mine' : ''}"><div class="row between"><span><b>${esc(name)}</b> <small>${esc(date)}${note ? ` · ${esc(note)}` : ''}</small></span><span class="tools">${
     erase
       ? `<button type="button" class="x" data-unsay="${esc(m.id)}" aria-label="${h('talk.remove', { name, when: date })}">×</button>`
       : ''
