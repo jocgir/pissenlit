@@ -53,6 +53,8 @@
   "garden.guestTaken": "花园已经向某人开放了。请先终止该访问。",
   "garden.devicesMax": "最多 {max} 台设备可以打开花园。请先移除一台。",
   "garden.talkFull": "您的锁定类别没有空间存放更多消息。请先删除一些。",
+  "garden.talkFast": "短时间内消息或回应太多：没有发送任何内容，您正在写的文字仍在。请一分钟后再试。",
+  "garden.talkDay": "从昨天起消息或回应太多：没有发送任何内容，您正在写的文字仍在。请稍后再试。",
   "garden.talkNew": "这个梦想的讨论中有一条新消息。没有做任何更改：请先阅读，然后重试。",
   "mail.appName": "Pissenlit",
   "dream.changed": "这个梦想已在另一台设备上更改。请重新加载页面后重试。",

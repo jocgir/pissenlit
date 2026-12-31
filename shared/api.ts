@@ -284,6 +284,8 @@ export interface EraseInput {
   talk?: string | null;
   /** The same for the last reaction. */
   reactions?: string | null;
+  /** When they were copied elsewhere, the latest `created` of them: another emoji chosen since, it is not erased. */
+  reacted?: string | null;
 }
 /** A list shared with me. */
 export interface SharedList {

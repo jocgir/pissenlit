@@ -53,6 +53,8 @@
   "garden.guestTaken": "Le jardin est déjà ouvert à quelqu'un. Terminez d'abord cet accès.",
   "garden.devicesMax": "Au plus {max} appareils peuvent ouvrir le jardin. Retirez-en un d'abord.",
   "garden.talkFull": "Vos catégories verrouillées n'ont plus de place pour d'autres messages. Effacez-en d'abord.",
+  "garden.talkFast": "Beaucoup de messages ou de réactions en peu de temps : rien n'a été envoyé, et ce que vous écriviez reste là. Réessayez dans une minute.",
+  "garden.talkDay": "Beaucoup de messages ou de réactions depuis hier : rien n'a été envoyé, et ce que vous écriviez reste là. Réessayez plus tard.",
   "garden.talkNew": "Il y a eu un nouveau message dans la discussion de ce rêve. Rien n'a changé : lisez-la, puis recommencez.",
   "mail.appName": "Pissenlit",
   "dream.changed": "Ce rêve a changé sur un autre appareil. Rechargez la page et réessayez.",

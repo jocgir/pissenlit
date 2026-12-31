@@ -161,8 +161,8 @@ dans [test/talk.test.mjs](test/talk.test.mjs).
 | repris | comme avant |
 | effacé pour de bon | effacée avec lui |
 | accompli | continue |
-| déplacé dans une catégorie verrouillée | chiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la personne à qui la catégorie est ouverte, membre d'un de ses groupes; sinon effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Ses réactions ne le suivent jamais : elles sont effacées pour de bon, et la question dit combien. Le serveur refuse d'effacer le rêve lisible si un message ou une réaction est venu depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
-| déplacé d'une catégorie verrouillée à une autre | rechiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la même personne, membre d'un de ses groupes, à qui les deux catégories sont ouvertes; sinon elle reste chiffrée avec l'original, dans la corbeille, pendant 30 jours, puis s'efface avec lui |
+| déplacé dans une catégorie verrouillée | chiffrée avec lui, quand tous ses messages sont de son propriétaire ou de la personne à qui la catégorie est ouverte, membre d'un de ses groupes; sinon effacée pour de bon, une fois que son propriétaire a lu combien de messages partent. Ses réactions le suivent à la même condition, quand toutes sont aussi de ces deux personnes; sinon elles sont effacées pour de bon, et la question dit combien. Le serveur refuse d'effacer le rêve lisible si un message ou une réaction est venu depuis. Un rêve déjà dans la corbeille garde ses messages, lisibles, jusqu'à son effacement |
+| déplacé d'une catégorie verrouillée à une autre | rechiffrée avec lui, quand tous ses messages et toutes ses réactions sont de son propriétaire ou de la même personne, membre d'un de ses groupes, à qui les deux catégories sont ouvertes; sinon elle reste chiffrée avec l'original, dans la corbeille, pendant 30 jours, puis s'efface avec lui |
 | sorti d'une catégorie verrouillée | reste chiffrée avec l'original, dans la corbeille, puis s'efface avec lui, une fois que son propriétaire a lu combien de messages partent : elle ne devient jamais lisible |
 
 Les textes ne sont pas chiffrés dans la base de données : la personne qui l'administre peut les lire. Ceux du jardin le sont :
@@ -186,7 +186,7 @@ quoi montrer et quoi faire.
   Retirée, elle n'en est plus une; remplacée, elle n'en est pas une autre.
 - Discussion fermée : ses messages n'en prennent plus, et celles qui y sont restent. Le rêve, lui, en prend encore.
 - 30 par minute et 500 par jour pour une personne.
-- Dans une catégorie verrouillée, il n'y en a pas encore.
+- Dans une catégorie verrouillée, elles sont chiffrées, avec quelques différences : voir « La discussion d'un rêve verrouillé », plus bas.
 - Le reste suit la discussion (le tableau plus haut). Une réaction s'efface aussi avec son message.
 
 ## Le jardin
@@ -287,7 +287,7 @@ WebCrypto, avant d'être envoyé.
 - **La discussion d'un rêve verrouillé** est celle de tout rêve partagé, entre le propriétaire et la personne invitée
   ([src/ui/garden/talk.ts](src/ui/garden/talk.ts), [server/garden-talk.ts](server/garden-talk.ts)). Chacun y écrit et efface
   ses messages; le propriétaire efface n'importe lequel et la ferme. Tant que personne d'autre n'a accès, elle ne se montre
-  pas, sauf au propriétaire s'il y reste des messages. 300 messages par personne et par rêve.
+  pas, sauf au propriétaire s'il y reste des messages. 300 messages par personne et par rêve, sans ceux qui sont venus avec lui.
   - Chaque message est chiffré par la clé de données, lié à sa catégorie, à son rêve, à son auteur et à la clé sous laquelle il
     a été écrit ([src/ui/garden/said.ts](src/ui/garden/said.ts)). Ce qu'on est en train d'écrire attend dans la mémoire de la
     page, chiffré dès que le jardin se ferme, jamais dans le stockage du navigateur. Jardin fermé, rien ne dit qu'il y a du
@@ -296,6 +296,14 @@ WebCrypto, avant d'être envoyé.
     l'heure, sa taille au kilo-octet près, s'il a été écrit là, déplacé avec son rêve ou remis d'une sauvegarde, et sous
     laquelle des clés successives il a été écrit d'abord. Il sait aussi qu'une discussion est fermée, et quand quelqu'un marque
     des messages comme lus, pas lesquels. Quand un rêve déménage avec ses messages, il voit d'où ils viennent, et ne le garde pas.
+  - **Les réactions** sont celles d'un rêve partagé : la personne invitée réagit au rêve, les deux aux messages. Chacune est un
+    message dont la partie chiffrée dit sur quoi elle est; le serveur ne distingue donc pas l'une de l'autre : ce qu'il sait d'un
+    message est ce qu'il sait d'une réaction. Ce qui se fait peut le lui laisser deviner : un kilo-octet s'écrit quand un autre du
+    même côté s'efface; un message s'efface avec ses réactions, en une seule demande; une copie remise envoie les messages, puis
+    les réactions. Quand un rêve lisible y entre, il en a vu les réactions en clair. Elles comptent donc parmi les 300,
+    et une personne envoie 40 des deux par minute et 700 par jour, la somme de ce que permet un rêve partagé, comptée à part; une discussion fermée n'en prend plus, le rêve non plus; et choisir un autre emoji est de nouveau une
+    nouvelle. Celle qui reste sur un message effacé par l'autre personne ne se montre plus; une page de qui peut l'effacer le
+    fait la prochaine fois qu'elle lit les discussions, et un changement de clé aussi.
   - Les messages d'une personne invitée par une adresse ne suivent jamais un rêve d'un endroit à l'autre : le propriétaire
     n'apprend jamais quel compte est le sien, et des messages qui suivent, ou non, le lui diraient. Ceux d'une personne qui n'a plus
     accès ne suivent pas non plus.
@@ -315,7 +323,7 @@ WebCrypto, avant d'être envoyé.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce
   qui manque. Elle contient les discussions, et lesquelles sont fermées; un message déjà là, de la même personne, avec les mêmes
-  mots et la même heure, n'est pas remis; quand quelqu'un d'autre les lirait là où elles reviennent, la page le nomme et
+  mots et la même heure, n'est pas remis, ni une réaction là où le même côté, propriétaire ou personne invitée, en a une; quand quelqu'un d'autre les lirait là où elles reviennent, la page le nomme et
   demande d'abord. Une copie avec des messages ne s'ouvre pas dans une page d'avant les discussions verrouillées.
 - **Il se ferme** après quinze minutes sans un geste, à l'écran ou non (5, 30, 60, ou seulement à la fermeture de
   l'application, au choix sur chaque appareil), ou quand on quitte la page. Les clés et les textes ne sont que dans la mémoire de la page.

@@ -53,6 +53,8 @@
   "garden.guestTaken": "The garden is already open to someone. End that access first.",
   "garden.devicesMax": "At most {max} devices can open the garden. Remove one first.",
   "garden.talkFull": "Your locked categories have no room for more messages. Erase some first.",
+  "garden.talkFast": "Many messages or reactions in a short time: nothing was sent, and what you were writing is still there. Try again in a minute.",
+  "garden.talkDay": "Many messages or reactions since yesterday: nothing was sent, and what you were writing is still there. Try again later.",
   "garden.talkNew": "There is a new message in this dream's discussion. Nothing was changed: read it, then try again.",
   "mail.appName": "Pissenlit",
   "dream.changed": "This dream was changed on another device. Reload the page and try again.",

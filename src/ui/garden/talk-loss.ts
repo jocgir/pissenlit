@@ -1,8 +1,8 @@
 // What becomes of a discussion when its dream changes place. Into a locked category it comes along when everyone who wrote is its
 // owner or whoever that category is open to; otherwise it holds other people's words, which are not its owner's to keep there, and
 // it is erased with what it came from. Out of one it is erased too: it never becomes readable. Never without its owner having
-// been told how many messages go, nor any that came since. Its reactions never come along: they are told of, and accepted, apart
-// from its messages. The server refuses what was not (server/dreams.ts, server/garden.ts).
+// been told how many messages go, nor any that came since. Its reactions come along on the same condition, and with the messages;
+// otherwise they are told of, and accepted, apart from them. The server refuses what was not (server/dreams.ts, server/garden.ts).
 import type { Dream, TalkView } from '../../../shared/api.ts';
 import { api } from '../api.ts';
 import { tx } from '../lang.ts';
@@ -12,11 +12,10 @@ import { Unheard, type Garden, type Leaving } from './vault.ts';
 const accepted = new Map<string, string>();
 const reacted = new Map<string, string>();
 export const messagesOf = (ds: Dream[]): number => ds.reduce((n, d) => n + (d.own?.talk?.count ?? 0), 0);
-/** How many reactions go with these dreams, those on their messages included; plain text, empty without any. */
-export function reactText(ds: Dream[]): string {
-  const n = ds.reduce((sum, d) => sum + (d.own?.talk?.reactions?.count ?? 0), 0);
-  return n ? tx('react.lossAsk', { n }) : '';
-}
+/** That so many reactions are lost; plain text, empty without any. */
+export const reactLoss = (n: number): string => (n ? tx('react.lossAsk', { n }) : '');
+/** The same for those of these dreams, those on their messages included. */
+export const reactText = (ds: Dream[]): string => reactLoss(ds.reduce((sum, d) => sum + (d.own?.talk?.reactions?.count ?? 0), 0));
 export function acceptLoss(ds: Dream[]): void {
   for (const d of ds) if (d.own?.talk?.last) accepted.set(d.id, d.own.talk.last);
 }
@@ -26,6 +25,9 @@ export function acceptReactions(ds: Dream[]): void {
 /** Its messages come along, as its owner was told: one accepted to be lost, for another place, no longer is. */
 export function keepTalk(ids: string[]): void {
   for (const id of ids) accepted.delete(id);
+}
+export function keepReactions(ids: string[]): void {
+  for (const id of ids) reacted.delete(id);
 }
 /** By dream, or by entry, where its owner was asked to move it, and the data key of whoever was then said to read it there. */
 const under = new Map<string, { garden: string; gen: number }>();
@@ -44,24 +46,39 @@ export const reactionsAccepted = (d: Dream): boolean => {
   return !last || reacted.get(d.id) === last;
 };
 export const lastReaction = (d: Dream): string | null => (reactionsAccepted(d) ? (d.own?.talk?.reactions?.last ?? null) : null);
-/** Those whose messages cannot come along. `g`: where they go; without it, a category not made yet, which nobody else reads. */
-export async function losing(ds: Dream[], g?: Garden): Promise<Dream[]> {
-  const out: Dream[] = [];
-  for (const d of ds.filter(x => x.own?.talk?.last)) {
-    const kept = g
-      ? (await g.incoming({ dream: d.id })).kept
-      : (await api<TalkView>('GET', `/dreams/${encodeURIComponent(d.id)}/talk`)).messages.every(m => m.mine);
-    if (!kept) out.push(d);
+/**
+ * Those whose messages (`talk`), and those whose reactions (`react`), cannot come along. `g`: where they go; without it, a category
+ * not made yet, which nobody else reads.
+ */
+export async function losing(ds: Dream[], g?: Garden): Promise<{ talk: Dream[]; react: Dream[] }> {
+  const talk: Dream[] = [],
+    react: Dream[] = [];
+  for (const d of ds) {
+    const { last, reactions } = d.own?.talk ?? {};
+    if (!last && !reactions) continue;
+    let kept: boolean, along: boolean;
+    if (g) {
+      const is = await g.incoming({ dream: d.id });
+      kept = is.kept;
+      along = !!is.reactions?.kept;
+    } else {
+      const is = await api<TalkView>('GET', `/dreams/${encodeURIComponent(d.id)}/talk`);
+      kept = is.messages.every(m => m.mine);
+      along = kept && [...is.reactions, ...is.messages.flatMap(m => m.reactions ?? [])].every(r => r.mine);
+    }
+    if (last && !kept) talk.push(d);
+    if (reactions && !along) react.push(d);
   }
-  return out;
+  return { talk, react };
 }
 
 /** How many messages these entries have, with those that do not open. */
 export const saidIn = (g: Garden, ids: Iterable<string>): number =>
   [...ids].reduce((n, id) => n + g.talkOf(id).messages.length + g.talkOf(id).mute.length, 0);
-/** The same for entries, by the place of the last message, whether it opens or not. */
+export const reactedIn = (g: Garden, ids: Iterable<string>): number => [...ids].reduce((n, id) => n + g.talkOf(id).reactions.length, 0);
+/** The same for entries, by the place of the last message or reaction, whether it opens or not: one before it was accepted too. */
 export const acceptLast = (id: string, { last }: Pick<Leaving, 'last'>): void => void accepted.set(id, String(last));
-export const lastAccepted = (id: string, { last }: Pick<Leaving, 'last'>): boolean => !last || accepted.get(id) === String(last);
+export const lastAccepted = (id: string, { last }: Pick<Leaving, 'last'>): boolean => !last || Number(accepted.get(id)) >= last;
 
 /**
  * Ends an access. Messages that do not open are in the way of the new key: they are given up only once their owner says so. The

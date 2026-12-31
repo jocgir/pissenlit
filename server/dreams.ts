@@ -511,7 +511,7 @@ export async function deleteDream(env: Env, req: Request, id: string): Promise<R
 export async function eraseDream(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
-  const { updated, notes, photos, times, talk, reactions } = b as Partial<Record<keyof EraseInput, unknown>>,
+  const { updated, notes, photos, times, talk, reactions, reacted } = b as Partial<Record<keyof EraseInput, unknown>>,
     ids = (x: unknown): string => (Array.isArray(x) && x.every(y => typeof y === 'string') ? JSON.stringify(x) : fail(400, 'dream.bad')),
     // No date is that old: it marks the one to erase, within the batch.
     MARK = '0';
@@ -521,7 +521,8 @@ export async function eraseDream(env: Env, req: Request, id: string, b: Body): P
   const [r] = await env.DB.batch([
     env.DB.prepare(`UPDATE dreams SET deleted=?6 WHERE id=?1 AND owner=?2 AND deleted IS NULL AND updated=?3
       AND ${other('dream_notes', '?4')} AND ${other('dream_images', '?5')}
-      AND ${other('dream_times', '?7')} AND ${nothingSaidSince('?8')} AND ${noReactionSince('?9')}`).bind(
+      AND ${other('dream_times', '?7')} AND ${nothingSaidSince('?8')} AND ${noReactionSince('?9')}
+      AND NOT EXISTS (SELECT 1 FROM dream_reactions WHERE dream_id=?1 AND created>?10)`).bind(
       id,
       me.id,
       String(updated),
@@ -532,6 +533,8 @@ export async function eraseDream(env: Env, req: Request, id: string, b: Body): P
       ids(times ?? []),
       typeof talk === 'string' ? talk : null,
       typeof reactions === 'string' ? reactions : null,
+      // Compared with null, nothing is later.
+      typeof reacted === 'string' ? reacted : null,
     ),
     ...[
       'dream_images',

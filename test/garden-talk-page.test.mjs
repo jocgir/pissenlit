@@ -355,7 +355,7 @@ const react = async (w, d, emoji, on = null) => {
   await w.call('PUT', `/dreams/${d}/reactions`, { on, emoji, me, name });
 };
 
-test('into a locked category: its messages come along, its reactions do not, and that is said; one more meanwhile stops it', {
+test('into a locked category: its reactions come along with its messages; one of someone else meanwhile stops it, and they are lost once that is said', {
   skip,
 }, async () => {
   const d = await readable('Planter un verger', [J, 'Des pommiers']),
@@ -367,7 +367,7 @@ test('into a locked category: its messages come along, its reactions do not, and
   await page(`await go('d=${d}', '.dream'); hold('/entries'); ${MOVE('Jardin')} await asked('/entries')`);
   const [ask] = await page('return asks');
   assert.match(ask, /Le message de sa discussion vient avec lui, chiffré/);
-  assert.match(ask, /2 réactions seront effacées pour de bon/);
+  assert.doesNotMatch(ask, /réaction/);
   await react(M, d, '🎉');
   await page(`free('/entries'); await until(() => q('#toast').textContent && !q('#dreamForm').inert); await settled()`);
   const still = await J.call('GET', `/dreams/${d}/talk`);
@@ -378,7 +378,7 @@ test('into a locked category: its messages come along, its reactions do not, and
   let { root } = await now();
   const [e] = byTitle(root, 'Planter un verger');
   assert.deepEqual(heard(root, e.id), [['me', 'Des pommiers']]);
-  assert.equal(await page("return !!q('#reactions, .react')"), false);
+  assert.deepEqual(root.talkOf(e.id).reactions, []);
   // Without any message.
   const only = await page(`await go('d=${alone}', '.dream'); ${MOVE('Jardin')} ${MOVED} return asks[0]`);
   assert.match(only, /1 réaction sera effacée pour de bon/);

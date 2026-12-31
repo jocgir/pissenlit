@@ -1,5 +1,6 @@
 // The discussion of a dream in a locked category. The browser encrypts each message with the category's data key
-// (src/ui/garden/said.ts): here are only who wrote it, on which entry, when, and its size to the kilobyte.
+// (src/ui/garden/said.ts): here are only who wrote it, on which entry, when, and its size to the kilobyte. A reaction is kept as a
+// message: nothing here tells one from the other, and what is said below of messages is true of both.
 //
 // Who may do what:
 // - the owner, and the guest once their access is accepted, read. A guest gets nothing of a deleted entry;
@@ -13,7 +14,6 @@
 // (garden.ts, finishRotation).
 import type { IncomingView, SealedMessage, TalkPage } from '../shared/garden.ts';
 import { GARDEN } from '../shared/garden.ts';
-import { LIMITS } from '../shared/dream.ts';
 import { needAccount } from './account.ts';
 import {
   ACCEPTED,
@@ -100,6 +100,12 @@ const isRoom = async (env: Env, n: number, whose: string): Promise<boolean> =>
     .bind(whose)
     .first());
 
+/**
+ * Whose sends these are in `dream_sends`: apart from the same person's in readable discussions, so that neither uses up the other's
+ * limit. An account's id is base64url (newToken, descaps-common), so never has « : ». They go after a day, as all of that table.
+ */
+const sender = (account: string): string => `garden:${account}`;
+
 /** POST /api/garden/:id/messages: sent again after a lost answer, it is there once. */
 export async function say(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const x = only(b, ['format', 'gen', 'id', 'entry', 'data']);
@@ -117,8 +123,8 @@ export async function say(env: Env, req: Request, id: string, b: Body): Promise<
     other = await present(env, g);
   const lately = 'SELECT COUNT(*) FROM dream_sends WHERE account=? AND at>?',
     here = 'garden=g.id AND gen=g.gen',
-    // Those of a guest since their access began: not what someone else had said before.
-    theirs = guest ? 'AND since=gen' : '';
+    // Those of a guest since their access began: not what someone else had said before. What was copied has its own bound (copies).
+    theirs = `AND how=0 ${guest ? 'AND since=gen' : ''}`;
   if (other && gen === g.gen) {
     const [r] = await env.DB.batch([
       // All checked as it is written: closed, deleted, or an access over a moment before, nothing goes in.
@@ -127,8 +133,8 @@ export async function say(env: Env, req: Request, id: string, b: Body): Promise<
         WHERE g.id=? AND g.gen=? AND e.id=? AND e.deleted IS NULL AND e.closed=0 AND ${who}
           AND EXISTS (SELECT 1 FROM dream_garden_guests WHERE ${here} AND account=? AND ${ACCEPTED})
           AND (SELECT COUNT(*) FROM dream_garden_messages WHERE ${here} AND entry=e.id AND guest=? ${theirs}) < ${GARDEN.messages}
+          AND (${lately}) < ${GARDEN.sendsMinute} AND (${lately}) < ${GARDEN.sendsDay}
           AND ${room(data.length, 'g.whose')}
-          AND (${lately}) < ${LIMITS.messagesMinute} AND (${lately}) < ${LIMITS.messagesDay}
         ON CONFLICT DO NOTHING`).bind(
         message,
         Number(guest),
@@ -141,13 +147,13 @@ export async function say(env: Env, req: Request, id: string, b: Body): Promise<
         ...ask,
         other.account,
         Number(guest),
-        me.id,
+        sender(me.id),
         ago(60_000),
-        me.id,
+        sender(me.id),
         ago(86_400_000),
       ),
       env.DB.prepare(`INSERT INTO dream_sends (account, at) SELECT ?, created FROM dream_garden_messages
-        WHERE garden=? AND gen=? AND id=? AND created=?`).bind(me.id, id, gen, message, at),
+        WHERE garden=? AND gen=? AND id=? AND created=?`).bind(sender(me.id), id, gen, message, at),
       env.DB.prepare(`UPDATE dream_gardens SET said=MAX(said, COALESCE((SELECT pos FROM dream_garden_messages WHERE garden=?1 AND gen=?2 AND id=?3), 0))
         WHERE id=?1`).bind(id, gen, message),
       env.DB.prepare('DELETE FROM dream_sends WHERE at<?').bind(ago(86_400_000)),
@@ -169,11 +175,13 @@ export async function say(env: Env, req: Request, id: string, b: Body): Promise<
   if (!other) fail(409, 'talk.notShared');
   if (e.closed) fail(409, 'talk.closed');
   if (e.n >= GARDEN.messages) fail(400, 'talk.full', { max: GARDEN.messages });
-  if (!(await isRoom(env, data.length, g.whose))) fail(413, 'garden.talkFull');
   const n = await env.DB.prepare(`SELECT (${lately}) minute, (${lately}) day`)
-    .bind(me.id, ago(60_000), me.id, ago(86_400_000))
+    .bind(sender(me.id), ago(60_000), sender(me.id), ago(86_400_000))
     .first<{ minute: number; day: number }>();
-  if (n!.minute >= LIMITS.messagesMinute || n!.day >= LIMITS.messagesDay) fail(429, 'talk.tooFast');
+  if (n!.day >= GARDEN.sendsDay) fail(429, 'garden.talkDay');
+  if (n!.minute >= GARDEN.sendsMinute) fail(429, 'garden.talkFast');
+  // Last: it reads the size of every message there is.
+  if (!(await isRoom(env, data.length, g.whose))) fail(413, 'garden.talkFull');
   return fail(409, 'garden.changed');
 }
 
@@ -246,10 +254,17 @@ export async function incoming(env: Env, req: Request, id: string): Promise<Resp
       .bind(q.get('dream'), me.id)
       .first<{ id: string; closed: number }>();
     if (!dream) return fail(404, 'dream.notFound');
-    const { results } = await env.DB.prepare('SELECT id, author, text, created FROM dream_messages WHERE dream_id=? ORDER BY pos')
-        .bind(dream.id)
-        .all<{ id: string; author: string; text: string; created: string }>(),
-      kept = results.every(m => m.author === me.id || (!!them && m.author === them));
+    const [said, reacted] = await env.DB.batch([
+        env.DB.prepare('SELECT id, author, text, created FROM dream_messages WHERE dream_id=? ORDER BY pos').bind(dream.id),
+        env.DB.prepare('SELECT id, message_id "on", account, emoji, created FROM dream_reactions WHERE dream_id=? ORDER BY pos').bind(
+          dream.id,
+        ),
+      ]),
+      results = said.results as { id: string; author: string; text: string; created: string }[],
+      reactions = reacted.results as { id: string; on: string | null; account: string; emoji: string; created: string }[],
+      ours = (who: string): boolean => who === me.id || (!!them && who === them),
+      kept = results.every(m => ours(m.author)),
+      all = kept && reactions.every(r => ours(r.account));
     return json({
       count: results.length,
       kept,
@@ -257,6 +272,12 @@ export async function incoming(env: Env, req: Request, id: string): Promise<Resp
       closed: !!dream.closed,
       touched: null,
       messages: kept ? results.map(({ author, ...m }) => ({ ...m, guest: author === me.id ? 0 : 1 })) : [],
+      reactions: {
+        count: reactions.length,
+        kept: all,
+        last: reactions.at(-1)?.id ?? null,
+        all: all ? reactions.map(({ account, ...r }) => ({ ...r, guest: account === me.id ? 0 : 1 })) : [],
+      },
     } satisfies IncomingView);
   }
   const from = await sourceOf(env, g, q.get('garden') ?? ''),
@@ -276,6 +297,7 @@ export async function incoming(env: Env, req: Request, id: string): Promise<Resp
     closed: !!e?.closed,
     touched: e?.updated ?? null,
     messages: [],
+    reactions: null,
   } satisfies IncomingView);
 }
 
@@ -304,12 +326,13 @@ export async function copies(env: Env, req: Request, id: string, b: Body): Promi
     size = messages.reduce((n, m) => n + m.data.length, 0),
     binds: unknown[] = [],
     put = (v: unknown): string => `?${binds.push(v)}`;
-  // Who wrote each is read where it is, and must be who the page sealed it as. `them`: '' is no account.
+  // Who wrote each, or reacted, is read where it is, and must be who the page sealed it as. `them`: '' is no account.
   let where: string;
   if (how === 2) where = '1';
   else if (typeof source.dream === 'string')
-    where = `EXISTS (SELECT 1 FROM dream_messages s JOIN dreams d ON d.id=s.dream_id WHERE s.id=x.source AND d.id=${put(source.dream)} AND d.deleted IS NULL
-      AND d.owner=${put(me.id)} AND s.author=CASE x.guest WHEN 0 THEN d.owner ELSE ${put(them)} END)`;
+    where = `EXISTS (SELECT 1 FROM dreams d WHERE d.id=${put(source.dream)} AND d.deleted IS NULL AND d.owner=${put(me.id)}
+      AND CASE x.guest WHEN 0 THEN d.owner ELSE ${put(them)} END IN (SELECT author FROM dream_messages WHERE id=x.source AND dream_id=d.id
+        UNION ALL SELECT account FROM dream_reactions WHERE id=x.source AND dream_id=d.id))`;
   else {
     const from = await sourceOf(env, g, gardenId(source.garden)),
       same = !!them && them === (await known(env, from));
@@ -320,8 +343,8 @@ export async function copies(env: Env, req: Request, id: string, b: Body): Promi
   const to = [put(id), put(gen), put(entry), put(g.token)],
     still = `(x.guest=0 OR ${how}=2 OR EXISTS (SELECT 1 FROM dream_garden_guests WHERE garden=${to[0]} AND gen=${to[1]} AND account=${put(them)} AND ${ACCEPTED}))`,
     at = put(now()),
-    // An entry holds as many as its two people can write, however they are shared out.
-    full = `(SELECT COUNT(*) FROM dream_garden_messages WHERE garden=g.id AND gen=g.gen AND entry=e.id) <= ${GARDEN.messages * 2 - messages.length}`,
+    // However they are shared out between its two people.
+    full = `(SELECT COUNT(*) FROM dream_garden_messages WHERE garden=g.id AND gen=g.gen AND entry=e.id) <= ${GARDEN.talkEntry - messages.length}`,
     rows = messages.map((m, n) => `(${n + 1},${put(m.id)},${put(m.from)},${m.guest},${m.data.length},${put(m.data)})`).join(',');
   await env.DB.batch([
     env.DB.prepare(`WITH x(n, id, source, guest, bytes, data) AS (VALUES ${rows}),
@@ -351,7 +374,7 @@ export async function copies(env: Env, req: Request, id: string, b: Body): Promi
   const n = await env.DB.prepare('SELECT COUNT(*) n FROM dream_garden_messages WHERE garden=? AND gen=? AND entry=?')
     .bind(id, gen, entry)
     .first<{ n: number }>();
-  if (n!.n > GARDEN.messages * 2 - messages.length) fail(400, 'talk.full', { max: GARDEN.messages * 2 });
+  if (n!.n > GARDEN.talkEntry - messages.length) fail(400, 'talk.full', { max: GARDEN.talkEntry });
   return fail(409, 'garden.changed');
 }
 

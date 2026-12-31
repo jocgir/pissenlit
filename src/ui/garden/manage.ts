@@ -635,11 +635,12 @@ function drawRestore(): void {
         const what =
           tx('garden.restored', { added: r.added, kept: r.kept }) +
           (r.damaged ? ' ' + tx('garden.restoredBad', { n: r.damaged }) : '') +
-          (r.unsaid ? ' ' + tx('garden.restoredTalk', { n: r.unsaid }) : '');
+          (r.unsaid ? ' ' + tx('garden.restoredTalk', { n: r.unsaid }) : '') +
+          (r.unreacted ? ' ' + tx('garden.restoredReact', { n: r.unreacted }) : '');
         // Said by the door too, should the garden close as soon as this ends.
         if (u) u.says = what;
         if (f.isConnected) location.replace(at());
-        toast(what, 8000, !!(r.damaged || r.unsaid));
+        toast(what, 8000, !!(r.damaged || r.unsaid || r.unreacted));
       },
       'garden.wrongCopy',
     ).then(() => {
@@ -713,8 +714,13 @@ const message = (email?: string): string =>
 /** How many of its dreams show how likely they are, and how many messages there are, said before someone is invited. Plain text. */
 const alsoRead = (g: Garden): string => {
   const n = [...g.entries.values()].filter(e => toldOf(e.content)).length;
-  return (n ? tx('odds.someSeen', { n }) + ' ' : '') + (g.hasTalk ? tx('garden.talkInvite', { n: g.talkCount }) + ' ' : '');
+  return (n ? tx('odds.someSeen', { n }) + ' ' : '') + (g.hasTalk ? there(g) + ' ' : '');
 };
+/** What was said there, that whoever comes will read; plain text, empty when only what is no longer shown is left. */
+const there = (g: Garden): string =>
+  [g.talkCount && tx('garden.talkInvite', { n: g.talkCount }), g.reactCount && tx('garden.reactInvite', { n: g.reactCount })]
+    .filter(Boolean)
+    .join(' ');
 const inviteNow = (
   g: Garden,
   host: HTMLElement,
@@ -741,7 +747,7 @@ const inviteNow = (
         g.invite(who, told).catch(e => {
           if (!(e instanceof Untold)) throw e;
           // None were known when the question was asked.
-          if (!confirm(`${tx('garden.talkInvite', { n: g.talkCount })}\n\n${tx('garden.talkInviteAsk')}`)) throw e;
+          if (there(g) && !confirm(`${there(g)}\n\n${tx('garden.talkInviteAsk')}`)) throw e;
           return g.invite(who, true);
         }),
       )

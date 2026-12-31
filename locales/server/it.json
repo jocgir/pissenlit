@@ -53,6 +53,8 @@
   "garden.guestTaken": "Il giardino è già aperto a qualcuno. Termina prima quell'accesso.",
   "garden.devicesMax": "Al massimo {max} dispositivi possono aprire il giardino. Ne rimuova prima uno.",
   "garden.talkFull": "Le tue categorie bloccate non hanno più spazio per altri messaggi. Cancellane prima qualcuno.",
+  "garden.talkFast": "Molti messaggi o reazioni in poco tempo: non è stato inviato nulla, e ciò che scrivevi è ancora lì. Riprova tra un minuto.",
+  "garden.talkDay": "Molti messaggi o reazioni da ieri: non è stato inviato nulla, e ciò che scrivevi è ancora lì. Riprova più tardi.",
   "garden.talkNew": "C'è un nuovo messaggio nella conversazione di questo sogno. Non è cambiato nulla: leggilo, poi riprova.",
   "mail.appName": "Pissenlit",
   "dream.changed": "Questo sogno è cambiato su un altro dispositivo. Ricarica la pagina e riprova.",

@@ -41,7 +41,18 @@ import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
 import { stopAsking } from './passkey.ts';
 import { doorNote, focusIn } from './steps.ts';
-import { acceptLast, acceptLoss, acceptReactions, askedUnder, keepTalk, losing, messagesOf, reactText } from './talk-loss.ts';
+import {
+  acceptLast,
+  acceptLoss,
+  acceptReactions,
+  askedUnder,
+  keepReactions,
+  keepTalk,
+  losing,
+  messagesOf,
+  reactLoss,
+  reactText,
+} from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
 
@@ -237,11 +248,17 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     from = secret ? holder(d.id) : undefined,
     // Read again: what was said since this page was drawn goes too.
     talk = from && (await reading(() => from.leaving(d.id))),
-    left = talk ? talk.messages.length + talk.mute.length : 0;
+    left = talk ? talk.messages.length + talk.mute.length : 0,
+    reactions = talk?.reactions.length ?? 0;
   if (!isLocked(into)) {
     if (
       secret &&
-      !asked([tx('garden.moveOutAsk'), left && tx('garden.moveOutTalk', { n: left }), begunOn([d.id]) && tx('garden.moveOutTyped')])
+      !asked([
+        tx('garden.moveOutAsk'),
+        left && tx('garden.moveOutTalk', { n: left }),
+        reactLoss(reactions),
+        begunOn([d.id]) && tx('garden.moveOutTyped'),
+      ])
     )
       return null;
     if (talk) acceptLast(d.id, talk);
@@ -254,7 +271,8 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     forgetList();
     const now = (await load(MINE)).dreams.filter(x => x.id === d.id),
       n = messagesOf(now),
-      lost = !!n && (await reading(() => losing(now, g))).length > 0,
+      gone = await reading(() => losing(now, g)),
+      lost = !!gone.talk.length,
       who = await comer(g);
     askedUnder(d.id, g, ring()!.genOf(g.id) ?? g.gen);
     if (
@@ -262,17 +280,18 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
         tx('garden.moveInAsk'),
         n && tx(lost ? 'talk.lossAsk' : 'garden.moveTalk', { n }),
         lost && !!who?.mail && tx('garden.moveMail'),
-        reactText(now),
+        reactText(gone.react),
         willSee(who),
       ])
     )
       return null;
-    acceptReactions(now);
+    if (gone.react.length) acceptReactions(now);
+    else keepReactions([d.id]);
     if (lost) acceptLoss(now);
     else keepTalk([d.id]);
     return into;
   }
-  const kept = !left || (await reading(() => g.incoming({ garden: from!.id, of: d.id }))).kept,
+  const kept = !(left || reactions) || (await reading(() => g.incoming({ garden: from!.id, of: d.id }))).kept,
     who = await comer(g),
     seen = willSee(who),
     // Whichever of the two is open to someone invited by an address.
@@ -285,6 +304,7 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
     !asked([
       !seen && tx('garden.moveAsk'),
       left && tx(kept ? 'garden.moveTalk' : 'garden.moveLoss', { n: left, days: GARDEN.binDays }),
+      !kept && reactLoss(reactions),
       !kept && tx(mail ? 'garden.moveMail' : 'garden.moveLossWhy'),
       seen,
     ])

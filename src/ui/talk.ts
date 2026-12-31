@@ -1,13 +1,12 @@
 // The discussion on a shared dream's page: what was said, by whom, and who will read it, said before anything is written. Words
 // only, always escaped. Nothing of it exists behind the secret link, nor for one to sort. That of a dream of a locked category has
-// the same place and the same look, and nothing else in common: garden/talk.ts. It has no reactions yet.
+// the same place and the same look, and nothing else in common: garden/talk.ts.
 import type { Dream, ListView, Message, Reaction, ReactionInput, TalkView } from '../../shared/api.ts';
 import { LIMITS } from '../../shared/dream.ts';
 import { locale } from 'descaps-common/i18n';
 import { api } from './api.ts';
 import { $, $$, busy, esc, toast } from './dom.ts';
 import { dropDraft, keepDraft, readDraft } from './drafts.ts';
-import { inGarden } from './garden/source.ts';
 import { h, lang, tx } from './lang.ts';
 import { closeReactions, showReactions, type Reactions } from './reactions.ts';
 import { already, arriving, seenTalk, type Place } from './store.ts';
@@ -25,7 +24,7 @@ addEventListener('hashchange', () => {
 const at = (id: string, more = ''): string => `/dreams/${encodeURIComponent(id)}/talk${more}`;
 const reactAt = (id: string, more = ''): string => `/dreams/${encodeURIComponent(id)}/reactions${more}`;
 /** Once each of these has been on screen. */
-function onScreen(all: Element[], then: () => void): void {
+export function onScreen(all: Element[], then: () => void): void {
   const left = new Set(all);
   const eye = new IntersectionObserver(l => {
     for (const x of l) if (x.isIntersecting && left.delete(x.target)) eye.unobserve(x.target);
@@ -42,8 +41,8 @@ export const when = (s: string): string =>
 const none = (p: Place, d: Dream): boolean => !!d.own?.inbox || p.kind === 'link' || (p.kind === 'as' && p.id === 'link');
 /** Its place on the page; empty until it is read, and when there is none. */
 export const talkPlace = (p: Place, d: Dream): string => (none(p, d) ? '' : '<section id="talk" hidden></section>');
-/** The same for the reactions to the dream itself, read with it; none for a dream of a locked category. */
-export const reactionPlace = (p: Place, d: Dream): string => (none(p, d) || inGarden(d) ? '' : '<div id="reactions" hidden></div>');
+/** The same for the reactions to the dream itself, read with it. */
+export const reactionPlace = (p: Place, d: Dream): string => (none(p, d) ? '' : '<div id="reactions" hidden></div>');
 
 /** One message; `note`: what else is said of it, in a word. */
 export const said = (m: Message, erase: boolean, note = ''): string => {

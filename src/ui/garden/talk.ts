@@ -5,11 +5,12 @@ import type { Dream } from '../../../shared/api.ts';
 import { LIMITS } from '../../../shared/dream.ts';
 import { $, $$, esc, toast } from '../dom.ts';
 import { h, tx } from '../lang.ts';
+import { closeReactions, reacting, showReactions, type Reactions } from '../reactions.ts';
 import type { Place } from '../store.ts';
-import { said as line } from '../talk.ts';
+import { onScreen, said as line } from '../talk.ts';
 import { keepTyped, typedOn } from './extras.ts';
 import { attempt, holder, isOpen, ring, whoNow } from './open.ts';
-import type { Talk } from './vault.ts';
+import type { Talk, Voice } from './vault.ts';
 
 /** How long a click may take to come once the finger is up: Safari tells it after, on a phone or a tablet. */
 const CLICK = 400;
@@ -19,13 +20,15 @@ const LONG = 5000;
 let press: { over: Promise<void>; end: () => void } | null = null;
 /** Whether something of the discussion is being pressed: the page is not drawn again under it. */
 export const pressing = (): boolean => !!press;
-/** This discussion on the page: a readable dream's has the same place in it, and is not held back. */
-let here: HTMLElement | null = null;
+/** This discussion on the page, and the reactions to its dream: a readable dream's have the same places in it, and are not held back. */
+let here: (HTMLElement | null)[] = [];
 addEventListener(
   'pointerdown',
   e => {
-    // Another button of the mouse, or ctrl-click on a Mac, opens a menu: it may never be told that it is up.
-    if (e.button || e.ctrlKey || !here?.contains((e.target as Element).closest?.('button') ?? null)) return;
+    // A message too: held, it opens the row of reactions. Another button of the mouse, or ctrl-click on a Mac, opens a menu: it may
+    // never be told that it is up.
+    const on = (e.target as Element).closest?.('button, .said');
+    if (e.button || e.ctrlKey || !on || !here.some(x => x?.contains(on))) return;
     press?.end();
     let told = (): void => {};
     const mine = {
@@ -56,12 +59,13 @@ const NOTHING = { talk: '', talkTo: '', talkTried: '' };
 
 export function bindLockedTalk(p: Place, d: Dream): void {
   const host = $('#talk'),
+    onDream = $('#reactions'),
     g = holder(d.id),
     own = p.kind === 'mine',
     // « See as… » shows what that person reads, and nothing is done there.
     only = p.kind === 'as';
   if (!host || !g) return;
-  here = host;
+  here = [host, onDream];
   let shown = '';
   /** Who was said to read what is in the field now, when it was begun; kept with it. */
   let begun = '';
@@ -83,8 +87,9 @@ export function bindLockedTalk(p: Place, d: Dream): void {
     );
   const draw = (): void => {
     if (!host.isConnected || !isOpen(g)) return;
-    // What is pressed stays where it is, or its click would go to nothing.
-    if (press) return void press.over.then(draw);
+    // What is pressed stays where it is, or its click would go to nothing; and what a row of reactions is open on.
+    const held = press?.over ?? reacting();
+    if (held) return void held.then(draw);
     const talk = g.talkOf(d.id),
       { messages, mute, shared, closed } = talk,
       any = !!messages.length || !!mute.length,
@@ -93,7 +98,8 @@ export function bindLockedTalk(p: Place, d: Dream): void {
     if (shown === now) return;
     shown = now;
     host.hidden = !any && !write && !(own && shared);
-    const drawn = document.createElement('div');
+    const back = focused(),
+      drawn = document.createElement('div');
     drawn.innerHTML = `<h2>${h('talk.title')}</h2>${messages.length ? `<ul class="talk">${messages.map(message).join('')}</ul>` : ''}${
       mute.length
         ? `<div class="notice mt" role="alert">${h('garden.talkMute', { n: mute.length })}${own ? `<div class="row"><button type="button" class="btn ghost sm" id="talkMute">${h('garden.talkMuteErase')}</button></div>` : ''}</div>`
@@ -114,12 +120,71 @@ export function bindLockedTalk(p: Place, d: Dream): void {
       f.before(...all.slice(0, at));
       f.after(...all.slice(at + 1));
     } else host.replaceChildren(...drawn.childNodes);
+    react(talk, g.gen);
     bind(talk, g.gen, f && next ? f : null);
+    back?.();
+  };
+  /** Gives the focus back to the same pill or button, drawn anew, or to the button when that pill is gone. */
+  const focused = (): (() => void) | null => {
+    const on = document.activeElement as HTMLElement | null,
+      key = here.some(x => x?.contains(on))
+        ? (on!.closest<HTMLElement>('[data-reacts-of]')?.dataset.reactsOf ?? on!.dataset.reactTo)
+        : undefined;
+    if (key === undefined) return null;
+    const who = on!.dataset.who,
+      button = `[data-react-to="${CSS.escape(key)}"]`;
+    return () => ((who && $(`[data-reacts-of="${CSS.escape(key)}"] [data-who="${who}"]`)) || $(button))?.focus({ preventScroll: true });
+  };
+  /** The reactions to the dream, which its owner only reads, and those to each message. `gen`: as for bind. */
+  function react(talk: Talk, gen: number): void {
+    const to = readers(),
+      open = talk.shared && !talk.closed && !only,
+      of = (on: string, may: boolean): Reactions => {
+        const all = new Map(talk.reactions.filter(r => r.on === on).map(r => [r.id, r]));
+        return {
+          key: on,
+          list: [...all.values()].map(r => ({
+            id: r.id,
+            emoji: r.text,
+            mine: r.by === 'me',
+            name: r.by === 'before' ? tx('garden.talkBefore') : them(),
+          })),
+          note: to,
+          choose: may ? emoji => choose(on, emoji, gen, to) : undefined,
+          drop: ({ id }) => change(null, () => g!.unreact(all.get(id)!)),
+          mayDrop: r => !only && (own || r.mine),
+        };
+      };
+    if (onDream) showReactions(onDream, of('', open && !own));
+    for (const [i, li] of $$('.said', host!).entries()) {
+      const { id, text } = talk.messages[i];
+      showReactions($('[data-reacts]', li), { ...of(id, open), button: $('.tools', li), press: { on: li, text } });
+    }
+  }
+  const choose = async (on: string, emoji: string | null, gen: number, to: string): Promise<void> => {
+    const mine = (): Voice | undefined => g.talkOf(d.id).reactions.find(r => r.on === on && r.by === 'me');
+    if (!emoji) {
+      const is = mine();
+      return is ? change(null, () => g.unreact(is)) : undefined;
+    }
+    // As for a message: open to someone else since, or it is not known to whom, nothing is sent, and it is said who would see it.
+    const other = (): Error => new Error(g.talkOf(d.id).shared ? `${tx('garden.changed')} ${readers()}` : tx('garden.talkAlone'));
+    if (g.gen !== gen || !whoNow(g) || to !== readers())
+      return change(null, async () => {
+        await read();
+        throw other();
+      });
+    await change(
+      null,
+      () => g.react(d.id, on, emoji, gen),
+      () => mine()?.text === emoji,
+      e => (g.gen !== gen ? other() : (e as { code?: string }).code === 'react.gone' ? new Error(tx('react.gone')) : e),
+    );
   };
   const read = async (): Promise<void> => {
     try {
       for (let i = 0; i < 3; i++) {
-        await g.loadTalk();
+        await g.loadTalk(!only);
         // Accepted a moment ago, or opened to someone else since: their name comes with the rest. And then the key once more.
         if (!g.owner || !g.talkOf(d.id).shared || whoNow(g)) break;
         await ring()?.read();
@@ -127,8 +192,12 @@ export function bindLockedTalk(p: Place, d: Dream): void {
     } catch (e) {
       // No longer open to me: nothing of it stays on the page. Without an answer, what was read is still good.
       if (![401, 404].includes((e as { status?: number }).status ?? 0)) return draw();
-      host.hidden = true;
-      host.innerHTML = '';
+      closeReactions();
+      for (const x of [host, onDream]) {
+        if (!x) continue;
+        x.hidden = true;
+        x.innerHTML = '';
+      }
       shown = '';
       return;
     }
@@ -239,14 +308,12 @@ export function bindLockedTalk(p: Place, d: Dream): void {
         });
       };
     }
-    // Read once its last message is on screen.
-    if (!last || only || !talk.unread) return;
-    const eye = new IntersectionObserver(l => {
-      if (!l.some(x => x.isIntersecting)) return;
-      eye.disconnect();
-      void g!.readTalk(d.id, talk.last).catch(() => {});
-    });
-    eye.observe(last);
+    if (only || !talk.unread) return;
+    // Read once its last message is on screen, when one is new, and all the reactions for me that are: there is one mark for both.
+    const on = new Set(talk.reactions.filter(r => r.news).map(r => r.on)),
+      places = [onDream, ...$$('[data-reacts]', host!)].filter((_, i) => on.has(i ? talk.messages[i - 1].id : '')) as Element[];
+    if (last && talk.messages.some(m => m.news)) places.push(last);
+    onScreen(places, () => void g!.readTalk(d.id, talk.last).catch(() => {}));
   }
   draw();
   void read();

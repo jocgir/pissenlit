@@ -286,8 +286,11 @@ function offer(): void {
 }
 /** How long the discussions are waited for: without them, a list has no mark of what is new, and a dream's page asks again. */
 const HEARD = 3000;
-const hear = (all: Garden[]): Promise<unknown> =>
-  Promise.race([Promise.all(all.map(g => g.loadTalk().catch(() => {}))), new Promise(r => setTimeout(r, HEARD))]);
+const hear = (all: Garden[]): Promise<unknown> => {
+  // « See as… » only looks.
+  const tidy = !new URLSearchParams(location.hash.slice(1)).has('as');
+  return Promise.race([Promise.all(all.map(g => g.loadTalk(tidy).catch(() => {}))), new Promise(r => setTimeout(r, HEARD))]);
+};
 /** What « no longer open to me » looks like. */
 const over = (e: unknown): boolean => e instanceof Unopened || (e as { code?: string }).code === 'garden.notFound';
 let besides: Promise<void> | null = null;
