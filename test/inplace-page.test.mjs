@@ -580,6 +580,9 @@ test('captures: « Save » greyed out, then lit', { skip: skip || !process.env.S
           const { data } = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 60 });
           writeFileSync(`${process.env.SHOTS}/${key}-${step}-${name}-${scheme}.jpg`, data, 'base64');
         }
+        // Or it comes back with the next one.
+        await page("q('.inplace [data-no]').click()");
+        await shut();
       }
     }
   await cdp('Emulation.setEmulatedMedia', { features: [] });
