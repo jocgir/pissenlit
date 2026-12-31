@@ -219,6 +219,24 @@ test('« See as… » shows them, with nothing to do; the secret link shows none
   await visit(`${site}/#as=m-fanny&d=${D.Perdu}`, '#reactions .pill', '.said .pill');
   await page("q('#reactions .pill').click(); await until(() => q('.reacting'))");
   assert.equal(await page("return document.querySelectorAll('.react, [data-unreact], [data-press]').length"), 0);
+  await page("q('#reactions').scrollIntoView(); await wait(200); q('.said .pill').scrollIntoView(); await wait(200); await settled()");
+  assert.equal((await call('GET', '/list')).dreams.find(d => d.id === D.Perdu).unread, true, 'nothing is marked as seen there');
+  // The same pills, and the same names, as that person has.
+  const pills = () => page("return [...document.querySelectorAll('.pill')].map(b => b.textContent)"),
+    shown = await pills(),
+    names = await page("return q('.said .pill').title");
+  await as('t-fanny');
+  await visit(hers('Perdu'), '#reactions .pill', '.said .pill');
+  assert.deepEqual([await pills(), await page("return q('.said .pill').title")], [shown, names]);
+  await as('t-jules');
+  // What that person has lost, though its owner still has the reactions.
+  await plant('Repris');
+  await react('Repris', null, '❤️');
+  await call('PUT', `/dreams/${D.Repris}`, { audience: 'private' });
+  await visit(`${site}/#d=${D.Repris}`, '#reactions .pill');
+  await visit(`${site}/#as=m-fanny&d=${D.Repris}`, 'main');
+  await page('await settled()');
+  assert.equal(await page("return !!q('#reactions, .pill') || document.body.textContent.includes('Repris')"), false);
   const { link } = await call('PUT', '/list/link', { on: true });
   await visit(`${site}/#s=${link}&d=${D.Perdu}`, '.dream h1');
   await page('await settled()');
