@@ -5,7 +5,7 @@ export const GARDEN = {
    * What an entry may hold (src/ui/garden/content.ts). A page that writes entries says which one it knows: one from before
    * would drop what it does not know, so the server refuses its changes. To raise with any new field.
    */
-  format: 9,
+  format: 10,
   /** Of an entry: LIMITS.photos of the dream, and as many of each of the LIMITS.times it came true. */
   photos: 372,
   entries: 500,
@@ -14,8 +14,8 @@ export const GARDEN = {
   /** An entry encrypted: a dream's words, its steps and a long journal. The page says when it is too much. Raised with
    * `kept` and `told` (formats 3, 7 and 8), so that the longest from before can still be written again. */
   entryBytes: 206_100,
-  /** Room for all the entries, and for some three thousand deleted within binDays. */
-  indexBytes: 256_000,
+  /** Room for all the entries, and for some three thousand deleted within binDays. Raised with the positions (format 10). */
+  indexBytes: 264_000,
   /** A photo of LIMITS.photoBytes, and what encryption adds. */
   photoBytes: 1_000_029,
   /** All the photos of a person's gardens together (those turned off lately too), about sixty… */

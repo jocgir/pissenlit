@@ -11,7 +11,8 @@ import { h, lang, tx } from './lang.ts';
 import { footer, top } from './layout.ts';
 import { bindSearch, bySoonest, cards, dueAndStatus, flow, found, inPlace, open, pageTitle, searchBar } from './list.ts';
 import { free } from './order.ts';
-import { bindPriorities, fulfilled, prioritized, priorityHint } from './priorities.ts';
+import { orderSeen } from './order-shown.ts';
+import { bindPriorities, fulfilled, hasOrder, prioritized, priorityHint } from './priorities.ts';
 import { href, type Place } from './store.ts';
 import { follow } from './trail.ts';
 import { allTitle, LOCKED, nameIn } from './words.ts';
@@ -26,18 +27,18 @@ const ORDERS = {
   likely: 'order.likely',
 } as const;
 type Order = keyof typeof ORDERS;
-/** What someone else does not say. */
-const OWN = new Set<string>(['mine', 'likely'] satisfies Order[]);
+/** What only my own list says; and what someone else's does when its owner shows it. */
+const can = (o: string, own: boolean, ranked: boolean): boolean => (o === 'mine' ? ranked : own || o !== 'likely');
 const isOrder = (x: unknown): x is Order => typeof x === 'string' && Object.hasOwn(ORDERS, x);
 /** Kept in this browser: it is about how this screen looks. */
 const KEY = 'pissenlit-all-order';
 let chosen: Order | undefined;
-function order(own: boolean): Order {
+function order(own: boolean, ranked: boolean): Order {
   try {
     const kept = localStorage.getItem(KEY);
     if (isOrder(kept)) chosen ??= kept;
   } catch {}
-  return chosen && (own || !OWN.has(chosen)) ? chosen : 'oldest';
+  return chosen && can(chosen, own, ranked) ? chosen : 'oldest';
 }
 function setOrder(o: Order): void {
   chosen = o;
@@ -86,6 +87,7 @@ export async function viewAll(p: Place): Promise<void> {
     /** Closed, nothing of it is here, and the page stays as it is. */
     secret = own && !!mine(),
     all = together(list),
+    ranked = hasOrder(own, all),
     title = allTitle(own, list),
     // Only those that hold a dream shown here: neither an empty one, nor one that is locked.
     within = list.categories.filter(c => all.some(d => placeIn(list.categories, d) === c.id));
@@ -98,8 +100,11 @@ export async function viewAll(p: Place): Promise<void> {
       ? `${searchBar(list)}<div class="row sort"><p class="soft" id="count" role="status"></p><label>${h('all.order')}<select id="by">${Object.entries(
           ORDERS,
         )
-          .filter(([k]) => own || !OWN.has(k))
-          .map(([k, name]) => `<option value="${k}" ${k === order(own) ? 'selected' : ''}>${h(name)}</option>`)
+          .filter(([k]) => can(k, own, ranked))
+          .map(
+            ([k, name]) =>
+              `<option value="${k}" ${k === order(own, ranked) ? 'selected' : ''}>${k === 'mine' && !own ? h('order.theirs', { name: list.name }) : h(name)}</option>`,
+          )
           .join('')}</select></label></div>${
           within.length > 1
             ? `<details class="only" ${ids.size ? 'open' : ''}><summary>${h('home.categories')}<span id="kept"></span></summary><div class="picks" role="group" aria-label="${h('home.categories')}">${within
@@ -114,7 +119,7 @@ export async function viewAll(p: Place): Promise<void> {
   }<div id="results"></div></main>${footer()}`;
   const host = $('#results');
   const draw = (): void => {
-    const by = order(own),
+    const by = order(own, ranked),
       first = by === 'mine',
       groups = sorted(
         list,
@@ -127,17 +132,17 @@ export async function viewAll(p: Place): Promise<void> {
     flow(
       host,
       ds.length
-        ? (first && groups.some(g => !g.done && g.of.length > 1) ? priorityHint() : '') +
+        ? (own && first && groups.some(g => !g.done && g.of.length > 1) ? priorityHint(orderSeen(list, ds)) : '') +
             groups
               .map(
                 g =>
-                  `${g.done ? `<h2 class="group">${h('filter.done')}</h2>` : ''}${g.id ? `<h2 class="group">${inGarden(g.of[0]) ? LOCKED() : ''}${esc(nameIn(list, g.id))}</h2>` : ''}${cards(g.of, p, small, true, first && !g.done)}`,
+                  `${g.done ? `<h2 class="group">${h('filter.done')}</h2>` : ''}${g.id ? `<h2 class="group">${inGarden(g.of[0]) ? LOCKED() : ''}${esc(nameIn(list, g.id))}</h2>` : ''}${cards(g.of, p, small, true, own && first && !g.done)}`,
               )
               .join('')
         : cards([], p),
       ds,
     );
-    if (first)
+    if (own && first)
       bindPriorities(
         host,
         ds,

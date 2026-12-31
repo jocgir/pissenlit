@@ -93,7 +93,7 @@ test('invited, they accept, and see what is shared with them and nothing else; n
   assert.deepEqual((await ok('lea', 'GET', '/session')).groups, []);
   // Whoever shares, by the name they go by; the address is erased.
   const { shares } = (await ok('jules', 'GET', '/list')).own;
-  assert.deepEqual(shares, [{ kind: 'guest', id: g.id, name: 'lea', group: '', journal: false }]);
+  assert.deepEqual(shares, [{ kind: 'guest', id: g.id, name: 'lea', group: '', journal: false, ranks: false }]);
   assert.ok(!kept().includes(LEA));
   // Neither changes anything of it.
   await no(404, 'dream.notFound', 'lea', 'PUT', '/dreams/' + a.id, { title: 'À moi' });

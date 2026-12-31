@@ -74,6 +74,8 @@ export const placeOf = (id: string, { created, rank }: Content): string => rankO
 export function toDream({ id, content }: Entry, g: Garden, guest = !g.owner): Dream {
   seen.add(id);
   const c = guest ? forGuest(content) : content;
+  // The same as the guest is sent, so that « See as… » shows it when they see it, and only then.
+  const place = guest ? g.placeOf(id) : undefined;
   const photos = (memory: boolean, time?: string): Photo[] =>
     c.photos
       .filter(p => c.memoryPhotos.includes(p) === memory && c.timed?.[p] === time)
@@ -117,9 +119,7 @@ export function toDream({ id, content }: Entry, g: Garden, guest = !g.owner): Dr
             rank: placeOf(id, c),
           },
         }
-      : toldOf(c)
-        ? { odds: toldOf(c) }
-        : {}),
+      : { ...(toldOf(c) ? { odds: toldOf(c) } : {}), ...(place ? { place } : {}) }),
   };
 }
 const oldest = (ds: Dream[]): Dream[] =>

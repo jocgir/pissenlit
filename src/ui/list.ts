@@ -16,7 +16,8 @@ import { fatal, footer, top } from './layout.ts';
 import { redraw } from './nav.ts';
 import { oddsMark, oddsText, startTheme } from './odds.ts';
 import { free } from './order.ts';
-import { bindPriorities, fulfilled, prioritized, priorityHandle, priorityHint } from './priorities.ts';
+import { orderSeen } from './order-shown.ts';
+import { bindPriorities, fulfilled, hasOrder, prioritized, priorityHandle, priorityHint } from './priorities.ts';
 import { follow } from './trail.ts';
 import { firstPhotos, rotateTiles } from './rotate.ts';
 import { drawing, LOCK, scenesOf } from './scenes.ts';
@@ -388,19 +389,20 @@ export async function viewCategory(at: Place, c: string): Promise<void> {
   const host = $('#results');
   const show = (all: Dream[]): void => {
     const order = $('#order'),
-      own = p.kind === 'mine';
-    if (own && mineFirst()) {
+      own = p.kind === 'mine',
+      ranked = hasOrder(own, all);
+    if (ranked && mineFirst()) {
       const first = prioritized(all),
         done = fulfilled(all),
         followed = (): void => follow(p, [...prioritized(all), ...done]);
       followed();
       flow(
         host,
-        `${first.length > 1 ? priorityHint() : ''}${first.length || !done.length ? cards(first, p, undefined, false, true) : ''}${done.length ? `<h2 class="group">${h('filter.done')}</h2>${cards(done, p)}` : ''}`,
+        `${own && first.length > 1 ? priorityHint(orderSeen(o.list, first)) : ''}${first.length || !done.length ? cards(first, p, undefined, false, own) : ''}${done.length ? `<h2 class="group">${h('filter.done')}</h2>${cards(done, p)}` : ''}`,
         [...first, ...done],
       );
-      bindPriorities(host, all, followed, () => inPlace(host, () => show(all)));
-      order.innerHTML = `<p class="soft">${h('order.mine')}</p><div class="row">${byTime(all)}</div>`;
+      if (own) bindPriorities(host, all, followed, () => inPlace(host, () => show(all)));
+      order.innerHTML = `<p class="soft">${own ? h('order.mine') : h('order.theirs', { name: o.list.name })}</p><div class="row">${byTime(all)}</div>`;
       for (const b of $$<HTMLButtonElement>('[data-by]', order))
         b.onclick = () => {
           setMineFirst(false);
@@ -413,7 +415,7 @@ export async function viewCategory(at: Place, c: string): Promise<void> {
     const ds = inOrder(all);
     follow(p, ds);
     flow(host, cards(ds, p, saying()), ds);
-    order.innerHTML = `<p class="soft">${h(soonest ? 'home.soonestFirst' : 'home.oldestFirst')}</p><div class="row">${orderButton(ds)}${own && ds.length > 1 ? `<button type="button" class="link" data-mine>${h('order.byMine')}</button>` : ''}</div>`;
+    order.innerHTML = `<p class="soft">${h(soonest ? 'home.soonestFirst' : 'home.oldestFirst')}</p><div class="row">${orderButton(ds)}${ranked && ds.length > 1 ? `<button type="button" class="link" data-mine>${h('order.byMine')}</button>` : ''}</div>`;
     bindOrder(order, () => show(all));
     if ($('[data-mine]', order))
       $('[data-mine]', order).onclick = () => {
