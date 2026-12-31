@@ -6,6 +6,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from './halves.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { UNKNOWN } from '../shared/dream.ts';
@@ -37,6 +38,15 @@ const none = { get: () => 0, set: () => {} };
 const content = (title, text) => ({ title, text, since: UNKNOWN, status: 'someday', created: '2026-01-02T03:04:05.000Z' });
 const now = async () => openMine(wire, none, (await readGardens(wire)).mine, { passphrase: PASS });
 const byTitle = async t => [...(await now()).entries.values()].filter(e => e.content.title === t);
+/** One once it is saved as said: what is sent after the page was left has no time of its own. */
+const saved = async (t, as) => {
+  for (let i = 0; i < 100; i++) {
+    const [e] = await byTitle(t);
+    if (e && as(e.content)) return e.content;
+    await sleep(100);
+  }
+  assert.fail(`« ${t} » is not saved so: ${JSON.stringify((await byTitle(t)).map(e => e.content))}`);
+};
 
 before(async () => {
   if (skip) return;
@@ -93,12 +103,14 @@ test('closed, a tile that says nothing; its door, then a category like the other
     await go('', '.tiles'); const open = tile().textContent, seeds = [...document.querySelectorAll('[data-title]')].map(e => e.dataset.title);
     type('#q', 'alph'); const found = !!entry('Alpha'); q('[data-shut]').click(); await until(() => tile());
     return { closed, home, title, at, open, seeds, found, after: ${kept}, query: q('#q')?.value ?? '', shut: !!q('[data-shut]') }`);
-  assert.ok(!/Alpha|Bêta|\d (rêve|dream)/.test(r.closed) && !/Alpha/.test(r.home), r.closed);
+  nothingOf(['Alpha', 'Bêta'], r.closed);
+  assert.doesNotMatch(r.closed, /\d (rêve|dream)/);
+  nothingOf('Alpha', r.home);
   assert.deepEqual([r.title, r.at], ['Pissenlit', '#c=garden']);
   assert.match(r.open, /[34] (dreams|rêves)/);
   assert.ok(r.seeds.includes('Alpha'), 'on the dandelion too');
   assert.deepEqual([r.found, r.query, r.shut], [true, '', false]);
-  assert.ok(!/Alpha|Bêta|Delta|blob:/.test(r.after));
+  nothingOf(['Alpha', 'Bêta', 'Delta', 'blob:'], r.after);
 });
 
 test('closing on a dream, in its viewer or its questions: all of it goes, and the door is there', { skip }, async () => {
@@ -112,7 +124,7 @@ test('closing on a dream, in its viewer or its questions: all of it goes, and th
     const tab = []; const all = [await look(async () => tab.push(document.title)),
       await look(async () => { q('#done').click(); await until(() => q('dialog #dMemory')); type('#dMemory', 'mots en cours'); })];
     await until(() => q('dialog #dMemory')); return { all, tab, back: q('#dMemory').value }`);
-  for (const s of r.all) assert.ok(!/Delta|mots en cours|blob:/.test(s), s);
+  nothingOf(['Delta', 'mots en cours', 'blob:'], r.all);
   assert.deepEqual([r.tab, r.back], [['Pissenlit'], 'mots en cours']);
 });
 
@@ -127,7 +139,7 @@ test('closed while a form is being written: nothing of it is left, and it comes 
     await go('new&c=travel', '#why'); const other = q('#title').value; await go('c=garden', '#gNotes');
     q('[data-resume*="new"]').click(); await until(() => q('#file')); save(); await until(() => q('#done'));
     return { one, two, first, second, n, other }`);
-  for (const s of [r.one, r.two]) assert.ok(!/brouillon|Avec photos|à finir|blob:/.test(s), s);
+  nothingOf(['brouillon', 'Avec photos', 'à finir', 'blob:'], [r.one, r.two]);
   assert.deepEqual([r.first, r.second, r.n, r.other], ['un long brouillon', ['Avec photos', 'à finir', 2, 'garden'], 2, '']);
   assert.equal((await byTitle('Avec photos'))[0].content.photos.length, 2);
   assert.equal((await byTitle('Alpha'))[0].content.text, 'premier texte');
@@ -177,7 +189,7 @@ test('a slow save, its page left: what is typed elsewhere stays there', { skip }
     await add('Lente', 'un'); hold('/changes'); save(); await asked('/changes'); await go('c=garden', '#gNotes'); await edit('Bêta'); type('#why', 'autre chose');
     free('/changes'); await wait(700); return [q('#title').value, q('#why').value, q('#dreamForm').inert]`);
   assert.deepEqual(r, ['Bêta', 'autre chose', false]);
-  assert.equal((await byTitle('Lente'))[0].content.text, 'un');
+  await saved('Lente', c => c.text === 'un');
 });
 
 test('closed while a photo is sent: the dream does not come back on screen', { skip }, async () => {
@@ -186,8 +198,8 @@ test('closed while a photo is sent: the dream does not come back on screen', { s
     ${choose('#photo', 2)} await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); q('#gPass').value = 'en train'; free('/photos/'); await wait(900);
     if (q('#gPass').value !== 'en train') throw new Error('typed, and lost'); const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); await settled(); hold('/photos/');
     { ${choose('#dPhoto', 1)} } q('dialog .btn:not([type=button])').click(); await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900); return [a, ${kept}]`);
-  for (const s of r) assert.ok(!/Envoyer|mot à cacher|un mot|blob:/.test(s), s);
-  assert.equal((await byTitle('Envoyer'))[0].content.memory, 'un mot');
+  nothingOf(['Envoyer', 'mot à cacher', 'un mot', 'blob:'], r);
+  await saved('Envoyer', c => c.memory === 'un mot');
 });
 
 test('steps added on two devices are both there; done on both, it asks', { skip }, async () => {
@@ -414,7 +426,7 @@ test('a shorter time chosen in another tab, a sign-out there, or a session that 
     window.fetch = (u, o) => String(u).includes('/api/') ? Promise.resolve(new Response('{"error":"x","code":"account.loginRequired"}', { status: 401 })) : real(u, o);
     Date.now = () => clock() + 25000; location.hash = ''; await until(() => !q('[data-shut]')); const left = ${kept};
     window.fetch = real; Date.now = clock; return left`);
-  assert.ok(!/Alpha|blob:/.test(r), r);
+  nothingOf(['Alpha', 'blob:'], r);
 });
 test('nothing of it in the export, in the sharing page, nor in « See as… »', { skip }, async () => {
   const r = await page(`
@@ -422,7 +434,7 @@ test('nothing of it in the export, in the sharing page, nor in « See as… »',
     await go('settings', '#export'); q('#export').click(); await until(() => text); const share = await go('share', '#makeLink, #copyLink') && q('main').textContent;
     await go('as=m-fanny', '.hero'); return [text, share, document.body.textContent]`);
   assert.ok(r[0].length > 20);
-  for (const s of r) assert.ok(!/Alpha|Delta|premier texte/.test(s));
+  nothingOf(['Alpha', 'Delta', 'premier texte'], r);
 });
 
 test('a photo of another site, by its address, is asked of nobody', { skip }, async () => {
@@ -476,7 +488,7 @@ test('the person invited finds it beside the lists shared with them, to read onl
       q('[data-shut]').click(); await until(() => q('#gPass')); return { text, can, title, after: ${kept} }`);
     assert.ok(r.text.includes('premier texte') && !r.text.includes('pour moi seulement'));
     assert.deepEqual([r.can, r.title], [false, 'Pissenlit']);
-    assert.ok(!/Alpha|premier texte/.test(r.after));
+    nothingOf(['Alpha', 'premier texte'], r.after);
   } finally {
     await as('t-jules');
   }

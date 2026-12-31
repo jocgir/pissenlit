@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
 import './keys.mjs';
 import { cdp, page, PNG, skip, sleep, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { gif, gifOf, heavy } from './gifs.mjs';
@@ -335,13 +336,20 @@ test('in a locked category: made in the page, encrypted, moving once opened, gon
     await page(`window.sent = []; const f = fetch; window.fetch = (u, o) => { if (o?.body && /photo|garden/.test(u)) sent.push(o.body); return f(u, o); };
     q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); await go('new&c=garden', '#file');
     type('#title', 'Secret'); ${choose('#file', ['a.gif', 'image/gif', b64(HEAVY)])} save(); await until(() => q('#done')); await until(() => q('${BIG}').src.startsWith('blob:'));
-    let clear = 0; for (const b of sent) { const t = await new Response(b).text(); if (/ftyp|GIF8|JFIF|Secret/.test(t)) clear++; } return [sent.length > 0, clear]`);
-  assert.deepEqual(sent, [true, 0]);
+    return Promise.all(sent.map(async b => typeof b === 'string' ? b : [btoa(Array.from(new Uint8Array(await new Response(b).arrayBuffer()), x => String.fromCharCode(x)).join(''))]))`);
+  assert.ok(sent.some(b => typeof b === 'string') && sent.some(b => typeof b !== 'string'), 'the entry and its photo');
+  // How a film, a GIF and a JPEG begin, and the title. Four letters of them would be spelled by chance.
+  nothingOf(
+    ['ftypisom', 'GIF89a', 'JFIF\0', 'Secret'],
+    sent.map(b => (typeof b === 'string' ? b : Buffer.from(b[0], 'base64'))),
+    'sent',
+  );
   await moves(BIG);
   const mine = await openMine(wire, none, (await readGardens(wire)).mine, { passphrase: PASS });
   const e = [...mine.entries.values()].find(x => x.content.title === 'Secret');
   const bytes = Buffer.from(await mine.photo(e.content.photos[0]));
   assert.ok(readMovie(bytes));
+  for (const begins of ['ftypisom', 'JFIF\0']) assert.ok(bytes.includes(begins), 'what was looked for is in it, once opened');
   await visit(`${site}/?again#c=garden`, '#gPass');
   const left = await page(`window.made = []; window.ended = []; const { createObjectURL: c, revokeObjectURL: r } = URL;
     URL.createObjectURL = b => { const u = c.call(URL, b); made.push([u, b.type]); return u; }; URL.revokeObjectURL = u => { ended.push(u); r.call(URL, u); };

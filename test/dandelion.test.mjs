@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import './keys.mjs';
 import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { nothingOf } from './nothing.mjs';
 import { startApp } from './server.mjs';
 import { buildUi } from './ui.mjs';
 import { TOKEN_HEADER } from '../shared/garden.ts';
@@ -143,7 +144,7 @@ test('a locked category: its two seeds while it is open, and nothing of them onc
   assert.deepEqual(back, ['Secret, à refaire', 'Descendre une rivière en kayak, à refaire']);
   assert.match(await said(), /^11 graines .* 4 se sont envolées, dont 2 ont repoussé\.$/);
   await page("q('[data-shut]').click(); await until(() => !q('[data-shut]') && q('.tiles'))");
-  assert.doesNotMatch(await page('return document.body.innerHTML'), /Secret/);
+  nothingOf('Secret', await page('return document.body.innerHTML'));
   assert.equal(await said(), '10 graines attendent le vent. 3 se sont envolées, dont 1 a repoussé.');
 });
 
