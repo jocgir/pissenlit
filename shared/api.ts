@@ -98,6 +98,26 @@ export interface JournalNote {
   text: string;
   created: string;
 }
+/** What one person answered a dream or a message with. `name`: whose it is, the only thing said of them. */
+export interface Reaction {
+  id: string;
+  emoji: string;
+  name: string;
+  /** Of whoever asks. */
+  mine: boolean;
+  /** Someone else's, on my dream or my message, that I have not seen. */
+  news?: true;
+}
+/** PUT /api/dreams/:id/reactions, answered by the TalkView. */
+export interface ReactionInput {
+  /** The message it is on; null for the dream itself. */
+  on: string | null;
+  /** One of shared/reactions.ts, in the place of mine if there is one; null takes mine away. */
+  emoji: string | null;
+  /** As the TalkView gave them. */
+  me: string;
+  name: string;
+}
 /** A message of a dream's discussion. `name`: whoever wrote it, the only thing said of them. */
 export interface Message {
   id: string;
@@ -106,10 +126,14 @@ export interface Message {
   created: string;
   /** Written by whoever asks. */
   mine: boolean;
+  /** Absent without any. */
+  reactions?: Reaction[];
 }
 /** GET /api/dreams/:id/talk, the oldest first, and what every change to it answers. */
 export interface TalkView {
   messages: Message[];
+  /** On the dream itself. */
+  reactions: Reaction[];
   /** False for its owner alone, once nobody else sees the dream: nobody writes then. */
   shared: boolean;
   closed: boolean;
@@ -117,10 +141,11 @@ export interface TalkView {
   me: string;
   name: string;
 }
-/** How many messages a dream of mine has, and the id of the last one. */
+/** How many messages a dream of mine has, and the id of the last one, null without any; and the same of its reactions, those on its messages included. */
 export interface TalkState {
   count: number;
-  last: string;
+  last: string | null;
+  reactions?: { count: number; last: string };
 }
 /** A note of my own journal. */
 export interface Note extends JournalNote {
@@ -190,9 +215,9 @@ export interface Dream {
   place?: number;
   /** For someone else: the notes of the journal its owner lets them read, if any. */
   journal?: JournalNote[];
-  /** Someone else's message there that I have not seen. */
+  /** Someone else's message there that I have not seen, or their reaction to my dream or my message. */
   unread?: boolean;
-  /** What only its owner gets. `talk`: when it has messages; `rank`: its place among those of its category (rankOf). */
+  /** What only its owner gets. `talk`: when it has messages or reactions; `rank`: its place among those of its category (rankOf). */
   own?: {
     audience: Audience;
     shares: ShareView[];
@@ -257,6 +282,8 @@ export interface EraseInput {
   times?: string[];
   /** The last message its owner accepted to lose with it, null or absent for none: with one after it, it is not erased. */
   talk?: string | null;
+  /** The same for the last reaction. */
+  reactions?: string | null;
 }
 /** A list shared with me. */
 export interface SharedList {
@@ -265,7 +292,7 @@ export interface SharedList {
   count: number;
   /** The invitations by address I see it through, to leave it. */
   guest?: string[];
-  /** A message I have not seen, on one of its dreams. */
+  /** A message I have not seen, or a reaction meant for me, on one of its dreams. */
   unread?: boolean;
 }
 export interface Deleted {

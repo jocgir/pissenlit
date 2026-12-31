@@ -41,7 +41,7 @@ import {
   update,
   type Place,
 } from './store.ts';
-import { bindTalk, readersNow, talkPlace } from './talk.ts';
+import { bindTalk, reactionPlace, readersNow, talkPlace } from './talk.ts';
 import { oddsGiven, showOdds } from './odds.ts';
 import { changing, inTurn, orderSteps, stepHandle } from './steps.ts';
 import { askTime, choose, NEW_TIME, NOT_ASKED, photosShown, saidAlready, timeName, timeShown, timesSection } from './times.ts';
@@ -167,7 +167,7 @@ const told = (d: Dream): string =>
 /** Whether something is being typed, chosen or saved on this page, or read of it by the keyboard: it is not drawn again meanwhile. */
 function inUse(): boolean {
   if (writes.going || changing() || editing() || lots) return true;
-  if ($('dialog[open], html[data-holding]') || getSelection()?.isCollapsed === false) return true;
+  if ($('dialog[open], .reacting, html[data-holding]') || getSelection()?.isCollapsed === false) return true;
   const on = document.activeElement;
   if (on?.closest('main') && !on.closest('.ways')) return true;
   if ($$<HTMLTextAreaElement>('.add :is(input, textarea), #say textarea').some(e => !!e.value.trim())) return true;
@@ -355,7 +355,7 @@ function draw(p: Place, d: Dream, list: ListView, nav: string, bar: string): (()
       : ''
   }</div>${own ? dropHint() : ''}${own ? '<details class="arrange" id="arrange"></details>' : ''}
   ${done ? timesSection(d, fields?.times) : ''}
-  </div><div><div id="says">${says(d, list, fields)}</div>${own ? '' : oddsGiven(d)}
+  </div><div><div id="says">${says(d, list, fields)}</div>${own ? '' : oddsGiven(d)}${reactionPlace(p, d)}
   ${own && readDraft(d.id) ? `<p class="notice mt">${h('garden.draft')} <a href="#edit=${encodeURIComponent(d.id)}">${h('garden.draftResume')}</a></p>` : ''}
   ${own ? `<div class="row mt">${done ? `<button type="button" class="btn" id="again">${h('time.again')}</button>${several ? '' : `<button type="button" class="btn ghost" id="undone">${h('dream.notDone')}</button>`}` : `<button type="button" class="btn" id="done">${h('dream.markDone')}</button>`}</div>` : ''}
   ${done && own ? `<label class="chk mt"><input type="checkbox" id="wish" ${d.again ? 'checked' : ''}><span>${h('time.wish')}<small>${h('time.wishHint')}${d.own!.oddsShown ? ` ${h('odds.alsoSeen')}` : ''}</small></span></label>` : done && d.again ? `<p class="mt"><b>${h('time.wished')}</b></p>` : ''}

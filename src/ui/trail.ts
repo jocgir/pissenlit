@@ -197,7 +197,7 @@ const PACE = 120;
 const LATE = 100;
 let last = 0;
 /** Something is open over the page, or held. In the header, by its button: a closed menu may keep a branch of its own open. */
-const TAKES = 'dialog[open], .top [aria-haspopup][aria-expanded="true"], html[data-holding]';
+const TAKES = 'dialog[open], .reacting, .top [aria-haspopup][aria-expanded="true"], html[data-holding]';
 addEventListener('keydown', e => {
   const arrow = e.key === 'ArrowLeft' || e.key === 'ArrowRight';
   if (!here || leaving || !(arrow || e.key === 'Home' || e.key === 'End') || !$('.ways')) return;
@@ -223,7 +223,8 @@ const FAST = 0.5;
 /** A finger that stays longer before it moves selects text, or opens a menu. */
 const PRESS = 400;
 /** Where a slide is something else's: the photos', those being put in order, a field's. */
-const TAKEN = '[data-strip], [data-order=""], [data-grip], .steps-row, .marks, .inplace, input, textarea, select, [contenteditable]';
+const TAKEN =
+  '.reacting, [data-strip], [data-order=""], [data-grip], .steps-row, .marks, .inplace, input, textarea, select, [contenteditable]';
 
 function bindButtons(): void {
   for (const b of $$<HTMLButtonElement>('[data-way]'))
