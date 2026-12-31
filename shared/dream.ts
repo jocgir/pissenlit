@@ -103,6 +103,9 @@ export const LIMITS = {
   messages: 500,
   messagesMinute: 10,
   messagesDay: 200,
+  /** How many times one person reacts in a minute and in a day, everywhere. */
+  reactionsMinute: 30,
+  reactionsDay: 500,
   dreams: 1000,
   shares: 100,
   /** People invited by an address: all of them, those who have not accepted yet, how many a day, and for how long one waits. */

@@ -64,6 +64,7 @@ import {
   updateTime,
   type TimeRow,
 } from './times.ts';
+import { noReactionSince } from './reacted.ts';
 import { nothingSaidSince, talkStates, unread } from './talk.ts';
 import type { Body, DreamRow, Env, ListRow } from './types.ts';
 
@@ -164,10 +165,14 @@ export async function listView(env: Env, req: Request, lang: Lang): Promise<Resp
       `DELETE FROM dream_shares WHERE dream_id IN (${old})`,
       `DELETE FROM dream_messages WHERE dream_id IN (${old})`,
       `DELETE FROM dream_reads WHERE dream_id IN (${old})`,
+      `DELETE FROM dream_reactions WHERE dream_id IN (${old})`,
+      `DELETE FROM dream_reaction_reads WHERE dream_id IN (${old})`,
       'DELETE FROM dreams WHERE owner=? AND deleted<?',
     ].map(sql => env.DB.prepare(sql).bind(me.id, before)),
-    // When people sent a message is only kept for a day, see addMessage.
-    env.DB.prepare('DELETE FROM dream_sends WHERE at<?').bind(new Date(Date.now() - 86_400_000).toISOString()),
+    // When people sent a message, or reacted, is only kept for a day, see addMessage and react.
+    ...['dream_sends', 'dream_reaction_sends'].map(t =>
+      env.DB.prepare(`DELETE FROM ${t} WHERE at<?`).bind(new Date(Date.now() - 86_400_000).toISOString()),
+    ),
   ]);
   const rows = await env.DB.prepare('SELECT * FROM dreams WHERE owner=? AND deleted IS NULL').bind(me.id).all<DreamRow>();
   const notes = await ownNotes(env, 'd.owner=? AND d.deleted IS NULL', [me.id]);
@@ -274,7 +279,7 @@ export async function listAs(env: Env, req: Request, who: string): Promise<Respo
   return json(await seen(env, list, who === 'link' ? {} : { targets: (await reachOfMember(env, me, who)).targets }));
 }
 
-/** Says which of these dreams, those that `where` gives, have a message I have not seen. */
+/** Says which of these dreams, those that `where` gives, have a message I have not seen, or a reaction meant for me. */
 async function markUnread(env: Env, me: Account, dreams: Dream[], where: string, binds: string[]): Promise<void> {
   const ids = new Set((await unread(env, me, where, binds)).map(x => x.id));
   for (const d of dreams) if (ids.has(d.id)) d.unread = true;
@@ -475,7 +480,7 @@ export async function deleteDream(env: Env, req: Request, id: string): Promise<R
 export async function eraseDream(env: Env, req: Request, id: string, b: Body): Promise<Response> {
   const me = await needAccount(env, req);
   await mine(env, me, id);
-  const { updated, notes, photos, times, talk } = b as Partial<Record<keyof EraseInput, unknown>>,
+  const { updated, notes, photos, times, talk, reactions } = b as Partial<Record<keyof EraseInput, unknown>>,
     ids = (x: unknown): string => (Array.isArray(x) && x.every(y => typeof y === 'string') ? JSON.stringify(x) : fail(400, 'dream.bad')),
     // No date is that old: it marks the one to erase, within the batch.
     MARK = '0';
@@ -485,20 +490,29 @@ export async function eraseDream(env: Env, req: Request, id: string, b: Body): P
   const [r] = await env.DB.batch([
     env.DB.prepare(`UPDATE dreams SET deleted=?6 WHERE id=?1 AND owner=?2 AND deleted IS NULL AND updated=?3
       AND ${other('dream_notes', '?4')} AND ${other('dream_images', '?5')}
-      AND ${other('dream_times', '?7')} AND ${nothingSaidSince('?8')}`).bind(
+      AND ${other('dream_times', '?7')} AND ${nothingSaidSince('?8')} AND ${noReactionSince('?9')}`).bind(
       id,
       me.id,
       String(updated),
       ids(notes),
       ids(photos),
       MARK,
-      // A page from before there could be several, or discussions, does not say: none is erased by it.
+      // A page from before there could be several, discussions or reactions, does not say: none is erased by it.
       ids(times ?? []),
       typeof talk === 'string' ? talk : null,
+      typeof reactions === 'string' ? reactions : null,
     ),
-    ...['dream_images', 'dream_photos', 'dream_times', 'dream_notes', 'dream_shares', 'dream_messages', 'dream_reads'].map(t =>
-      env.DB.prepare(`DELETE FROM ${t} WHERE dream_id IN (${chosen})`).bind(id, me.id, MARK),
-    ),
+    ...[
+      'dream_images',
+      'dream_photos',
+      'dream_times',
+      'dream_notes',
+      'dream_shares',
+      'dream_messages',
+      'dream_reads',
+      'dream_reactions',
+      'dream_reaction_reads',
+    ].map(t => env.DB.prepare(`DELETE FROM ${t} WHERE dream_id IN (${chosen})`).bind(id, me.id, MARK)),
     env.DB.prepare('DELETE FROM dreams WHERE id=? AND owner=? AND deleted=?').bind(id, me.id, MARK),
   ]);
   if (!r.meta.changes) fail(409, 'dream.changed');

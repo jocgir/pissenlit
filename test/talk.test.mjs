@@ -97,7 +97,7 @@ test('those who see a shared dream talk about it; nobody else, and nobody learns
   // Léa sees the dream and has said nothing: nobody is told of her.
   for (const who of [JULES, FANNY]) assert.ok(!/Léa|m-lea|acc-/.test(JSON.stringify(await talk(id, who))));
   const l = await talk(id, LEA);
-  assert.deepEqual(Object.keys(l).sort(), ['closed', 'me', 'messages', 'name', 'shared']);
+  assert.deepEqual(Object.keys(l).sort(), ['closed', 'me', 'messages', 'name', 'reactions', 'shared']);
   assert.deepEqual(Object.keys(l.messages[0]).sort(), ['created', 'id', 'mine', 'name', 'text']);
   assert.ok(!('own' in (await seen(id, FANNY))), 'nor the count that its owner gets');
   for (const who of [MAX, SAM]) await shut(id, who);

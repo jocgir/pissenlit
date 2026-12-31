@@ -1,0 +1,221 @@
+// Reactions on a dream's page, in a Chrome without a window: the row one chooses from, the pills and who they are from, by touch,
+// mouse and keyboard, the dot of a new one, « See as… », and what is said before they are lost. Made-up people.
+import { test, before, after, beforeEach } from 'node:test';
+import assert from 'node:assert/strict';
+import { cdp, page, skip, startChrome, stopChrome, visit } from './chrome.mjs';
+import { startApp } from './server.mjs';
+import { center, middle, touch } from './touch.mjs';
+import { buildUi } from './ui.mjs';
+import { LANGS } from 'descaps-common/i18n';
+import { uiText } from './catalogs.ts';
+
+const fr = uiText('fr');
+let app, site, list;
+const D = {};
+async function call(method, path, body, who = 't-jules') {
+  const r = await fetch(app.base + '/api' + path, { method, headers: { cookie: `pl_session=${who}` }, body: body && JSON.stringify(body) });
+  assert.ok(r.ok, `${method} ${path}: ${r.status}`);
+  return r.json();
+}
+const plant = async (title, more = { audience: 'list' }) => {
+  D[title] = (await call('POST', '/dreams', { title, category: 'joy', since: { kind: 'unknown', at: null }, ...more })).id;
+};
+const talk = (title, who) => call('GET', `/dreams/${D[title]}/talk`, undefined, who);
+const say = async (title, text, who = 't-fanny') => {
+  const { me, name } = await talk(title, who);
+  return (await call('POST', `/dreams/${D[title]}/talk`, { text, me, name }, who)).messages.at(-1).id;
+};
+const react = async (title, on, emoji, who = 't-fanny') => {
+  const { me, name } = await talk(title, who);
+  return call('PUT', `/dreams/${D[title]}/reactions`, { on, emoji, me, name }, who);
+};
+const rows = title =>
+  app.sql('DB', `SELECT account, emoji FROM dream_reactions WHERE dream_id='${D[title]}' ORDER BY pos`).map(r => `${r.account} ${r.emoji}`);
+const as = who => cdp('Network.setCookie', { name: 'pl_session', value: who, url: site });
+const phone = () => cdp('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: true });
+const key = async (k, code = k) => {
+  for (const type of ['keyDown', 'keyUp'])
+    await cdp('Input.dispatchKeyEvent', {
+      type,
+      key: k,
+      code,
+      windowsVirtualKeyCode: { Enter: 13, Escape: 27, Tab: 9 }[k],
+      ...(k === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}),
+    });
+};
+const hers = title => `${site}/#l=${list}&d=${D[title]}`;
+const outside = () =>
+  page(
+    "const r = q('.reacting').getBoundingClientRect(); return r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight",
+  );
+
+before(async () => {
+  if (skip) return;
+  await buildUi();
+  app = await startApp(
+    ['jules', 'fanny', 'lea'],
+    `INSERT INTO groups (id,name,created,created_by) VALUES ('PG','Famille Tremblay',$NOW,'acc-jules');
+    INSERT INTO members (id,group_id,name,email,account_id,is_admin,active,in_memory,created) VALUES
+      ('m-jules','PG','Jules','jules@exemple.test',NULL,1,1,0,$NOW), ('m-fanny','PG','Fanny','fanny@exemple.test',NULL,0,1,0,$NOW),
+      ('m-lea','PG','<b>Léa</b>','lea@exemple.test',NULL,0,1,0,$NOW);`,
+  );
+  site = app.base.replace('127.0.0.1', 'localhost');
+  await call('GET', '/list');
+  await call('PUT', '/list', { shares: [{ kind: 'group', id: 'PG' }] });
+  for (const t of ['Aurores', 'Piano', 'Fjord', 'Voile', 'Clavier', 'Langues', 'Perdu']) await plant(t);
+  list = (await call('GET', '/shared', undefined, 't-fanny'))[0].id;
+  await startChrome(site, 't-jules');
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+});
+after(async () => {
+  await stopChrome();
+  await app?.stop();
+});
+beforeEach(async () => {
+  if (skip) return;
+  app.sql('DB', 'DELETE FROM dream_sends; DELETE FROM dream_reaction_sends');
+  await phone();
+  await as('t-jules');
+  await cdp('Network.setCookie', { name: 'lang', value: 'fr', url: site });
+});
+
+test('to a dream: the row says who will see it; the same again takes it away, another takes its place', { skip }, async () => {
+  await react('Aurores', null, '❤️', 't-lea');
+  await as('t-fanny');
+  await visit(hers('Aurores'), '#reactions .react');
+  await page("q('#reactions .react').click(); await until(() => q('.reacting'))");
+  assert.equal(await page("return q('.reacting .hint').textContent"), fr('react.seenBy', { name: 'Fanny' }));
+  assert.equal(await outside(), false);
+  const choose = e => page(`q('.reacting [data-emoji="${e}"]').click(); await until(() => !q('.reacting')); await settled()`);
+  await choose('🙋');
+  assert.deepEqual(rows('Aurores'), ['acc-lea ❤️', 'acc-fanny 🙋']);
+  const pills = () =>
+    page("return [...document.querySelectorAll('#reactions .pill')].map(b => b.textContent + (b.matches('.mine') ? '*' : ''))");
+  assert.deepEqual(await pills(), ['❤️ 1', '🙋 1*']);
+  await page("q('#reactions .react').click(); await until(() => q('.reacting'))");
+  assert.equal(await page("return q('.reacting [aria-pressed=true]').dataset.emoji"), '🙋');
+  // « + »: more of them, still on the screen.
+  await page("q('[data-more]').click()");
+  assert.equal(await outside(), false);
+  await choose('🌈');
+  assert.deepEqual(await pills(), ['❤️ 1', '🌈 1*']);
+  await page("q('#reactions .react').click(); await until(() => q('.reacting'))");
+  await choose('🌈');
+  assert.deepEqual(rows('Aurores'), ['acc-lea ❤️']);
+});
+
+test('a pill says who, in words; its owner takes one away, and has no button on their own dream', { skip }, async () => {
+  await react('Piano', null, '❤️', 't-lea');
+  await react('Piano', null, '❤️');
+  await visit(`${site}/#d=${D.Piano}`, '#reactions .pill');
+  assert.equal(await page("return !!q('#reactions .react')"), false);
+  assert.equal(await page("return q('#reactions .pill').title"), '<b>Léa</b> et Fanny');
+  await page("q('#reactions .pill').click(); await until(() => q('.reacting'))");
+  assert.deepEqual(await page("return [...document.querySelectorAll('.reacting li span')].map(e => e.textContent)"), [
+    '<b>Léa</b>',
+    'Fanny',
+  ]);
+  // Pressed again, it closes; so does a touch elsewhere.
+  const press = async on => {
+    const at = await middle(on);
+    await touch('touchStart', at);
+    await touch('touchEnd');
+  };
+  await press("q('#reactions .pill')");
+  await page("await until(() => !q('.reacting'))");
+  await page("q('#reactions .pill').click(); await until(() => q('.reacting'))");
+  await press("q('.dream h1')");
+  await page("await until(() => !q('.reacting'))");
+  await page(
+    "q('#reactions .pill').click(); (await until(() => q('.reacting [data-drop]'))).click(); await until(() => !q('.reacting')); await settled()",
+  );
+  assert.deepEqual(rows('Piano'), ['acc-fanny ❤️']);
+});
+
+test('a long press on a message opens the row, and lets one copy it; not once the discussion is closed', { skip }, async () => {
+  await say('Fjord', 'Viens voir');
+  await visit(`${site}/#d=${D.Fjord}`, '.said .react');
+  assert.equal(await page("return getComputedStyle(q('.said .react')).opacity"), '1', 'always there on a touch screen');
+  await center("q('.said')");
+  const hold = async () => {
+    await touch('touchStart', await middle("q('.said .text')"));
+    await page('await wait(700)');
+    await touch('touchEnd');
+    await page('await wait(100)');
+  };
+  await hold();
+  assert.equal(await page("return !!q('.reacting [data-copy]')"), true, 'still there once the finger is lifted');
+  assert.equal(await outside(), false);
+  await page(`q('.reacting [data-emoji="👏"]').click(); await until(() => q('.said .pill')); await settled()`);
+  assert.deepEqual(rows('Fjord'), ['acc-jules 👏']);
+  await call('PUT', `/dreams/${D.Fjord}/talk`, { closed: true });
+  await visit(`${site}/#d=${D.Fjord}`, '.said .pill');
+  await hold();
+  assert.equal(await page("return !!q('.reacting, .said .react')"), false);
+  // Mine still goes, by its pill.
+  await page("q('.said .pill').click(); (await until(() => q('.reacting [data-drop]'))).click(); await until(() => !q('.said .pill'))");
+  assert.deepEqual(rows('Fjord'), []);
+});
+
+test('by the keyboard: opened, chosen, closed, and back where one was', { skip }, async () => {
+  await say('Clavier', 'Un mot');
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: false });
+  await cdp('Emulation.setDeviceMetricsOverride', { width: 1200, height: 800, deviceScaleFactor: 1, mobile: false });
+  try {
+    await visit(`${site}/#d=${D.Clavier}`, '.said .react');
+    await page("q('.said .react').focus()");
+    await key('Enter');
+    await page("await until(() => q('.reacting')?.contains(document.activeElement))");
+    await key('Escape');
+    assert.equal(await page("await until(() => !q('.reacting')); return document.activeElement.matches('.said .react')"), true);
+    await key('Enter');
+    await page("await until(() => q('.reacting')?.contains(document.activeElement))");
+    await key('Enter');
+    await page("await until(() => q('.said .pill')); await until(() => document.activeElement.matches('.said .react'))");
+    assert.deepEqual(rows('Clavier'), ['acc-jules ❤️']);
+    assert.equal(await page("return q('.said .pill').getAttribute('aria-label')"), `❤️ 1 (${fr('talk.you')})`);
+  } finally {
+    await cdp('Emulation.setTouchEmulationEnabled', { enabled: true });
+  }
+});
+
+test('the dot, until what is new has been on screen', { skip }, async () => {
+  const m = await say('Voile', 'De Jules', 't-jules');
+  await react('Voile', null, '❤️');
+  await react('Voile', m, '😂');
+  await visit(`${site}/#c=joy`, '.list .dot');
+  assert.equal(await page("return entry('Voile').querySelector('.dot').textContent"), fr('talk.unread'));
+  await page(
+    "entry('Voile').click(); await until(() => q('.said .pill')); q('#reactions').scrollIntoView(); await wait(200); q('.said .pill').scrollIntoView(); await wait(200); await settled()",
+  );
+  assert.equal((await call('GET', '/list')).dreams.find(d => d.id === D.Voile).unread, undefined);
+  await page("location.hash = 'c=joy'; await until(() => entry('Voile'))");
+  assert.equal(await page("return !!entry('Voile').querySelector('.dot')"), false);
+});
+
+test('« See as… » shows them, with nothing to do; the secret link shows none', { skip }, async () => {
+  const m = await say('Perdu', 'Un mot');
+  await react('Perdu', null, '😮');
+  await react('Perdu', m, '👏', 't-lea');
+  await visit(`${site}/#as=m-fanny&d=${D.Perdu}`, '#reactions .pill', '.said .pill');
+  await page("q('#reactions .pill').click(); await until(() => q('.reacting'))");
+  assert.equal(await page("return document.querySelectorAll('.react, [data-drop], [data-press]').length"), 0);
+  const { link } = await call('PUT', '/list/link', { on: true });
+  await visit(`${site}/#s=${link}&d=${D.Perdu}`, '.dream h1');
+  await page('await settled()');
+  assert.equal(await page("return !!q('#reactions, .pill, .react')"), false);
+});
+
+test('nothing goes past the screen of a small phone, in any language', { skip }, async () => {
+  await say('Langues', 'Un mot', 't-jules');
+  await as('t-fanny');
+  for (const lang of LANGS) {
+    await cdp('Network.setCookie', { name: 'lang', value: lang, url: site });
+    await visit(hers('Langues'), '#reactions .react', '.said .react');
+    await page(
+      "q('.said .react').scrollIntoView({ block: 'center' }); q('.said .react').click(); (await until(() => q('[data-more]'))).click()",
+    );
+    assert.equal(await outside(), false, lang);
+    assert.ok((await page('return document.documentElement.scrollWidth - innerWidth')) <= 0, lang);
+  }
+});
