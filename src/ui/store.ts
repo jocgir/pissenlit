@@ -243,7 +243,7 @@ export const update = async (id: string, b: DreamInput, base?: Dream): Promise<D
     if (!category || category === garden.categoryOf(id)) return garden.update(id, more, base);
     return moving(isLocked(category) ? garden.moveBetween(id, b, base) : garden.moveOut(id, b, base));
   }
-  if (isLocked(b.category)) return moving(garden.moveIn(id, b));
+  if (isLocked(b.category)) return moving(garden.moveIn(id, b, base));
   // One of the app's is a choice here, even the one that a category of my own goes by.
   const c = { ...b, ...(isCategory(b.category) ? { custom: null } : {}), ...(b.dueOn === undefined ? {} : { ages: true }) };
   if (!base) return put(await api<Dream>('PUT', at(id), c));

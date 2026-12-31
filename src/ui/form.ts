@@ -31,7 +31,7 @@ import { askConflict } from './garden/conflict.ts';
 import { askInto, mayMove, viewDoor } from './garden/door.ts';
 import { closedError, draftOf, dropSecret, keepSecret, mine, setAside } from './garden/open.ts';
 import { during } from './garden/lock.ts';
-import { Changed, inGarden } from './garden/source.ts';
+import { begunAs, begunFrom, Changed, inGarden } from './garden/source.ts';
 import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
@@ -138,6 +138,9 @@ function write(d: Draft): void {
     if (first && !all.some(e => e.checked)) first.checked = true;
   }
 }
+/** What a draft says of who sees the dream. */
+const WHO = ['a-list', 'a-some', 'a-private', 'whom', 'journals'];
+const whoIn = (d: Draft): string => JSON.stringify(WHO.map(k => d[k]));
 /** What the form holds, as the API takes it. */
 function input(isDone: boolean, first?: string): DreamInput {
   const audience = audienceValue(),
@@ -192,8 +195,22 @@ export async function viewForm(id: string | null, category: string | null): Prom
   if (!d && !isLocked(category) && (category || readDraft(draftKey)) && draftOf(draftKey) && draftOf(draftKey)!.at !== here)
     setAside(draftKey);
   const kept = draftOf(draftKey),
-    // As it was when it was begun: only what is changed here is sent.
-    e: Partial<Dream> = (secret && kept?.base) || d || {},
+    // A copy: what is left out of it below stays in what the garden keeps.
+    draft = kept ? { ...kept.fields } : readDraft(draftKey),
+    /**
+     * The dream when this was begun, a copy: its page changes the one of the list. Undefined when the draft does not say it, one kept
+     * by a page of before.
+     */
+    base = d && (kept ? kept.base : !draft ? structuredClone(d) : typeof draft.was === 'string' ? begunFrom(d, draft.was) : undefined),
+    // Only what is changed here is sent. A readable dream’s odds are those of now, a draft says apart what it began on (`oddsWere`);
+    // come true since, or its first time another, so is what is asked of the one and not of the other.
+    then =
+      !base || secret
+        ? base
+        : (base.status === 'done') === (d.status === 'done') && base.first === d.first
+          ? { ...base, own: d.own }
+          : { ...d, title: base.title, since: base.since, why: base.why, url: base.url },
+    e: Partial<Dream> = then || d || {},
     done = e.status === 'done',
     one = done && e.times!.length === 1 ? e.times![0] : undefined,
     inCategory = d ? placeIn(o.list.categories, d) : (o.list.categories.find(c => c.id === category)?.id ?? 'travel'),
@@ -254,10 +271,15 @@ export async function viewForm(id: string | null, category: string | null): Prom
   if (!done) bindDue();
   const strange = strangers($('#some')),
     before = input(done, one?.id),
-    draft = kept?.fields ?? readDraft(draftKey),
     /** What the form started on when this was begun. */
-    first = typeof draft?.first === 'string' ? draft.first : audience;
+    first = typeof draft?.first === 'string' ? draft.first : audience,
+    /** Its category and who sees it as this form starts: left as they are, the next one starts from those of then. */
+    began: Draft = { cat: val('#category'), who: whoIn(read()) };
   if (draft) {
+    // One kept by a page of before says only which of the three it first started on: private, it may have been chosen again since.
+    const sameWho = !!d && (draft.who === undefined ? first === 'list' && draft['a-list'] === true : draft.who === whoIn(draft));
+    if (sameWho) for (const k of WHO) delete draft[k];
+    if (d && draft.cat === draft.category) delete draft.category;
     // Begun when another time was the one here: its words are not this one's.
     if (!secret && done && (draft.one ?? FIRST) !== one?.id)
       for (const k of Object.keys(draft)) if (/^(doneOn|thanks$|memory$)/.test(k)) delete draft[k];
@@ -266,7 +288,7 @@ export async function viewForm(id: string | null, category: string | null): Prom
     dropOldOdds(draft);
     write(draft);
     // From before one typed names: a box for each.
-    if (draft.whom === undefined) choose($('#some'), groups, t => draft[`${t.kind}:${t.id}`] === true);
+    if (draft.whom === undefined && !sameWho) choose($('#some'), groups, t => draft[`${t.kind}:${t.id}`] === true);
     drawPeople();
     checkJournals($('#some'), e.own?.shares ?? []);
     // It said « like my list » by itself, and new dreams no longer do.
@@ -290,18 +312,18 @@ export async function viewForm(id: string | null, category: string | null): Prom
     // « New category… » only asks for one: the menu goes back at once (category.ts).
     if (menu.value === NEW) return;
     sync();
-    const fields = { ...read(), v: '2', first, one: one?.id ?? FIRST, oddsWere: oddsWere(e.own?.odds) };
+    const fields = { ...read(), ...began, v: '2', first, one: one?.id ?? FIRST, oddsWere: oddsWere(e.own?.odds) };
     if (!secret && !isLocked(menu.value) && (own || !readDraft(draftKey))) {
       own = true;
       dropSecret(draftKey);
-      keepDraft(draftKey, fields);
+      keepDraft(draftKey, { ...fields, ...(base ? { was: begunAs(base) } : {}) });
       return;
     }
     // Chosen, and its door still closed: what was kept stays until it opens.
     if (!mine()) return;
     // Not even what was typed before the garden was chosen.
     dropOwn();
-    keepSecret(draftKey, { fields, files: filesOf(files), at: here, ...(secret ? { base: e as Dream } : {}) });
+    keepSecret(draftKey, { fields, files: filesOf(files), at: here, ...(base ? { base } : {}) });
   };
   /** The garden, chosen while it is closed, opens first; else the menu goes back to what it said. */
   let was = menu.value;
@@ -368,12 +390,14 @@ export async function viewForm(id: string | null, category: string | null): Prom
         const between = secret && isLocked(to);
         f.inert = true;
         try {
-          const x = Object.keys(changed).length ? await update(d.id, changed, secret ? (e as Dream) : undefined) : d;
+          const x = Object.keys(changed).length
+            ? await update(d.id, changed, secret || isLocked(to) ? (base ?? begunFrom(d, null)) : undefined)
+            : d;
           saved(x, between ? tx('garden.saved') : isLocked(to) ? tx('garden.movedIn') : to && secret ? tx('garden.movedOut') : '');
         } catch (x) {
-          if (!(x instanceof Changed) || !secret) throw x;
+          if (!(x instanceof Changed) || !(secret || isLocked(to))) throw x;
           if (!mine()) throw closedError();
-          if (f.isConnected) askConflict(e as Dream, changed, x.theirs, saved);
+          if (f.isConnected) askConflict(base ?? d, changed, x.theirs, saved);
         } finally {
           f.inert = false;
         }

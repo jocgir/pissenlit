@@ -20,6 +20,7 @@ import { toldOf } from './content.ts';
 import { endAccess } from './talk-loss.ts';
 import { qrPicture } from './qr.ts';
 import { revealBox } from './reveal.ts';
+import type { Shown } from './ring.ts';
 import {
   changeGuestPassphrase,
   changeGuestWay,
@@ -679,6 +680,7 @@ async function guest(g: Garden): Promise<void> {
     ids = partners.flatMap(p => p.ids);
   ring()?.setGuest(g.id, u, v.gen);
   if (u) return drawGuest(g, host, u, v.gen, ids.includes(u.member));
+  const seen: Shown = { gen: v.gen, name: ring()?.named(g) ?? null, alone: true };
   host.innerHTML = `<p class="soft">${h('garden.guestHint')}</p>${partners
     .map(
       (p, i) =>
@@ -691,7 +693,7 @@ async function guest(g: Garden): Promise<void> {
     b.onclick = () => {
       const { ids, name } = partners[Number(b.dataset.partner)];
       if (confirm(`${tx('garden.inviteAsk', { name, category: nameOf(g) })}\n\n${alsoRead(g)}${tx('garden.lastsGroup')}`))
-        void inviteNow(g, host, b, { member: ids[0] }, name);
+        void inviteNow(g, host, seen, b, { member: ids[0] }, name);
     };
   submit('gInvite', () => {
     const email = val('#gMail').trim().toLowerCase(),
@@ -702,22 +704,23 @@ async function guest(g: Garden): Promise<void> {
       'garden.invite',
       true,
     ).then(yes => {
-      if (yes && host.isConnected) void inviteNow(g, host, button('gInvite'), { email }, name, true);
+      if (yes && host.isConnected) void inviteNow(g, host, seen, button('gInvite'), { email }, name, true);
     });
   });
 }
 /** Neither the name nor the category goes with the link; nor does it go by our server, which could then open the garden. */
 const message = (email?: string): string =>
   `${tx('garden.sendText', { days: GARDEN.inviteDays })}${email ? ` ${tx('garden.sendAs', { email })}` : ''}`;
-/** `name`: what I call them; kept, encrypted, for someone invited by an address. */
 /** How many of its dreams show how likely they are, and how many messages there are, said before someone is invited. Plain text. */
 const alsoRead = (g: Garden): string => {
   const n = [...g.entries.values()].filter(e => toldOf(e.content)).length;
   return (n ? tx('odds.someSeen', { n }) + ' ' : '') + (g.hasTalk ? tx('garden.talkInvite', { n: g.talkCount }) + ' ' : '');
 };
+/** `name`: what I call them; kept, encrypted, for someone invited by an address. `seen`: what the page showed when it was pressed. */
 const inviteNow = (
   g: Garden,
   host: HTMLElement,
+  seen: Shown,
   b: HTMLButtonElement,
   who: Whom,
   name: string,
@@ -727,10 +730,19 @@ const inviteNow = (
   attempt(b, async () => {
     const email = 'email' in who ? who.email : undefined,
       all = ring()!,
-      was = all.named(g),
+      was = seen.name,
       // Said in the question before this one; or they read all of it already.
       told = u && u.state === 'open' ? true : !u && g.hasTalk;
-    if (email) await all.call(g, name);
+    /** Someone else may be there since: the page says who. */
+    const over = async (e: unknown): Promise<never> => {
+      if (['garden.changed', 'garden.guestTaken'].includes((e as { code?: string }).code ?? '') && host.isConnected)
+        await guest(g).catch(() => {});
+      throw e;
+    };
+    if (email) {
+      await all.call(g, name, seen).catch(over);
+      seen.name = name;
+    }
     const now: GardenGuest | null = email
       ? { member: '', byMail: true, name: '', state: 'invited' }
       : 'member' in who
@@ -738,16 +750,21 @@ const inviteNow = (
         : u && { ...u, state: 'invited' };
     const code = await all
       .changing(g, now, () =>
-        g.invite(who, told).catch(e => {
+        g.invite(who, told, seen.gen).catch(e => {
           if (!(e instanceof Untold)) throw e;
           // None were known when the question was asked.
           if (!confirm(`${tx('garden.talkInvite', { n: g.talkCount })}\n\n${tx('garden.talkInviteAsk')}`)) throw e;
-          return g.invite(who, true);
+          return g.invite(who, true, seen.gen);
         }),
       )
       .catch(async e => {
-        if (email && (!unsure(e) || e instanceof Untold)) await all.call(g, was).catch(() => {});
-        if (!(e instanceof Untold)) throw e;
+        // Only what was written here: whoever took that place meanwhile keeps their name.
+        if (email && (!unsure(e) || e instanceof Untold))
+          await all.call(g, was, { gen: seen.gen, name }).then(
+            () => (seen.name = was),
+            () => {},
+          );
+        if (!(e instanceof Untold)) return over(e);
         return null;
       });
     if (!host.isConnected) return;
@@ -775,6 +792,7 @@ const inviteNow = (
 function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, partner: boolean): void {
   const { byMail, state } = u,
     name = ring()!.nameOf(g.id, u, gen) || '?',
+    called = ring()!.named(g),
     there = byMail || !!u.name,
     waits = state === 'invited' || state === 'expired',
     // Its address is erased: another one is typed again, for a new key.
@@ -793,7 +811,16 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, pa
   if ($('#gInviteAgain'))
     $('#gInviteAgain').onclick = e => {
       if (state === 'open' && !confirm(tx('garden.inviteAgainAsk', { name }))) return;
-      void inviteNow(g, host, e.currentTarget as HTMLButtonElement, partner ? { member: u.member } : { again: true }, name, byMail, u);
+      void inviteNow(
+        g,
+        host,
+        { gen, name: called },
+        e.currentTarget as HTMLButtonElement,
+        partner ? { member: u.member } : { again: true },
+        name,
+        byMail,
+        u,
+      );
     };
   const ranks = $<HTMLInputElement>('#gRanks');
   if (ranks)
@@ -828,9 +855,9 @@ function drawGuest(g: Garden, host: HTMLElement, u: GardenGuest, gen: number, pa
             gen,
           ),
         );
-        // Nobody to recognise any more.
+        // Nobody to recognise any more, unless it was over already on another device, and someone else came since.
         await ring()
-          ?.call(g, null)
+          ?.call(g, null, { gen: gen + 1, name: called, alone: true })
           .catch(() => {});
         toast(tx('garden.endDone'));
       } finally {

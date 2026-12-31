@@ -10,7 +10,7 @@ import { h, tx, type MessageKey } from '../lang.ts';
 import { go, redraw } from '../nav.ts';
 import { nameIn } from '../words.ts';
 import { forgetList, load, MINE } from '../store.ts';
-import { askDoor, comer, startWith } from './door.ts';
+import { askDoor, asOf, comer, startWith } from './door.ts';
 import { begunOn } from './extras.ts';
 import { during } from './lock.ts';
 import { catOf, closeGarden, isOpen, nameOf, ring, said, shown, whoOf } from './open.ts';
@@ -28,6 +28,7 @@ import {
   reactionsAccepted,
   reactText,
   saidIn,
+  type Asked,
 } from './talk-loss.ts';
 import { Unopened } from './crypto.ts';
 import type { About, Garden } from './vault.ts';
@@ -75,7 +76,7 @@ async function each(ids: string[], move: (id: string) => Promise<unknown>, say: 
 /** The dreams of a category in clear; those to sort are among them. */
 const held = (l: ListView, id: string): Dream[] => l.dreams.filter(d => placeIn(l.categories, d) === id);
 /** The dreams of the category it comes from go in, then that category goes away: the app's own is hidden, under its own name. */
-async function fill(g: Garden, say: Say, on: () => boolean, gen: number): Promise<Left> {
+async function fill(g: Garden, say: Say, on: () => boolean, asked: Asked): Promise<Left> {
   const from = g.about.from!;
   let list = await now(),
     left: Left = { n: 0, why: '' };
@@ -84,7 +85,7 @@ async function fill(g: Garden, say: Say, on: () => boolean, gen: number): Promis
     left = await each(
       // Each goes after the one before: they keep the order of my priorities.
       ds.sort((a, b) => compareRanks(a.own!.rank, b.own!.rank)).map(d => d.id),
-      id => moveIn(id, {}, g, gen),
+      id => moveIn(id, {}, undefined, g, asked),
       say,
       on,
     );
@@ -223,7 +224,7 @@ export async function goOn(g: Garden, told?: string): Promise<void> {
       react = all.filter(d => told === undefined || !reactionsAccepted(d)),
       who = all.length ? await comer(g) : null,
       seen = seenThere(who),
-      gen = ring()!.genOf(g.id) ?? g.gen;
+      asked = asOf(g, who);
     // Someone may have been given access to it since: named even when nothing is lost.
     if (lost.length || reactText(react) || seen !== (told ?? '')) {
       const inner = `${lossNotice(lost, who?.mail)}${reactNotice(react)}${seen ? `<p class="notice mt">${esc(seen)}</p>` : ''}`;
@@ -233,7 +234,7 @@ export async function goOn(g: Garden, told?: string): Promise<void> {
     }
     // Those that can come along do.
     keepTalk(ask.filter(d => !lost.includes(d)).map(d => d.id));
-    await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on, gen), tx('cat.lockDone'));
+    await watched(g, tx('cat.lockOf', { name }), (say, on) => fill(g, say, on, asked), tx('cat.lockDone'));
   } else {
     await during(() => g.loadTalk());
     const more = [...g.entries.keys()].filter(id => !lastAccepted(id, g.talkOf(id)));
