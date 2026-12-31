@@ -9,43 +9,80 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 ## What it does
 
 - **Dreams**, in fifteen categories (each may be hidden, or all the empty ones at once, on the device in hand): since when (not
-  specified, a year, about so many years or months, an age, an exact day), why, a link, for when (a year, in about so many years or months, a season, a month, before an age, a day, or a few words of one's own), small steps.
+  specified, a year, about so many years or months, an age, an exact day), why, a link, for when (a year, in about so many years or months, a season, a month, before an age, a day, or a few words of one's own), small steps, put in order
+  by drag and drop.
+- **Changed where it is read**: on a dream's page, its owner touches what they want to change. A text opens in its own place, a
+  choice in a small panel under it; leaving it saves, or Enter on a single line, Escape gives back what was there, and « Saved »
+  offers to undo. The category and the status are saved by the choice itself. Who sees it, a move into or out of a locked category and deleting ask first. A finger that scrolls or slides, a
+  selection, a link or a photo let go there open nothing. What could not be saved stays there, and says why; what another device
+  changed meanwhile is shown beside it, and never replaced without a yes. A new dream keeps its form.
 - **Categories of one's own**, twenty at most: a name and one of the app's drawings, then the photos of its dreams. The app's
-  can be renamed, for one's own list only, and all put in order. Removing one of one's own first moves its dreams, those to
-  sort and in the bin included. Someone else learns a category's name only if it holds a dream they see.
-- **Come true**: the day, thanks to whom, a few words and photos of the memory.
-- **Photos**: up to twelve of a dream, and twelve of its memory, in the order chosen, each with an optional credit (author,
-  license, link). They take turns on the tiles, one at a time, unless less motion is asked for: a category's
+  can be renamed, for one's own list only, and all put in order by drag and drop, in the settings. Removing one of
+  one's own first moves its dreams, those to sort and in the bin included. Someone else learns a category's name only if it holds a dream they see.
+- **Come true**, once or more, thirty times at most: each time has its date (a day, a month, a year, or about so long ago), thanks to
+  whom, a few words and its photos. The latest comes first, and the tile says how many there are.
+  « I would like to do it again », off at first, keeps the dream among those to come, with its memories: its seed has flown, and a golden one, smaller, grew back.
+- **Photos**: up to twelve of a dream, and twelve more for each time it came true, each with an optional credit
+  (author, license, link). They are
+  put in order by drag and drop, the main one first; a finger presses for a moment first, else it scrolls the page.
+  They take turns on the tiles, one at a time, unless less motion is asked for: a category's
   shows all those of its dreams and of their memories, and its drawing only when there is none.
   On a dream's page they follow one another until the reader stops them or picks one. The settings make both faster, slower or
   still, on this device.
 - **For when**: a time gone by stays written as it was, never « late »; « in about 2 years » becomes with time « in about a
   year », then « soon ». A season follows the hemisphere of the device it is chosen on, told by its time zone, and its months are shown. A
   list is sorted from the oldest dream, or from the soonest deadline.
+- **All my dreams** on one page, whatever their category: from the oldest, by deadline, by the last added, by title or by
+  category, an order the device remembers. The search and the status apply there, and one can keep some categories only. A list
+  shared with someone has the same page, with what they may see of it.
+- **My priorities**: in a category, one puts one's dreams in order by their handle, or with buttons from the keyboard; on « All my
+  dreams », the priorities of each category follow one another. A new dream, one moved or brought back from the bin goes at the
+  end; one that came true leaves them, and finds its place again if it is « to do again ». This order is for
+  the owner alone, always: neither « See as… », nor a share, nor the secret link, nor the text copy says anything of it.
+- **How likely a dream is**, if one wishes: a level from 1 to 5, on its page and in the form, said in the words and the pictures
+  of a theme chosen for each dream (Plain, Dandelion, Weather, What it takes). Changing the theme keeps the level. It filters the
+  home page and « All my dreams », and sorts the latter. The settings say which theme a dream not answered yet starts with.
+  It is for the owner alone, unless they tick **« Show it to those who see this dream »**, off at first for each dream: its page
+  says who that is and what they read, in the words of the theme. The secret link and the text copy never say it. Sharing such a
+  dream with more people says that this will be seen too. Taking the answer back, or a dream into, out of or between locked
+  categories, or bringing it back from a backup, unticks it; one come true shows nothing until it is « to do again ».
 - **Ages**: « since the age of 8, about 40 years ago », « before I am 50 (2030) », offered to whoever gave a date of birth in
   « My account ». That date stays on the account: it is sent to its owner only, and never kept here. What a dream holds, and
   what others read, is the age typed and the year worked out, which tell the year of birth: the page of the secret link says
   so. The date changed, the years follow, at once or at the owner's next visit; erased, the ages stay as typed, without a
   year. In a locked category the browser works it out, and all of it is encrypted. « Since childhood » is no longer offered,
   and stays where it is said.
-- **From one dream to the next**: two buttons, or a finger that slides anywhere but on the photos, in the order of the list one
-  came from (a category, a search, the whole list). It stops at both ends, and « back » returns to that list, where it was left. A locked
-  category's dreams follow one another only among themselves.
-- **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all; a heavier one may be kept as
-  its first frame, if one says yes. They are sent as they are, without their comments or XMP, and stay still wherever nothing
-  is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP is added as its first frame.
+- **From one dream to the next**: two buttons, the arrow keys, Home and End, or a finger that slides anywhere but on the photos,
+  in the order of the list one came from (a category, a search, all the dreams). It stops at both ends, and « back » leads to
+  that list, where it was left. The keys are left to a field, a menu, a dialog, the photos (a dashed line then goes around
+  them; a photo clicked does not take them) and the order of the steps when they are in use. The next dream is there **at once**, from
+  the list already read, and no key is lost; the list is read again behind, and corrects the page without touching what is being typed. The first photos of the dreams
+  before and after are fetched ahead, unless the device saves data. The dreams of a locked category are among them while it is open.
+- **GIFs that move**, up to 1 MB, 1600 pixels a side, 500 frames and 40 million pixels in all, sent as they are, without their comments or XMP. A heavier one, up to 30 MB, 3000 frames and
+  two minutes, **becomes a short silent video on the device** (H.264, about 0.6 MB, 720 pixels a side at most), which the page says and lets one cancel; where the
+  browser cannot, its first frame is kept if one says yes. That video is kept behind its first picture, in the same JPEG: whatever only knows photos shows that one. All stay still wherever nothing
+  is to move: less motion or less data asked of the device, the settings on « Stopped », or the photos paused. An animated PNG or WebP always becomes such a video.
+- **Any photo is made to fit**, on the device: 1600 pixels a side at most, then a lighter JPEG, white behind what is transparent. The photo of a pasted
+  link too, which the server only passes on. HEIC is read where the browser does (Safari); elsewhere the page says to export it, as a decoder would weigh several megabytes.
 - **A journal** per dream, for its owner alone unless they share it: per person or group, the notes to come or all of them; a note may stay for oneself alone.
 - **A discussion** per shared dream, under its steps: its owner and the signed-in people who see the dream read it and write
   in it, words only. A dot marks the tile of a dream with a message not read yet; no email, no notification. See below.
 - **Drop or paste photos** wherever a button adds some: from a folder, another site or, where the browser receives it, the
-  Photos app. The garden never asks the server for an image by its address. « Paste a photo » does it
-  on a phone or a tablet, read on the tap alone; when only an address was copied, it says so and fetches nothing.
+  Photos app. « Paste a photo » does it on a phone or a tablet, read on the tap alone.
+- **A GIF copied from a site and pasted keeps moving**: browsers copy a still picture of it, so the server asks the site for the
+  original, kept only if it moves; otherwise, or if the form is sent or the page left first, the picture pasted is. When only an address was copied, the
+  image there is taken. The server reads the web by one path (`server/web.ts`), for photos and pages alike: https and public names only, each
+  redirect checked again, time and size bounded, nothing of the person sent. In a locked category, no site is asked without a yes, since the server then knows which image it is.
 - **Paste a link**: the page's title and photo make a new dream, or wait in « To sort ». On Android, the installed app is
   in the system's Share menu.
 - **Sharing**, read only but for the discussion: the whole list or a single dream, with groups, sub-groups and people of descaps.ca, or by a
-  secret link that can be ended. The page that shares says how many dreams are private, and makes visible those chosen.
+  secret link that can be ended. One types a name to choose them, among one's own groups only, or the email address of
+  someone else: they see what is shared with them once they accept the invitation.
   A box there, off at first, makes the form of every new dream start on « like my list »; the choice stays on each form.
   « See as… » shows what someone really sees.
+- **« Who sees what »**: all one's dreams with who sees each, found by visibility, by category and by words. Several are ticked, and one choice goes
+  for all of them: like the list, certain people, or private. Before anything changes, the page says who will see these dreams and who no longer
+  will; afterwards, « Undo » puts each back as it was. It is reached from the sharing page and from the list.
 - **Locked categories** (optional): any category can be locked. Its dreams and its name are encrypted on the device, behind
   one door for all of them, the garden; once open, they are categories like the others. See below.
 - A deleted dream can be brought back for 30 days; everything written can be downloaded as text.
@@ -62,6 +99,34 @@ came true. Each dream is a seed of a dandelion; the day it happens, the seed fli
 A new dream is private until its owner says otherwise, dream by dream or with that box, which changes no dream already there. The server keeps private what does not say who sees it; what leaves a locked category is private whatever the box says. Only the owner changes anything. The journal goes to someone else only when a share that shows them the dream says so (`dream_shares.journal`), which none does at first, and then only the notes its owner opened to that share (`dream_note_readers`): those written with it on screen, or chosen since. A dream made visible later, or to others, opens none by itself. When several shares reach the same person, one that gives a note is enough. The secret link never gives any. Who is in a group is read at each request:
 whoever leaves it loses access. The rules are in [server/access.ts](server/access.ts), tested in
 [test/api.test.mjs](test/api.test.mjs).
+
+Changing several dreams at once (`PUT /api/list/audience`, [server/audience.ts](server/audience.ts), tested in
+[test/audience.test.mjs](test/audience.test.mjs)) follows the same rules:
+
+- Each dream is named as the page read it. Changed elsewhere since, deleted or put back to sort, it stays as it is, and the page says so;
+  this goes for « Undo » too.
+- With a single person one may not share with, nothing changes. Nor does anything if the list is now shared with someone the page had not
+  named, or by a secret link it did not mention.
+- The journal opens to nobody new. The same person or group goes on reading it when the dream leaves the list for them; by another share (their
+  whole group, say) they do not, and the page names them. « Undo » gives it back to those who read it, with the same notes, and those written
+  since for whoever still reads them.
+- Without an answer from the server, the page reads the list again before it says what was done.
+- The dreams to sort and those of locked categories are not there.
+
+### Someone outside one's groups
+
+They are invited by their address (`POST /api/guests`, [server/guests.ts](server/guests.ts), tested in
+[test/guests.test.mjs](test/guests.test.mjs)), from the field where one types a name:
+
+- The share waits for the account that has confirmed that address. It is found in « Shared with me », and shows nothing until accepted. They
+  then see what someone of a group would, and nothing else; they join no group.
+- Pissenlit sends no email: one sends the link oneself, and that link opens nothing by itself.
+- Nothing says whether an address has an account. Only whoever typed it and whoever confirmed it see it.
+- Until it is accepted, the invitation goes with the address; after that the access stays with the account, and the address is erased. So it
+  is after 30 days without an answer, with the invitation.
+- Someone invited can refuse or leave, even with nothing to see for now. A refusal is not told: the invitation goes on waiting for whoever sent
+  it, or it would say that the address has an account. The same person invited twice is one guest; whoever shares can remove them from one share, or from all. Access ends at once.
+- At most 20 invitations a day, 20 waiting and 50 people.
 
 ### The discussion
 
@@ -97,7 +162,9 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
 - **Open**, it uses the same pages, the same form and the same gestures as any category; only where its dreams are read and
   written differs ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Its place among the categories is kept in clear, its
   name is encrypted. An open padlock at the top of every page closes it, and closing takes its titles and photos off every
-  page at once; a form being written waits, encrypted, in the page's memory.
+  page at once; a form being written waits, encrypted, in the page's memory. While it is open,
+  its dreams are mixed with the others: on the home page, in searches, on « All my dreams », from one dream to the next and in
+  the counts, each with a small lock. They leave all of it as soon as it closes.
 - **Several locked categories** (the first and ten more) open together: one passphrase, one recovery code, one Face ID. Each
   has its own keys and its own guest, or none. A guest is told of theirs only, by the app and by the server's answers; and
   the owner's own session does not say that there are others until the garden is open
@@ -113,12 +180,18 @@ Off until someone turns it on in the settings, or locks a category. Then it is a
   backup of the database made before can still hold it. One moved out is readable again, private, after a clear question.
 
 It never appears in the sharing, « See as… », the secret link or the text copy. Everything in one of its dreams (title,
-text, since when, status, steps, journal, memory, credits, photos) is encrypted by the browser, with WebCrypto, before it
+text, since when, status, steps, journal, memory, credits, photos, priority, likelihood) is encrypted by the browser, with WebCrypto, before it
 is sent.
 
 - **Keys.** A random data key encrypts the entries, the photos and the index of them all (AES-256-GCM). A random master key
   encrypts the data key; the passphrase (PBKDF2-SHA-256, a million iterations) and the recovery code (140 random bits) each
   encrypt the master key. That of the first locked category encrypts those of the others. The format is described, and numbered, in [src/ui/garden/crypto.ts](src/ui/garden/crypto.ts).
+- **« Manage »** is a menu without any field; each of its links leads to a step with one purpose and an address of its own
+  (`#garden&step=…`). The passphrase in use is asked alone, right before what needs it, then the new one on the next screen,
+  so that a password manager never sees two purposes at once. What was typed stays in memory only until the change is made,
+  the page changes or the garden closes; a second step opened by its address alone goes back to the first. Should the garden
+  close on a step, its door says that nothing was changed, or what was
+  ([src/ui/garden/steps.ts](src/ui/garden/steps.ts), [src/ui/garden/manage.ts](src/ui/garden/manage.ts)).
 - **Face ID, Touch ID or a fingerprint** (optional, turned on for each device with the passphrase): a passkey gives a secret
   (WebAuthn's PRF) that decrypts one more envelope around the same key. No key and no secret stays in the browser, and the
   server gets neither. The passphrase and the recovery code always work, and only they open an encrypted copy.
@@ -132,6 +205,12 @@ is sent.
     jardin » is named again the next time it opens the garden, once, where the browser can (its own
     `signalCurrentUserDetails`, not one that an extension put in its place); the app never asks a password manager to
     hide or remove a passkey, nor the person to erase one.
+  - Not every browser or password manager gives that secret. What came of the last question is kept in the browser, as one
+    word that names neither the passkey nor the garden, until the person signs out: where it opened a garden, the device asks
+    by itself; where it did not, the passphrase comes first and the passkey is a link under it, with why. While nothing is
+    known, a phone or a tablet asks by itself and a computer does not. A question taken back (the page left, the garden
+    opened by the passphrase) or ended while the page was out of sight counts for nothing. A guest whose only way in is a
+    passkey always has it first.
   - The list says that a passkey is synced only if it said so itself (its backup flags) when it was made.
   - A new passphrase or code does not turn them off, and neither does a change of data key: the garden's page lists them,
     and a lost device is taken out from any other. The guest's go away with their access, or when they are invited again.
@@ -156,7 +235,9 @@ is sent.
   - Their own garden opens what is shared with them, if they have one: the data key goes under their master key. Else Face
     ID is enough, or a passphrase. A lost key needs another invitation, and costs the owner nothing.
   - The owner is told that they accepted, never how, nor whether they have a garden. The server, and who administers it, can tell.
-  - The journal is encrypted apart, with the master key: they do not get it. Ending the access cuts them off at once,
+  - The journal, the priorities and how likely a dream is are encrypted apart, with the master key: they do not get them. When
+    the owner shows how likely one is, that alone goes with the dream, in a field that is always there and always as long: neither the
+    server nor its size tells. They could tell that an entry was written again, not why. Ending the access cuts them off at once,
     then makes a new data key and encrypts everything again. It cannot take back what they read or copied.
 - **Losing nothing.** A save over a newer version asks what to do; a deleted entry, or a whole garden, can be brought back
   for 30 days; the encrypted copy (a file) goes back into any garden and only adds what is missing.

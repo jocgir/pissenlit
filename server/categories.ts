@@ -132,7 +132,11 @@ export async function removeCategory(env: Env, req: Request, id: string, b: Body
   const to = b.to ? await place(env, me.id, b.to) : null;
   const done = await writeIn(env, me.id, to?.custom, [
     ...(to
-      ? [env.DB.prepare('UPDATE dreams SET category=?, custom=? WHERE owner=? AND custom=?').bind(to.category, to.custom, me.id, id)]
+      ? [
+          // After those already there, in the order they had.
+          env.DB.prepare(`UPDATE dreams SET category=?, custom=?, rank=? || ' ' || COALESCE(rank, created || ' ' || id)
+            WHERE owner=? AND custom=?`).bind(to.category, to.custom, now(), me.id, id),
+        ]
       : []),
     env.DB.prepare(`DELETE FROM dream_categories WHERE id=?1 AND owner=?2
       AND NOT EXISTS (SELECT 1 FROM dreams WHERE owner=?2 AND custom=?1)`).bind(id, me.id),

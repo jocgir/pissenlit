@@ -11,11 +11,12 @@ import { h, tx } from './lang.ts';
 import { fatal, footer, top } from './layout.ts';
 import { open, pageTitle } from './list.ts';
 import { redraw } from './nav.ts';
+import { bindThemeCard, startTheme, themeCard } from './odds.ts';
 import { pace, PACES, setPace, type Pace } from './pace.ts';
 import { calm, reducedMotion } from './rotate.ts';
 import { known, navLinks } from './session.ts';
 import { forgetList, load, MINE, restore } from './store.ts';
-import { categoryOf, dueOf, longDate, sinceDetail, sinceOf, today, whoSees } from './words.ts';
+import { categoryOf, dueOf, longDate, sinceDetail, sinceOf, timeText, today, whoSees } from './words.ts';
 
 /** How fast the photos change; and, where the device asks for less motion, that it goes first. */
 const paceCard = (): string =>
@@ -58,7 +59,7 @@ export async function viewSettings(): Promise<void> {
   pageTitle(tx('settings.title'));
   app.innerHTML = `${top(navLinks(known()))}<main class="wrap" ${mine() ? 'data-garden' : ''}><h1>${h('settings.title')}</h1><div class="two">
   <section class="card" id="cats"></section>
-  <div>${paceCard()}<section class="card mt"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}${o.list.own?.garden ? ` ${h('garden.notExported')}` : ''}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
+  <div>${paceCard()}${themeCard(startTheme(list))}<section class="card mt"><h2>${h('settings.export')}</h2><p class="soft">${h('settings.exportHint')}${o.list.own?.garden ? ` ${h('garden.notExported')}` : ''}</p><button type="button" class="btn" id="export">${h('settings.download')}</button></section>
   <section class="card mt"><h2>${h('settings.bin')}</h2><p class="soft">${h('settings.binHint', { days: LIMITS.binDays })}</p>${
     bin.length
       ? bin
@@ -72,6 +73,7 @@ export async function viewSettings(): Promise<void> {
   void gardenCard($('#gardenCard'));
   manageCategories($('#cats'), list);
   bindPace();
+  bindThemeCard(list);
   for (const b of $$<HTMLButtonElement>('[data-restore]'))
     b.onclick = () =>
       busy(b, async () => {
@@ -95,13 +97,17 @@ export function asText(list: ListView): string {
     const part = (title: string, body: string | null | undefined): string => (body ? `\n${title}\n${body}` : '');
     return [
       d.title.toUpperCase(),
-      [categoryOf(list, d), tx(`status.${d.status}`), ...dueOf(d)].filter(Boolean).join(' · '),
+      [categoryOf(list, d), tx(`status.${d.status}`), d.status === 'done' && d.again && tx('time.wished'), ...dueOf(d)]
+        .filter(Boolean)
+        .join(' · '),
       [sinceOf(d), sinceDetail(d)].filter(Boolean).join(' · '),
       d.url,
       whoSees(d, list),
       part(tx('form.why'), d.why),
       part(tx('dream.steps'), d.steps.map(s => `[${s.done ? 'x' : ' '}] ${s.text}`).join('\n')),
-      part(tx('dream.memory'), d.memory),
+      ...(d.times.length > 1
+        ? d.times.map(t => part(timeText(t) || tx('dream.memory'), t.memory ?? '…'))
+        : [part(tx('dream.memory'), d.times[0]?.memory ?? d.memory)]),
       part(tx('dream.journal'), d.own!.notes.map(n => `${longDate(n.created)}\n${n.text}`).join('\n\n')),
     ]
       .filter(Boolean)

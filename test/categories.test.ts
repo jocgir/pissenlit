@@ -13,7 +13,7 @@ const mine = (dreams: Dream[], hidden: Category[] = [], categories = app): ListV
   name: 'A',
   dreams,
   categories,
-  own: { shares: [], hidden, link: null, follow: false, garden: null },
+  own: { shares: [], hidden, link: null, follow: false, oddsTheme: 'plain', garden: null },
 });
 const ids = (l: ListView, hide: boolean): string[] => shownCategories(l, hide).shown.map(c => c.id);
 
@@ -65,10 +65,11 @@ test('a category of mine: in my order, and never without a place for its dreams'
 test('a tile shows every photo of its dreams, those of a memory too, the main ones first and well mixed', () => {
   const photos = (p: string, n: number) =>
       Array.from({ length: n }, (_, i) => ({ id: p + i, url: p + i, author: null, license: null, source: null })),
+    times = (l: ReturnType<typeof photos>) => l.map((p, i) => ({ id: 't' + i, on: '2024', thanks: null, memory: null, photos: [p] })),
     many = dream('joy', { photos: photos('a', 12) }),
-    done = dream('joy', { status: 'done', photos: photos('b', 2), memoryPhotos: photos('m', 2) }),
+    done = dream('joy', { status: 'done', photos: photos('b', 2), times: times(photos('m', 2)) }),
     one = dream('joy', { photos: photos('c', 1) }),
-    undone = dream('joy', { memoryPhotos: photos('n', 1) });
+    undone = dream('joy', { times: times(photos('n', 1)) });
   const l = tilePhotos([dream('joy'), many, done, one, undone]);
   assert.deepEqual(l.slice(0, 3), ['a0', 'm0', 'c0'], 'the main one of each');
   assert.deepEqual([l.length, new Set(l).size], [17, 17], 'all of them, once');

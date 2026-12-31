@@ -44,9 +44,17 @@ export interface DreamRow {
   done_on: string | null;
   thanks: string | null;
   memory: string | null;
+  /** The id of the time these three are of (server/times.ts); null for the one that was always there. */
+  first_time: string | null;
+  again: number;
   steps: string;
   audience: Audience;
   inbox: number;
+  /** For its owner alone, as `rank`: what someone else is sent (told, in dreams.ts) has it only while `odds_shown` is 1. */
+  odds: number | null;
+  odds_theme: string | null;
+  odds_shown: number;
+  rank: string | null;
   created: string;
   updated: string;
   deleted: string | null;
@@ -61,4 +69,5 @@ export interface ListRow {
   follow: number;
   names: string;
   category_order: string;
+  odds_theme: string | null;
 }

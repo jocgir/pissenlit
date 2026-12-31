@@ -87,6 +87,8 @@ const shot = ([g, id]: Pic): string => `${g.id}/${id}`;
 /** By garden and id: addresses that mean something to this page only. */
 const pictures = new Map<string, string>();
 const asked = new Map<string, Promise<void>>();
+/** Those being downloaded or decrypted now: asked for again, even first, they are waited for. */
+const coming = new Set<Promise<void>>();
 let queue: (() => Promise<void>)[] = [],
   running = 0;
 /** Until it is there: the garden's drawing. */
@@ -117,12 +119,17 @@ export async function decrypt(shots: Pic[], first = false): Promise<boolean> {
   const at = now;
   if (!at) return false;
   const jobs = shots
-    .filter(x => !pictures.has(shot(x)) && (first || !asked.has(shot(x))))
+    .filter(x => {
+      const its = asked.get(shot(x));
+      return !pictures.has(shot(x)) && (!its || (first && !coming.has(its)));
+    })
     .map(x => {
       const [g, id] = x;
       let resolve = (): void => {};
-      asked.set(shot(x), new Promise<void>(r => (resolve = r)));
+      const its = new Promise<void>(r => (resolve = r));
+      asked.set(shot(x), its);
       return async () => {
+        coming.add(its);
         try {
           if (now === at && !pictures.has(shot(x))) {
             const bytes = await g.photo(id);
@@ -131,6 +138,7 @@ export async function decrypt(shots: Pic[], first = false): Promise<boolean> {
         } catch {
           asked.delete(shot(x));
         } finally {
+          coming.delete(its);
           resolve();
         }
       };
@@ -370,10 +378,19 @@ export function closeGarden(say = false): void {
 }
 /** Whether another device may have changed it since it was read. */
 export const old = (): boolean => !!now && Date.now() - now.at > 20_000;
+/** The reading that is not over yet, if any. */
+let reading: Promise<void> | null = null;
+export const readingAgain = (): Promise<void> | null => reading;
 /** Reads it again when another device may have changed it. */
 export async function fresh(): Promise<void> {
-  const at = now;
-  if (!at || !old()) return;
+  if (!now || !old()) return;
+  const its = readAgain(now).finally(() => {
+    if (reading === its) reading = null;
+  });
+  reading = its;
+  await its;
+}
+async function readAgain(at: Opened): Promise<void> {
   at.at = Date.now();
   try {
     await during(async () => {
@@ -404,7 +421,8 @@ export async function fresh(): Promise<void> {
   }
 }
 addEventListener('hashchange', () => {
-  left = null;
+  // Closed right after going there, the event comes late.
+  if (left !== location.hash) left = null;
   if (named?.plain !== location.hash) named = null;
   // A device being turned on is given up when the page changes.
   for (const g of every()) g.dropKey();

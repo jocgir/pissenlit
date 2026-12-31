@@ -1,10 +1,12 @@
 // Entry point: reads the address's hash and draws the matching view.
 //   (empty) my list, or the welcome page · #c=<category> · #d=<dream>
+//   #all all my dreams on one page, across categories
 //   #as=<member|link> my list as that person sees it · #l=<list> a list shared with me · #s=<token> one behind a secret
-//   link: each alone, or with &c=… or &d=… · #g=<garden> the garden of someone who opened it to me, or with &d=…
+//   link: each alone, or with &c=…, &d=… or &all · #g=<garden> the garden of someone who opened it to me, or with &d=…
 //   #new[&c=<category>] · #edit=<dream> · #import[&url=<page>] « Paste a link »
 //   #i=<garden>.<code> an invitation to someone's garden, at once #invite (invite.ts)
-//   #garden[=<someone's garden>] · #share · #shared · #settings · #signin[&back=…] · #account · #manage=<group>
+//   #garden[=<someone's garden>][&step=<what is done with it>] · #share · #who « Who sees what » · #shared · #settings
+//   #signin[&back=…] · #account · #manage=<group>
 // First: it takes the code of an invitation out of the address.
 import './invite.ts';
 import { sharedHash } from '../../shared/address.ts';
@@ -17,14 +19,16 @@ import { lang, setLang, useLang, onLang, tx } from './lang.ts';
 import { api } from './api.ts';
 import { known } from './session.ts';
 import { href, placeOf, stale } from './store.ts';
+import { viewAll } from './all.ts';
 import { forgetSearch, viewCategory, viewList, viewShared } from './list.ts';
 import { viewDream } from './dream.ts';
 import { viewForm } from './form.ts';
 import { startDrops } from './drop.ts';
-import { backTo } from './trail.ts';
+import { backTo, passing } from './trail.ts';
 import { startGifs } from './gif.ts';
 import { viewLink } from './link.ts';
 import { viewShare } from './share.ts';
+import { viewAudience } from './audience.ts';
 import { viewSettings } from './settings.ts';
 import { GARDEN_ID, isLocked } from '../../shared/dream.ts';
 import { viewInvite } from './garden/accept.ts';
@@ -75,6 +79,7 @@ function view(): Promise<void> {
   if (h.has('new')) return viewForm(null, category);
   if (h.has('import')) return viewLink();
   if (h.has('share')) return viewShare();
+  if (h.has('who')) return viewAudience();
   if (h.has('shared')) return viewShared();
   if (h.has('settings')) return viewSettings();
   if (h.has('garden')) return viewGarden(h.get('garden') ?? '');
@@ -84,6 +89,7 @@ function view(): Promise<void> {
   if (manage) return viewManage(manage);
   if (dream) return viewDream(place, dream);
   if (category) return viewCategory(place, category);
+  if (h.has('all')) return viewAll(place);
   return viewList(place);
 }
 // Opened from the system's share menu (the manifest's share_target): what it sent becomes the link to read, before
@@ -91,13 +97,22 @@ function view(): Promise<void> {
 const sent = sharedHash(location.search);
 if (sent !== null) history.replaceState(null, '', location.pathname + '#' + sent);
 setRouter(show);
-addEventListener('hashchange', () => void show());
+addEventListener('hashchange', e => {
+  // On the way to another dream, which has its own event.
+  if (!passing(e.newURL)) void show();
+});
 // Back on a page left open: another device may have changed the list. Never while something is being written.
 document.addEventListener('visibilitychange', () => {
   const writing = [...document.querySelectorAll<HTMLInputElement>('main :is(input, textarea)')].some(
     e => e.value !== e.defaultValue || (e.id === 'noteAlone' && e.checked),
   );
-  if (!document.hidden && stale() && !writing && !document.querySelector('dialog[open]') && /^#?((as|l|s|g|c|d)=.*)?$/.test(location.hash))
+  if (
+    !document.hidden &&
+    stale() &&
+    !writing &&
+    !document.querySelector('dialog[open]') &&
+    /^#?((as|l|s|g|c|d)=.*|all|who)?$/.test(location.hash)
+  )
     void show();
 });
 const describe = (): void => {

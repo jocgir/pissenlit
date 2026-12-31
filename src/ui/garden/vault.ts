@@ -20,8 +20,8 @@ import type {
 } from '../../../shared/garden.ts';
 import { GARDEN } from '../../../shared/garden.ts';
 import type { Note } from '../../../shared/api.ts';
-import { isDrawing, type Drawing } from '../../../shared/dream.ts';
-import { asShot, clean, same, withPhotos, type Content, type PhotoItem, type Shot, type Words } from './content.ts';
+import { isDrawing, readOdds, type Drawing, type Odds } from '../../../shared/dream.ts';
+import { alike, asShot, clean, type Content, type PhotoItem, same, type Shot, toldOf, withPhotos, type Words } from './content.ts';
 import {
   b64,
   codeProof,
@@ -136,13 +136,32 @@ const STOP = [Damaged, Older, Unopened];
 
 /**
  * An entry as it is encrypted: its journal within it, under the master key, which a guest does not have; and where it comes
- * from (`kept`), which would tell them of another category. That one is always there, so that it says nothing by itself.
+ * from, how likely it is and its place (`kept`), which are not theirs to know. That one is always there, so that it says nothing
+ * by itself; so is `told`, how likely it is when its owner shows it, blank otherwise and always as long.
  */
-type Packed = Omit<Content, 'notes'> & { journal?: string; kept?: string };
-type From = Pick<Content, 'origin' | 'moved'>;
-async function pack(master: CryptoKey, garden: string, id: string, { notes, origin, moved, ...x }: Content): Promise<Packed> {
-  const kept = b64(await sealJson(master, ['kept', garden, id], { origin, moved } satisfies From));
-  return { ...x, kept, ...(notes.length ? { journal: b64(await sealJson(master, ['journal', garden, id], notes)) } : {}) };
+/** What the owner alone reads. `said`, `shown`: how likely it is, and whether that is shown, as long whatever they are. */
+type From = Pick<Content, 'origin' | 'moved' | 'rank'>;
+type Kept = From & { said?: string; shown?: 0 | 1; odds?: Odds };
+type Packed = Omit<Content, 'notes'> & { journal?: string; kept?: string; told?: string };
+/** Its size says nothing either: a guest sees it, and one word is longer than another. */
+const KEPT = 256;
+const TOLD = 16;
+const tell = (o?: Odds): string => (o ? `${o.level} ${o.theme}` : '').padEnd(TOLD);
+function hear(said = ''): Odds | undefined {
+  const [level, theme] = said.split(' ');
+  return readOdds({ level: Number(level), theme }) ?? undefined;
+}
+async function pack(master: CryptoKey, garden: string, id: string, c: Content): Promise<Packed> {
+  const { notes, origin, moved, odds, oddsShown, rank, ...x } = c,
+    from = { origin, moved, rank, said: tell(odds), shown: oddsShown ? 1 : 0 } satisfies Kept,
+    fill = KEPT - (new TextEncoder().encode(JSON.stringify({ ...from, fill: '' })).length % KEPT),
+    kept = b64(await sealJson(master, ['kept', garden, id], { ...from, fill: ' '.repeat(fill) }));
+  return {
+    ...x,
+    kept,
+    told: tell(toldOf(c)),
+    ...(notes.length ? { journal: b64(await sealJson(master, ['journal', garden, id], notes)) } : {}),
+  };
 }
 /**
  * Opens every entry an index names. What does not open is counted, never dropped in silence. `master`: for their journals;
@@ -162,10 +181,20 @@ export async function openEntries(
     const e = there.get(id);
     try {
       if (!e || e.version !== version || (await mark(e.data)) !== m) throw new Unopened();
-      const { journal, kept, ...x } = await unsealJson<Packed>(key, ['entry', garden, gen, id, version], e.data),
+      const { journal, kept, told, ...x } = await unsealJson<Packed>(key, ['entry', garden, gen, id, version], e.data),
         notes = journal && master ? await unsealJson<Note[]>(master, ['journal', garden, id], unb64(journal)) : [],
-        from = kept && master ? await unsealJson<From>(master, ['kept', garden, id], unb64(kept)) : {},
-        content = clean({ ...x, ...from, notes });
+        // `odds`: one written by format 7. A guest, who has no key to `kept`, has `told`.
+        {
+          said,
+          shown,
+          odds = hear(said),
+          ...from
+        }: Kept = kept && master
+          ? await unsealJson<Kept>(master, ['kept', garden, id], unb64(kept))
+          : master
+            ? {}
+            : { said: told, shown: 1 },
+        content = clean({ ...x, ...from, odds, oddsShown: shown === 1, notes });
       return [{ id, version, content, ...(deleted ? { deleted } : {}) }];
     } catch {
       // A deleted one is erased by the server after 30 days (a day's margin: clocks differ).
@@ -675,7 +704,9 @@ export class Garden {
           p.gen = this.gen;
           this.#sent.set(p.clear, { entry: at, id: p.id, gen: p.gen });
         }
-      const content = withPhotos(what, sent, updated),
+      const next = withPhotos(what, sent, updated),
+        // A guest reads when it changed: not when it was put elsewhere among my priorities, nor given a word they do not get.
+        content = now && alike(now.content, next) ? { ...next, updated: now.content.updated } : next,
         version = base + 1,
         data = await sealJson(this.#key, ['entry', this.id, this.gen, at, version], await pack(this.#mine.key, this.id, at, content));
       if (data.length > GARDEN.entryBytes) throw tooLong();

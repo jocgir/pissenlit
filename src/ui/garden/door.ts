@@ -14,7 +14,7 @@ import { forgetList, load, MINE } from '../store.ts';
 import { longDate } from '../words.ts';
 import { newCode, readCode, Unopened, weakness } from './crypto.ts';
 import { drawInvite } from './accept.ts';
-import { deviceButton, wireDevice } from './device.ts';
+import { wireDevice, withKey } from './device.ts';
 import { drawCategory, drawManage, drawTheirKeys } from './manage.ts';
 import {
   attempt,
@@ -35,6 +35,8 @@ import {
 } from './open.ts';
 import { revealBox, SECRET } from './reveal.ts';
 import { inGarden } from './source.ts';
+import { stopAsking } from './passkey.ts';
+import { doorNote, focusIn } from './steps.ts';
 import { acceptLoss, messagesOf } from './talk-loss.ts';
 import { changeKeys, createGarden, openMine, openTheirs, readGardens, type About, type DeviceSecret, type Garden } from './vault.ts';
 import { seen, wire } from './wire.ts';
@@ -46,9 +48,9 @@ export const frame = (title: string, inner: string, shows = false): string =>
   `${top(navLinks(known()))}<main class="wrap narrow garden" ${shows ? 'data-garden' : ''}><h1>${title}</h1>${inner}</main>${footer()}`;
 /** On a field that no password manager should fill nor keep: a code used once. */
 export const APART = 'autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore="true" data-form-type="other"';
-/** A field for a passphrase. */
-export const passField = (id: string, label: MessageKey, fresh = false): string =>
-  `<label class="f" for="${id}">${h(label)}</label><input type="password" id="${id}" ${SECRET} required maxlength="500" autocomplete="${fresh ? 'new-password' : 'current-password'}" autocapitalize="none" spellcheck="false">`;
+/** A field for a passphrase: the one in use, a new one, or one that no password manager should fill. */
+export const passField = (id: string, label: MessageKey, kind: 'current' | 'new' | 'apart' = 'current'): string =>
+  `<label class="f" for="${id}">${h(label)}</label><input type="password" id="${id}" ${SECRET} required maxlength="500" ${kind === 'apart' ? APART : `autocomplete="${kind}-password"`} autocapitalize="none" spellcheck="false">`;
 /**
  * A form with some `passField`, and the box that shows them. `who`: the name a password manager keeps them under, which is not
  * the account's; it is right before the first of them, so `before` is what comes ahead (a code would be taken for the name).
@@ -57,7 +59,7 @@ export const passForm = (id: string, inner: string, button: string, { more = '',
   `<form id="${id}">${before}<input type="text" name="username" autocomplete="username" value="${esc(who)}" hidden>${inner}${revealBox()}<div class="row mt"><button class="btn">${button}</button>${more}</div></form>`;
 /** A new passphrase, typed twice; `newPass` reads it in its own form. */
 export const newPassFields = (label: MessageKey = 'garden.passNew'): string =>
-  `${passField('gNew', label, true)}<p class="hint">${h('garden.passHint')}</p>${passField('gAgain', 'garden.passAgain', true)}`;
+  `${passField('gNew', label, 'new')}<p class="hint">${h('garden.passHint')}</p>${passField('gAgain', 'garden.passAgain', 'new')}`;
 export function newPass(form: string): string {
   const p = val(`#${form} #gNew`),
     weak = weakness(p);
@@ -77,12 +79,14 @@ export function wireCode(code: string): void {
     }
   };
 }
-/** Shows a new recovery code, and asks for two of its groups before `then`. */
-export function askCode(host: HTMLElement, code: string, button: MessageKey, then: () => Promise<void>): void {
+/** Shows a new recovery code, and asks for two of its groups before `then`. `another`: it takes the place of
+ * one that works until then, on a page that says what it is. */
+export function askCode(host: HTMLElement, code: string, button: MessageKey, then: () => Promise<void>, another = false): void {
   const [a, b] = [2, 5];
-  host.innerHTML = `<h2>${h('garden.code')}</h2><p class="mt">${h('garden.codeKeep')}</p>${codeBox(code)}<form id="gCheck"><label class="f" for="gBack">${h('garden.codeBack', { first: a, second: b })}</label><input type="text" id="gBack" ${APART} required autocapitalize="characters" spellcheck="false" placeholder="____ ____"><div class="row mt"><button class="btn">${h(button)}</button></div></form>`;
+  host.innerHTML = `${another ? '' : `<h2>${h('garden.code')}</h2>`}<p class="mt">${h('garden.codeKeep')}</p>${another ? `<p class="notice mt">${h('garden.codeNotYet', { button: tx(button) })}</p>` : ''}${codeBox(code)}<form id="gCheck"><label class="f" for="gBack">${h('garden.codeBack', { first: a, second: b })}</label><input type="text" id="gBack" ${APART} required autocapitalize="characters" spellcheck="false" placeholder="____ ____"><div class="row mt"><button class="btn">${h(button)}</button></div></form>`;
   wireCode(code);
-  $<HTMLFormElement>('#gCheck').onsubmit = e => {
+  const f = $<HTMLFormElement>('#gCheck');
+  f.onsubmit = e => {
     e.preventDefault();
     void attempt($<HTMLButtonElement>('#gCheck .btn'), async () => {
       const parts = code.split('-'),
@@ -90,7 +94,7 @@ export function askCode(host: HTMLElement, code: string, button: MessageKey, the
         typed = readCode(val('#gBack') + '0'.repeat(20));
       if (typed?.slice(0, 8) !== parts[a - 1] + parts[b - 1]) throw new Error(tx('garden.codeBackWrong'));
       await then();
-    });
+    }).then(() => focusIn(f));
   };
   $('#gBack').focus();
 }
@@ -101,6 +105,8 @@ export function askCode(host: HTMLElement, code: string, button: MessageKey, the
 type Then = () => void | Promise<void>;
 /** The page asked for, behind the door it was given. */
 const through = async (g: Garden, who: string, then: Then): Promise<void> => {
+  // Opened by the passphrase while the device asks.
+  stopAsking();
   await opened(g, who);
   await then();
 };
@@ -111,8 +117,8 @@ export function onSubmit(id: string, fn: () => Promise<void>, unopened: MessageK
     e.preventDefault();
     void attempt($<HTMLButtonElement>('.btn', f), fn, unopened);
   };
-  // With a button to open without typing, the keyboard of a phone stays down.
-  if (focus && !$('#gKeyBox')) $<HTMLInputElement>('input:not([hidden])', f).focus();
+  // With a button first to open without typing, the keyboard of a phone stays down.
+  if (focus && !$('#gKeyBox:not([data-quiet])')) $<HTMLInputElement>('input:not([hidden])', f).focus();
 }
 
 /**
@@ -127,7 +133,10 @@ export async function viewDoor(which: string): Promise<void> {
   try {
     v = await readGardens(wire);
   } catch (e) {
-    if (here === location.hash) fatal((e as Error).message, navLinks(s));
+    if (here === location.hash) {
+      fatal((e as Error).message, navLinks(s));
+      $('main').insertAdjacentHTML('afterbegin', doorNote(null));
+    }
     return;
   }
   if (here !== location.hash) return;
@@ -164,10 +173,17 @@ export async function askDoor(): Promise<boolean> {
   const g = document.createElement('dialog');
   g.innerHTML = `<h2>${h('garden.title')}</h2><p class="soft">${h('garden.doorHint')}</p>${openForm(v, `<button type="button" class="btn ghost" data-no>${h('common.cancel')}</button>`)}`;
   document.body.append(g);
+  // Nor does it come up because a dialog gives the focus to its first field.
+  if ($('#gKeyBox:not([data-quiet])', g)) {
+    const title = $('h2', g);
+    title.tabIndex = -1;
+    title.autofocus = true;
+  }
   const leave = (): void => g.close();
   addEventListener('hashchange', leave);
   const done = new Promise<boolean>(r => {
     g.onclose = () => {
+      stopAsking();
       removeEventListener('hashchange', leave);
       g.remove();
       r(!!mine());
@@ -230,15 +246,16 @@ export async function mayMove(d: Dream, to: string): Promise<string | null> {
 }
 
 export const openForm = (v: GardenView, more: string, button: MessageKey = 'garden.open', label: MessageKey = 'garden.pass'): string =>
-  deviceButton(v.devices) + passForm('gOpen', passField('gPass', label), h(button), { more });
+  withKey(v.devices, passForm('gOpen', passField('gPass', label), h(button), { more }));
 /** `self`: see wireDevice. */
 export function wireOpen(v: GardenView, then: Then, self = true): void {
   onSubmit('gOpen', async () => through(await openMine(wire, seen, v, { passphrase: val('#gPass') }), '', then), 'garden.wrong');
-  const byDevice = async (s: DeviceSecret): Promise<void> => {
+  const byDevice = async (s: DeviceSecret): Promise<() => Promise<void>> => {
     // Read again: one taken out from another device since this page was drawn opens nothing.
     const { mine: is } = await readGardens(wire);
     if (is?.id !== v.id) throw new Unopened();
-    await through(await openMine(wire, seen, is, s), '', then);
+    const g = await openMine(wire, seen, is, s);
+    return () => through(g, '', then);
   };
   void wireDevice(v.id, v.devices, byDevice, { self });
 }
@@ -320,11 +337,12 @@ export function turnOff(b: HTMLButtonElement, id: string): void {
 function drawClosed(v: GardenView, all: GardensView, then: Then): void {
   app.innerHTML = frame(
     h('garden.title'),
-    `${draftNote(v.id)}<div class="card mt">${openForm(v, `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>${offList(all)}`,
+    `${doorNote(v.id)}${draftNote(v.id)}<div class="card mt">${openForm(v, `<button type="button" class="chip" id="gForgot">${h('garden.forgot')}</button>`)}</div>${offList(all)}`,
   );
   wireOff(v.id);
   wireOpen(v, then);
   $('#gForgot').onclick = () => {
+    stopAsking();
     $('.card').innerHTML =
       `<h2>${h('garden.forgot')}</h2><p class="soft mt">${h('garden.forgotHint')}</p>${passForm('gReset', newPassFields(), h('garden.open'), { before: `<label class="f" for="gCode">${h('garden.code')}</label><input type="text" id="gCode" ${APART} required autocapitalize="characters" spellcheck="false">` })}${v.devices.length ? `<p class="hint">${h('garden.deviceStay')}</p>` : ''}<p class="hint mt2">${h('garden.forgotAll')} ${h('garden.offHint', { days: GARDEN.binDays })}</p><button type="button" class="chip" id="gOff">${h('garden.off')}</button>`;
     $('#gOff').onclick = e => turnOff(e.currentTarget as HTMLButtonElement, v.id);
@@ -348,13 +366,14 @@ function drawTheirs(v: GuestView, then: Then): void {
     title = tx('garden.of', { name });
   app.innerHTML = frame(
     esc(title),
-    `<div class="card mt">${deviceButton(v.devices, alone)}${alone ? '' : passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), { who: title })}<p class="hint">${h(alone ? 'garden.deviceOnly' : 'garden.forgotGuest', { name })}</p></div>`,
+    `${doorNote(v.id)}<div class="card mt">${withKey(v.devices, alone ? '' : passForm('gOpen', passField('gPass', 'garden.pass'), h('garden.open'), { who: title }), alone)}<p class="hint">${h(alone ? 'garden.deviceOnly' : 'garden.forgotGuest', { name })}</p></div>`,
   );
   if (!alone) onSubmit('gOpen', async () => through(await openTheirs(wire, seen, v, val('#gPass')), name, then), 'garden.wrong');
-  const byDevice = async (s: DeviceSecret): Promise<void> => {
+  const byDevice = async (s: DeviceSecret): Promise<() => Promise<void>> => {
     const is = (await readGardens(wire)).others.find(o => o.id === v.id);
     if (!is) throw new Error(tx('garden.gone'));
-    await through(await openTheirs(wire, seen, is, s), is.name, then);
+    const g = await openTheirs(wire, seen, is, s);
+    return () => through(g, is.name, then);
   };
   void wireDevice(v.id, v.devices, byDevice, { alone, whose: name });
 }
@@ -377,7 +396,7 @@ async function drawByMine(v: GuestView, all: GardensView, then: Then): Promise<v
     }
   app.innerHTML = frame(
     h('garden.of', { name: v.name }),
-    `<div class="card mt"><p class="soft">${h('garden.byMine')}</p><div class="mt">${openForm(all.mine, '', 'garden.open', 'garden.passMine')}</div></div>`,
+    `${doorNote(v.id)}<div class="card mt"><p class="soft">${h('garden.byMine')}</p><div class="mt">${openForm(all.mine, '', 'garden.open', 'garden.passMine')}</div></div>`,
   );
   wireOpen(all.mine, enter);
 }
@@ -391,7 +410,7 @@ function drawLost(v: GuestView, all: GardensView): void {
   wireOff(all.mine?.id ?? null);
 }
 
-/** #garden, or #garden=<id>: what is done with a garden, or with one locked category of mine, behind its door. */
+/** #garden, or #garden=<id>, and &step=…: what is done with a garden, or with one locked category of mine, behind its door. */
 export async function viewGarden(which: string): Promise<void> {
   const one = isLocked(which),
     g = one ? ofCat(which) : which ? theirs(which) : mine(),
@@ -409,5 +428,5 @@ export async function viewGarden(which: string): Promise<void> {
   pageTitle(tx('garden.title'));
   if (!g.owner) drawTheirKeys(g, whoOf(g));
   else if (one && ring()!.others.length) drawCategory(g);
-  else drawManage(g);
+  else drawManage();
 }

@@ -44,9 +44,11 @@ export async function page(script) {
 }
 /** What the scripts use: `hold` keeps the requests whose address has these words, until `free`; `settled` waits for them all. */
 const TOOLS = `(() => {
-  // From one test to the next, the page is left without being asked.
+  // From one test to the next, the page is left without being asked; leaves() says whether it would be.
+  const asks = [];
+  window.leaves = () => { const e = new Event('beforeunload', { cancelable: true }); for (const f of asks) f(e); return !e.defaultPrevented; };
   const listen = window.addEventListener;
-  window.addEventListener = (e, ...x) => { if (e !== 'beforeunload') listen.call(window, e, ...x); };
+  window.addEventListener = (e, ...x) => { if (e === 'beforeunload') asks.push(x[0]); else listen.call(window, e, ...x); };
   const real = window.fetch, held = new Map();
   let busy = 0;
   window.fetch = async (u, o) => {
@@ -65,14 +67,24 @@ const TOOLS = `(() => {
   window.wait = ms => new Promise(r => setTimeout(r, ms));
   window.until = async f => {
     for (let i = 0; i < 400; i++) { try { const v = f(); if (v) return v; } catch {} await wait(25); }
-    throw new Error('waited for ' + f);
+    // What the page says of it: a server that did not answer looks like anything else from here.
+    const b = q('dialog form .btn') ?? q('main form .btn');
+    throw new Error('waited for ' + f + ' | the page says: « ' + (q('#toast')?.textContent ?? '') + ' » | the form’s button: ' + (b ? (b.disabled ? 'off' : 'on') : 'none'));
   };
   window.type = (s, v) => { const e = q(s); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
   window.tap = async s => (await until(() => q(s))).click();
   window.entry = t => [...document.querySelectorAll('.list a')].find(b => b.querySelector('b').textContent === t);
-  window.edit = async t => { (await until(() => entry(t))).click(); await tap('a[href^="#edit"]'); await until(() => q('#why')); };
+  // The form of a dream, for the drafts begun there: nothing leads to it from its page.
+  window.toForm = async () => { await until(() => q('.dream')); location.hash = location.hash.replace(/#.*/, '#edit=' + new URLSearchParams(location.hash.slice(1)).get('d')); };
+  window.edit = async t => { (await until(() => entry(t))).click(); await toForm(); await until(() => q('#why')); };
   window.add = async (title, text) => { await tap('a[href="#new&c=garden"]'); await until(() => q('#why')); type('#title', title); type('#why', text); };
   window.go = async (h, s) => { location.hash = h; return until(() => q(s)); };
+  // Whom to share with, by typing; and taken away, by the × of their chip.
+  window.chosen = s => [...document.querySelectorAll(s + ' .pick [data-id]')].map(b => b.dataset.id);
+  window.pick = (s, name) => {
+    const f = q(s + ' [data-typed]'), press = key => f.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    f.focus(); f.value = name; f.dispatchEvent(new Event('input', { bubbles: true })); press('Enter');
+  };
   window.save = () => q('#dreamForm .btn:not([type=button])').click();
   window.drafts = () => document.querySelectorAll('[data-resume]').length;
 })();`;

@@ -9,46 +9,86 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 ## Ce qu'elle fait
 
 - **Des rêves**, dans quinze catégories (chacune peut être masquée, ou toutes les vides d'un coup, sur l'appareil utilisé) : depuis quand (non précisé, une année, environ tant d'années ou de mois,
-  un âge, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, avant un âge, un jour, ou quelques mots à soi), de petites étapes.
+  un âge, un jour précis), pourquoi, un lien, pour quand (une année, dans environ tant d'années ou de mois, une saison, un mois, avant un âge, un jour, ou quelques mots à soi), de petites étapes,
+  mises en ordre par glisser-déposer.
+- **Modifié là où on le lit** : sur la page d'un rêve, son propriétaire touche ce qu'il veut changer. Un texte s'ouvre à sa
+  place, un choix dans un petit panneau juste dessous; quitter le champ enregistre, ou Entrée sur une seule ligne, Échap remet ce qui était là,
+  et « Enregistré » permet d'annuler. La catégorie et l'état sont enregistrés dès qu'on choisit. Qui le voit, un passage vers ou depuis une catégorie verrouillée et la suppression demandent
+  d'abord. Un doigt qui défile ou qui glisse, une sélection, un lien ou une photo déposée n'ouvrent rien. Ce qui n'a pas pu être
+  enregistré reste là, et dit pourquoi; ce qu'un autre appareil a changé entre-temps est montré à côté, et jamais remplacé sans un
+  oui. Un nouveau rêve garde son formulaire.
 - **Des catégories à soi**, vingt au plus : un nom et un des dessins de l'app, puis les photos de ses rêves. Celles de l'app
-  peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre. Supprimer une des siennes déplace d'abord
+  peuvent être renommées, pour sa liste seulement, et toutes se mettent en ordre par glisser-déposer, dans les
+  réglages. Supprimer une des siennes déplace d'abord
   ses rêves, corbeille et « À trier » compris. Quelqu'un d'autre n'apprend le nom d'une catégorie que si elle contient un
   rêve qu'il voit.
-- **Accompli** : le jour, grâce à qui, quelques mots et des photos du souvenir.
-- **Les photos** : jusqu'à douze par rêve, et douze pour son souvenir, dans l'ordre choisi, chacune avec un crédit
-  facultatif (auteur, licence, lien). Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
+- **Accompli**, une fois ou plus, trente au plus : chaque fois a sa date (un jour, un mois, une année, ou il y a environ tant de
+  temps), grâce à qui, quelques mots et ses photos. La plus récente vient en premier, et la tuile dit combien il y en a.
+  « J'aimerais le refaire », désactivé au départ, garde le rêve parmi ceux à réaliser, avec ses souvenirs : sa graine s'est envolée, et une autre, dorée et plus petite, a repoussé.
+- **Les photos** : jusqu'à douze par rêve, et douze de plus pour chaque fois qu'il s'est réalisé, chacune avec un crédit
+  facultatif (auteur, licence, lien). Elles se mettent en ordre par glisser-déposer, la principale en premier; un doigt
+  appuie d'abord un instant, sinon il fait défiler la page.
+  Elles se relaient sur les tuiles, une à la fois, sauf si on a demandé moins
   d'animations : celle d'une catégorie montre toutes celles de ses rêves et de leurs souvenirs, et son dessin seulement
   quand il n'y en a aucune. Sur la page d'un rêve, elles se suivent jusqu'à ce qu'on les arrête ou qu'on en
   choisisse une. Les réglages rendent les deux plus rapides, plus lentes ou immobiles, sur cet appareil.
 - **Pour quand** : une période déjà passée reste écrite telle quelle, jamais « en retard »; « dans environ 2 ans » devient avec
   le temps « dans environ un an », puis « bientôt ». Une saison suit l'hémisphère de l'appareil où elle est choisie, d'après son fuseau
   horaire, et ses mois sont montrés. Une liste se trie du plus ancien rêve, ou de l'échéance la plus proche.
+- **Tous mes rêves** sur une page, quelle que soit leur catégorie : du plus vieux, par échéance, du dernier ajouté, par titre ou
+  par catégorie, un ordre que l'appareil retient. La recherche et l'état s'y appliquent, et on peut ne garder que certaines
+  catégories. Une liste partagée a la même page, avec ce que la personne peut en voir.
+- **Mes priorités** : dans une catégorie, on met ses rêves en ordre par leur poignée, ou avec des boutons au clavier; sur « Tous
+  mes rêves », les priorités de chaque catégorie se suivent. Un nouveau rêve, un rêve déplacé ou repris de la corbeille va à la
+  fin; un rêve accompli les quitte, et retrouve sa place s'il est « à refaire ». Cet ordre est pour
+  le propriétaire seul, toujours : ni « Voir comme… », ni un partage, ni le lien secret, ni la copie en texte n'en disent rien.
+- **Les chances d'un rêve de se réaliser**, si on le souhaite : un niveau de 1 à 5, sur sa page et dans le formulaire, dit avec
+  les mots et les images d'un thème choisi pour chaque rêve (Simple, Pissenlit, Météo, Ce qu'il faut). Changer de thème garde le
+  niveau. Il filtre l'accueil et « Tous mes rêves », et trie cette dernière page. Les réglages disent de quel thème part un rêve
+  sans réponse. C'est pour le propriétaire seul, sauf s'il coche **« Le montrer à ceux qui voient ce rêve »**, décoché au départ
+  pour chaque rêve : sa page dit qui le verra et ce qu'ils lisent, dans les mots du thème. Le lien secret et la copie en texte ne
+  le disent jamais. Partager un tel rêve avec plus de monde rappelle que cela se verra aussi. Retirer la réponse, déplacer le
+  rêve vers une catégorie verrouillée, hors d'elle ou d'une à l'autre, ou le reprendre d'une copie, décoche la case; un rêve
+  accompli ne montre rien tant qu'il n'est pas « à refaire ».
 - **Âges** : « depuis l'âge de 8 ans, il y a environ 40 ans », « avant d'avoir 50 ans (2030) », offerts à qui a donné sa date
   de naissance dans « Mon compte ». Cette date reste sur le compte : elle n'est envoyée qu'à son propriétaire, et jamais gardée
   ici. Ce qu'un rêve garde, et ce que les autres lisent, c'est l'âge écrit et l'année calculée, qui disent l'année de
   naissance : la page du lien secret le signale. La date changée, les années suivent, tout de suite ou à la prochaine visite
   du propriétaire; effacée, les âges restent tels quels, sans année. Dans une catégorie verrouillée, le navigateur fait le
   calcul, et tout est chiffré. « Depuis l'enfance » n'est plus offert, et reste là où c'est dit.
-- **D'un rêve à l'autre** : deux boutons, ou un doigt qui glisse ailleurs que sur les photos, dans l'ordre de la liste d'où l'on
-  vient (une catégorie, une recherche, toute la liste). La suite s'arrête aux deux bouts, et « Retour » ramène à cette liste, là où on l'a
-  quittée. Les rêves d'une catégorie verrouillée ne se suivent qu'entre eux.
-- **Les GIF animés**, jusqu'à 1 Mo, 1600 pixels de côté, 500 images et 40 millions de pixels en tout; d'un plus lourd, l'app
-  propose de garder la première image. Ils sont envoyés tels quels, sans leurs commentaires ni leur XMP, et restent fixes
-  là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé est ajouté par sa première image.
+- **D'un rêve à l'autre** : deux boutons, les flèches du clavier, Début et Fin, ou un doigt qui glisse ailleurs que sur les
+  photos, dans l'ordre de la liste d'où l'on vient (une catégorie, une recherche, tous les rêves). La suite s'arrête aux deux
+  bouts, et « Retour » ramène à cette liste, là où on l'a quittée. Un champ, un menu, une question, les photos (un trait
+  pointillé les entoure alors; une photo cliquée ne prend pas les flèches) et l'ordre des étapes gardent leurs touches quand on s'en sert.
+  Le rêve suivant est là **tout de suite**, d'après la liste déjà lue, et aucune touche n'est perdue; la liste est relue derrière, et corrige
+  la page sans toucher à ce qui est en train d'être écrit. Les premières photos des rêves d'avant et d'après sont demandées d'avance, sauf si l'appareil économise les données. Les rêves d'une catégorie verrouillée en font
+  partie tant qu'elle est ouverte.
+- **Les GIF animés**, jusqu'à 1 Mo, 1600 pixels de côté, 500 images et 40 millions de pixels en tout, envoyés tels quels, sans leurs commentaires ni leur XMP. Un plus lourd, jusqu'à 30 Mo, 3000 images et
+  deux minutes, **devient une courte vidéo sans son sur l'appareil** (H.264, environ 0,6 Mo, 720 pixels de côté au plus); la page le dit et permet d'annuler. Là où le
+  navigateur ne peut pas, l'app propose de garder la première image. Cette vidéo est rangée derrière sa première image, dans le même JPEG : ce qui ne connaît que les photos montre celle-ci. Tous restent fixes
+  là où rien ne doit bouger : moins d'animations ou de données demandées à l'appareil, réglage « Arrêté » ou photos en pause. Un PNG ou un WebP animé devient toujours une telle vidéo.
+- **Toute photo est ajustée**, sur l'appareil : 1600 pixels de côté au plus, puis un JPEG plus léger, blanc derrière ce qui est transparent. La photo d'un
+  lien collé aussi, que le serveur ne fait que transmettre. Le HEIC est lu là où le navigateur le lit (Safari); ailleurs, la page dit de l'exporter, car un décodeur pèserait plusieurs mégaoctets.
 - **Un journal** par rêve, pour son propriétaire seulement, sauf s'il le partage : par personne ou groupe, les notes à venir ou toutes; une note peut rester pour soi seul.
 - **Une discussion** par rêve partagé, sous ses étapes : son propriétaire et les personnes connectées qui voient le rêve la
   lisent et y écrivent, en texte seulement. Un point marque la tuile d'un rêve qui a un message non lu; ni courriel ni
   notification. Voir plus bas.
 - **Déposer ou coller des photos** partout où un bouton en ajoute : depuis un dossier, un autre site ou, si le navigateur la
-  reçoit, l'app Photos. Le jardin ne demande jamais au serveur une image par son adresse. « Coller une photo » le fait
-  sur un téléphone ou une tablette, lu au toucher seulement; si seule une adresse a été copiée, il le dit et ne va rien chercher.
+  reçoit, l'app Photos. « Coller une photo » le fait sur un téléphone ou une tablette, lu au toucher seulement.
+- **Un GIF copié d'un site et collé reste animé** : les navigateurs n'en copient qu'une image fixe, alors le serveur demande l'original
+  au site et ne le garde que s'il bouge; sinon, ou si le formulaire est envoyé ou la page quittée avant, c'est l'image collée qui reste. Si seule une adresse a été
+  copiée, l'image qui s'y trouve est prise. Le serveur lit le web par un seul chemin (`server/web.ts`), photos et pages : https et noms publics seulement, chaque
+  redirection vérifiée de nouveau, durée et taille bornées, rien de la personne n'est transmis. Dans une catégorie verrouillée, aucun site n'est contacté sans un oui, car le serveur saurait alors de quelle image il s'agit.
 - **Coller un lien** : le titre et la photo de la page font un nouveau rêve, ou attendent dans « À trier ». Sur Android,
   l'app installée est dans le menu Partager du système.
 - **Le partage**, en lecture seule, sauf la discussion : toute la liste ou un seul rêve, avec des groupes, des sous-groupes et des personnes de
-  descaps.ca, ou par un lien secret qu'on peut désactiver. La page de partage dit combien de rêves sont
-  privés, et rend visibles ceux qu'on choisit. Une
+  descaps.ca, ou par un lien secret qu'on peut désactiver. On tape un nom pour les choisir, parmi ses groupes seulement, ou
+  l'adresse courriel de quelqu'un d'autre : il voit ce qu'on partage avec lui une fois l'invitation acceptée. Une
   case, désactivée au départ, fait partir le formulaire de chaque nouveau rêve sur « comme ma liste »; le choix reste sur chacun.
   « Voir comme… » montre ce qu'une personne voit vraiment.
+- **« Qui voit quoi »** : tous ses rêves avec qui voit chacun, à trouver par visibilité, par catégorie et par mots. On en coche plusieurs,
+  et un seul choix vaut pour tous : comme la liste, certaines personnes ou privé. Avant de changer, la page dit qui verra ces rêves et qui ne les
+  verra plus; ensuite, « Annuler » remet chacun comme il était. On y arrive de la page de partage et de la liste.
 - **Des catégories verrouillées** (facultatif) : toute catégorie peut se verrouiller. Ses rêves et son nom sont chiffrés sur
   l'appareil, derrière une seule porte pour toutes, le jardin; une fois ouvertes, ce sont des catégories comme les autres.
   Voir plus bas.
@@ -66,6 +106,34 @@ arrivé. Chaque rêve est une graine de pissenlit; le jour où il se réalise, l
 Un nouveau rêve est privé tant que son propriétaire n'en décide pas autrement, rêve par rêve ou par cette case, qui ne change aucun rêve déjà là. Le serveur garde privé ce qui ne dit pas qui peut le voir; ce qui sort d'une catégorie verrouillée est privé, quoi que dise la case. Seul le propriétaire peut modifier. Le journal ne part vers quelqu'un d'autre que si un partage qui lui montre le rêve le dit (`dream_shares.journal`), ce qu'aucun ne fait au départ, et seulement pour les notes que son propriétaire a ouvertes à ce partage (`dream_note_readers`) : écrites en le voyant à l'écran, ou choisies depuis. Un rêve rendu visible plus tard, ou à d'autres, n'en ouvre aucune de lui-même. Si plusieurs partages rejoignent la même personne, un seul qui donne la note suffit. Le lien secret n'en donne jamais. La composition d'un groupe est lue à
 chaque requête : qui le quitte perd l'accès. Les règles sont dans [server/access.ts](server/access.ts), testées dans
 [test/api.test.mjs](test/api.test.mjs).
+
+Changer plusieurs rêves à la fois (`PUT /api/list/audience`, [server/audience.ts](server/audience.ts), testé dans
+[test/audience.test.mjs](test/audience.test.mjs)) suit les mêmes règles :
+
+- Chaque rêve est nommé tel que la page l'a lu. Modifié ailleurs depuis, supprimé ou remis à trier, il reste comme il est, et la page le dit;
+  c'est vrai aussi pour « Annuler ».
+- Une seule personne avec qui on ne peut pas partager, et rien ne change. Rien ne change non plus si la liste est maintenant partagée avec
+  quelqu'un que la page n'avait pas nommé, ou par un lien secret dont elle ne parlait pas.
+- Le journal n'est ouvert à personne de plus. La même personne ou le même groupe continue de le lire quand le rêve quitte la liste pour eux;
+  par un autre partage (tout leur groupe, par exemple), non, et la page les nomme. « Annuler » le rend à ceux qui le lisaient, avec les mêmes
+  notes, et celles écrites depuis pour qui les lit encore.
+- Sans réponse du serveur, la page relit la liste avant de dire ce qui a été fait.
+- Les rêves à trier et ceux des catégories verrouillées n'y sont pas.
+
+### Quelqu'un hors de ses groupes
+
+On l'invite par son adresse (`POST /api/guests`, [server/guests.ts](server/guests.ts), testé dans
+[test/guests.test.mjs](test/guests.test.mjs)), à partir du champ où on tape un nom :
+
+- Le partage attend le compte qui a confirmé cette adresse. Il le trouve dans « Partagées avec moi », et ne voit rien avant d'avoir accepté.
+  Ensuite, il voit ce que verrait un membre d'un groupe, et rien d'autre; il n'entre dans aucun groupe.
+- Pissenlit n'envoie aucun courriel : on envoie le lien soi-même, et ce lien n'ouvre rien à lui seul.
+- Rien ne dit si une adresse a un compte. Seuls qui l'a tapée et qui l'a confirmée la voient.
+- Avant l'acceptation, l'invitation suit l'adresse; après, l'accès reste au compte, et l'adresse est effacée. Elle l'est aussi au bout de
+  30 jours sans réponse, avec l'invitation.
+- Une personne invitée peut refuser ou quitter, même quand elle n'a rien à voir pour l'instant. Un refus n'est pas annoncé : l'invitation reste
+  en attente pour qui l'a envoyée, sinon elle dirait que l'adresse a un compte. La même personne invitée deux fois est un seul invité; qui partage peut la retirer d'un partage, ou de tous. L'accès cesse tout de suite.
+- Au plus 20 invitations par jour, 20 en attente et 50 personnes.
 
 ### La discussion
 
@@ -102,7 +170,9 @@ pas une app à part :
 - **Ouvert**, il a les mêmes pages, le même formulaire et les mêmes gestes que toute catégorie; seul change l'endroit où ses
   rêves sont lus et écrits ([src/ui/garden/source.ts](src/ui/garden/source.ts)). Sa place parmi les catégories est gardée en
   clair, son nom est chiffré. Un cadenas ouvert, en haut de chaque page, le referme : ses titres et ses photos quittent
-  aussitôt toutes les pages, et un formulaire en cours attend, chiffré, dans la mémoire de la page.
+  aussitôt toutes les pages, et un formulaire en cours attend, chiffré, dans la mémoire de la page. Tant qu'il est
+  ouvert, ses rêves sont mêlés aux autres : sur l'accueil, dans la recherche, dans « Tous mes rêves », d'un rêve à l'autre et
+  dans les comptes, chacun avec un petit cadenas. Ils en sortent dès qu'il se ferme.
 - **Plusieurs catégories verrouillées** (la première et dix autres) s'ouvrent ensemble : une phrase secrète, un code de
   récupération, un Face ID. Chacune a ses propres clés et sa propre personne invitée, ou aucune. Une personne invitée
   n'apprend que l'existence de la sienne, dans l'app comme dans les réponses du serveur; et la session du propriétaire ne dit
@@ -119,7 +189,7 @@ pas une app à part :
   après une question claire.
 
 Il n'apparaît jamais dans le partage, « Voir comme… », le lien secret ni la copie en texte. Tout ce que contient un de ses
-rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos) est chiffré par le navigateur, avec
+rêves (titre, texte, depuis quand, état, étapes, journal, souvenir, crédits, photos, priorité, chances) est chiffré par le navigateur, avec
 WebCrypto, avant d'être envoyé.
 
 - **Les clés.** Une clé de données au hasard chiffre les entrées, les photos et leur index (AES-256-GCM). Une clé maîtresse
@@ -137,6 +207,12 @@ WebCrypto, avant d'être envoyé.
     s'en servir, et une connexion par clé d'accès pour toute la série ne les verrait ni ne les offrirait. À une autre
     adresse, elles cessent de fonctionner, sauf si celle-ci sert encore un `/.well-known/webauthn` qui la nomme; la phrase
     secrète y ouvre le jardin.
+  - Certains navigateurs et gestionnaires de mots de passe ne donnent pas ce secret. Le navigateur retient ce qu'a donné la
+    dernière demande, en un mot qui ne nomme ni la clé ni le jardin, jusqu'à la déconnexion : là où elle a ouvert un jardin,
+    l'appareil la demande de lui-même; là où elle n'a rien ouvert, la phrase secrète vient d'abord, et la clé d'accès est un
+    lien en dessous, avec la raison. Tant que rien n'est connu, un téléphone ou une tablette la demande de lui-même, pas un
+    ordinateur. Une demande retirée (page quittée, jardin ouvert par la phrase) ou finie pendant que la page était hors de
+    vue ne compte pas. Pour une personne invitée qui n'a que sa clé d'accès, celle-ci reste en premier.
   - Changer la phrase, le code ou la clé des données ne les retire pas : la page du jardin en donne la liste, et un
     appareil perdu se retire depuis n'importe quel autre. Celles de la personne invitée partent avec son accès, ou quand
     on l'invite de nouveau.
@@ -165,7 +241,9 @@ WebCrypto, avant d'être envoyé.
     propriétaire ne perd rien.
   - Le propriétaire apprend qu'elle a accepté, jamais comment, ni si elle a un jardin. Le serveur, et la personne qui
     l'administre, peuvent le savoir.
-  - Le journal est chiffré à part, par la clé maîtresse : elle ne le reçoit pas. Terminer l'accès le coupe tout de suite,
+  - Le journal, les priorités et les chances d'un rêve sont chiffrés à part, par la clé maîtresse : elle ne les reçoit pas. Quand
+    le propriétaire montre les chances d'un rêve, elles seules partent avec lui, dans un champ toujours présent et toujours de même
+    longueur : ni le serveur ni la taille ne le révèlent. Elle pourrait savoir qu'un rêve a été réécrit, pas pourquoi. Terminer l'accès le coupe tout de suite,
     puis change la clé de données et chiffre tout de nouveau. Cela ne reprend pas ce qui a été lu ou copié.
 - **Ne rien perdre.** Enregistrer par-dessus une version plus récente demande quoi faire; une entrée supprimée, ou tout un
   jardin, se reprend pendant 30 jours; la copie chiffrée (un fichier) se remet dans n'importe quel jardin et n'ajoute que ce

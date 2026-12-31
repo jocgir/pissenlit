@@ -1,5 +1,6 @@
 // GIFs that move, in a Chrome without a window: sent as they are and really moving on the page, large and on the tiles (what is
-// drawn is looked at several times); still wherever nothing is to move; what is asked of one too heavy; and in a locked category.
+// drawn is looked at several times); still wherever nothing is to move; what is asked of one too heavy where the browser cannot make it lighter
+// (film.test.mjs: where it can); and in a locked category.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
@@ -92,7 +93,8 @@ beforeEach(async () => {
 test('the server keeps it whole but for what it says, says so in its address, and refuses what is too much', { skip }, async () => {
   const [a, b] = trip.photos;
   assert.match(a.url, /\?gif$/);
-  assert.doesNotMatch(b.url, /gif/);
+  // Nothing after the ids, which are random and could spell « gif ».
+  assert.match(b.url, /\/photos\/[\w-]+$/);
   const r = await fetch(app.base + a.url, { headers: { cookie: 'pl_session=t-jules' } });
   assert.equal(r.headers.get('content-type'), 'image/gif');
   assert.deepEqual(new Uint8Array(await r.arrayBuffer()), gif());
@@ -176,7 +178,8 @@ test('too heavy: the others go first, then one is asked; yes keeps a still one, 
   for (const yes of [true, false]) {
     const d = await plant(yes ? 'Lourd' : 'Refusé');
     await visit(`${site}/?${yes}#d=${d.id}`, '#photo');
-    const said = await page(`window.said = []; window.confirm = m => { said.push([m, q('#toast').textContent]); return ${yes}; };
+    const said =
+      await page(`window.VideoEncoder = undefined; window.said = []; window.confirm = m => { said.push([m, q('#toast').textContent]); return ${yes}; };
       ${choose('#photo', ['a.gif', 'image/gif', b64(HEAVY)], ['b.png', 'image/png', b64(PNG)], ['c.gif', 'image/gif', b64(gif())])}
       await until(() => document.querySelectorAll('[data-show]').length === ${yes ? 3 : 2}); await settled(); return [...said, q('#toast').textContent]`);
     assert.equal(said.length, 2);
@@ -231,7 +234,7 @@ test('in a locked category: encrypted whole, moving once opened, still when aske
 
 test('taken out of a locked category, it is the same, byte for byte', { skip }, async () => {
   await visit(`${site}/?out#c=garden`, '#gPass');
-  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); (await until(() => entry('Secret'))).click(); await tap('a[href^="#edit"]');
+  await page(`q('#gPass').value = ${JSON.stringify(PASS)}; q('#gOpen .btn').click(); await until(() => q('#gNotes')); (await until(() => entry('Secret'))).click(); await toForm();
     await until(() => q('#category')); window.confirm = () => true; q('#category').value = 'travel'; for (const x of ['input', 'change']) q('#category').dispatchEvent(new Event(x, { bubbles: true })); save();
     await until(() => q('#big img[src*="/photos/"]'))`);
   const d = (await dreams()).find(x => x.title === 'Secret');
@@ -247,7 +250,7 @@ test('the question, in every language', { skip }, async () => {
     await visit(`${site}/?${lang}#d=${d.id}`, '#photo');
     said.add(
       await page(
-        `let m; window.confirm = x => { m = x; return false; }; ${choose('#photo', ['a.gif', 'image/gif', b64(gif({ size: [5000, 9] }))])} return until(() => m)`,
+        `let m; window.VideoEncoder = undefined; window.confirm = x => { m = x; return false; }; ${choose('#photo', ['a.gif', 'image/gif', b64(gif({ size: [5000, 9] }))])} return until(() => m)`,
       ),
     );
   }

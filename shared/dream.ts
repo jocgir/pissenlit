@@ -83,6 +83,8 @@ export const AUDIENCES = ['list', 'some', 'private'] as const;
 export type Audience = (typeof AUDIENCES)[number];
 export type PhotoKind = 'dream' | 'memory';
 
+/** How a guest's id begins, and what stands for their group. « : » is in no member's id. */
+export const GUEST = 'guest:';
 export const LIMITS = {
   title: 160,
   why: 10_000,
@@ -94,6 +96,8 @@ export const LIMITS = {
   steps: 60,
   note: 4000,
   notes: 500,
+  /** How many times a dream can have come true, the first one included. */
+  times: 30,
   /** A message of a discussion, how many it holds, and how many one person sends in a minute and in a day, everywhere. */
   message: 2000,
   messages: 500,
@@ -101,13 +105,18 @@ export const LIMITS = {
   messagesDay: 200,
   dreams: 1000,
   shares: 100,
+  /** People invited by an address: all of them, those who have not accepted yet, how many a day, and for how long one waits. */
+  guests: 50,
+  guestsWaiting: 20,
+  guestInvites: 20,
+  guestDays: 30,
   /** Categories of one's own, and the length of a name. */
   categories: 20,
   category: 60,
-  /** Photos of a dream, and as many of the day it came true. */
+  /** Photos of a dream, and as many of each time it came true. */
   photos: 12,
   /** An image read from another site for the page, which then shrinks it. */
-  webPhotoBytes: 12_000_000,
+  webPhotoBytes: 20_000_000,
   /** What the page aims for when it shrinks a photo… */
   photoTarget: 300_000,
   /** …and the most the server takes, for one from the web, kept as it is. */
@@ -116,6 +125,21 @@ export const LIMITS = {
   gifSide: 1600,
   gifFrames: 500,
   gifPixels: 40_000_000,
+  /** A GIF too heavy to be kept, that the page makes a short video of (src/ui/lighter.ts): its bytes, its screen's pixels, its frames,
+   * and all their pixels, drawn one at a time. */
+  /** A photo opened whole at once; beyond, only as it is drawn; and the most that is. In pixels. */
+  photoWhole: 25_000_000,
+  photoPixels: 400_000_000,
+  heavyBytes: 30_000_000,
+  heavyScreen: 4_000_000,
+  heavyFrames: 3000,
+  heavyPixels: 1_000_000_000,
+  /** That video, with its photo: what is aimed for, the longest side then, and the most the server takes. */
+  movieTarget: 600_000,
+  moviePlenty: 720,
+  movieSide: 1280,
+  movieFrames: 3000,
+  movieSeconds: 120,
   /** All of an account's photos together, about two hundred… */
   accountBytes: 60_000_000,
   /** …and everyone's: the database is Pigeon's too, and stops at 500 MB. */
@@ -155,12 +179,35 @@ export const yearOfAge = (birth: string | null, age: number): string | null => b
 /** The age on a day of someone born on another: both as YYYY-MM-DD, compared as text, so that no time zone moves them. */
 export const ageOn = (birth: string, day: string): number =>
   Number(day.slice(0, 4)) - Number(birth.slice(0, 4)) - (day.slice(5) < birth.slice(5) ? 1 : 0);
+/** What a field says, but for the year worked out from an age: it follows the date of birth, and is nobody's change. */
+export const yearless = <T>(x: T): T => ((x as { kind?: unknown } | null)?.kind === 'age' ? { ...x, at: null } : x);
 /** An age and its year, as a request says them; null when it makes no sense. */
 function readAge({ at, age }: { at?: unknown; age?: unknown }): { kind: 'age'; at: string | null; age: number } | null {
   return isAge(age) && (at === null || at === undefined || /^(19|20|21)\d\d$/.test(String(at)))
     ? { kind: 'age', at: at ? String(at) : null, age }
     : null;
 }
+/**
+ * When a dream came true: a day (2024-08-17), a month (2024-08) or a year (2024); « ~ » before a month or a year: about then.
+ * « About so long ago » is kept as the month it was, so that it stays true later. Any day will do, a mistyped year too: the
+ * form asks for a likely one, but what was saved before it did is not dropped.
+ */
+export const isWhen = (x: unknown): x is string => isDay(x) || (typeof x === 'string' && /^~?(19|20)\d\d(-(0[1-9]|1[0-2]))?$/.test(x));
+/** The same without « about »: what sorts, and what years are counted to. */
+export const whenAt = (on: string): string => on.replace('~', '');
+/** The day it starts on: for a page from before, which only knows days. */
+export const whenDay = (on: string): string => (whenAt(on) + '-01-01').slice(0, 10);
+/** The id of the time a dream always had, before there could be several. */
+export const FIRST = 'first';
+/** The times a dream came true, given as they were added: the latest first, and of two at the same date, the last added. */
+export const latestFirst = <T extends { on: string }>(times: T[]): T[] =>
+  [...times].reverse().sort((a, b) => (whenAt(b.on) < whenAt(a.on) ? -1 : whenAt(b.on) > whenAt(a.on) ? 1 : 0));
+
+/** Whether it is still to come: not come true yet, or its owner would like to do it again. */
+export const toCome = (d: { status: Status; again?: boolean }): boolean => d.status !== 'done' || !!d.again;
+/** The photos of every time it came true, the latest first. */
+export const memories = <P>(d: { times: { photos: P[] }[] }): P[] => d.times.flatMap(t => t.photos);
+
 /** What a request says of « since when », or null when it makes no sense. */
 export function readSince(x: unknown): Since | null {
   const { kind, at, month } = (x ?? {}) as Partial<Record<keyof Since, unknown>>;
@@ -211,7 +258,8 @@ export function aboutSince(months: number, day: string): Since {
 }
 /** The months from then to a day; null when the month it started is not known. */
 function monthsSince(s: Since, to: string): number | null {
-  if (!s.month) return null;
+  // Nor when « to » is a year alone.
+  if (!s.month || to.length < 7) return null;
   return Math.max(0, (Number(to.slice(0, 4)) - Number(s.at)) * 12 + Number(to.slice(5, 7)) - s.month);
 }
 /** An « about » as it is typed, on that day: months under a year, or when years would not say it. */
@@ -240,11 +288,14 @@ function spoken(m: number): { n: number; unit: AgoUnit | 'half' } {
   return { n: Math.floor(halves / 2), unit: halves % 2 ? 'half' : 'years' };
 }
 
-/** The full years from then to a day (YYYY-MM-DD); null for childhood or not specified. A year alone counts from year to year. */
+/**
+ * The full years from then to a day (YYYY-MM-DD), a month or a year; null for childhood or not specified. A year alone counts
+ * from year to year.
+ */
 export function yearsSince(s: Since, to: string): number | null {
   if (!s.at) return null;
   const n = Number(to.slice(0, 4)) - Number(s.at.slice(0, 4));
-  return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5) ? n - 1 : n);
+  return Math.max(0, s.kind === 'day' && to.slice(5) < s.at.slice(5, to.length) ? n - 1 : n);
 }
 
 /** What sorts the oldest dreams first: childhood, or an age without its year, before any year, not specified after them all. */
@@ -319,8 +370,9 @@ function dueEnd(d: Due, day: string): string | null {
  * What sorts the soonest first. A time gone by is not late, and is not put forward: it comes after those to come; then those
  * with only a few words, those with nothing, and those that came true.
  */
-export function dueRank(d: { dueOn: Due | null; due: string | null; status: Status }, day: string): string {
-  if (d.status === 'done') return '4';
+export function dueRank(d: { dueOn: Due | null; due: string | null; status: Status; again?: boolean }, day: string): string {
+  // To do again: what it said before it came true is no longer when.
+  if (d.status === 'done') return d.again ? '3' : '4';
   const end = d.dueOn && dueEnd(d.dueOn, day);
   if (!end) return d.due || d.dueOn ? '2' : '3';
   return (end < day ? '1' : '0') + end;
@@ -352,4 +404,97 @@ export function guessCategory(text: string): Category {
     .toLowerCase()
     .replace(/[-_/.+]/g, ' ');
   return HINTS.find(([, re]) => re.test(t))?.[0] ?? 'travel';
+}
+
+/**
+ * The steps there are now, in the order a page asks for: none comes back and none is lost, whatever another device did
+ * meanwhile. Those the page did not know come last. Two that say the same are told apart by their tick.
+ */
+export function stepsInOrder<S extends { text: string; done: boolean }>(now: S[], order: S[]): S[] {
+  const left = [...now],
+    take = (is: (s: S) => boolean): S[] => {
+      const i = left.findIndex(is);
+      return i < 0 ? [] : left.splice(i, 1);
+    };
+  const same = order.map(o => take(s => s.text === o.text && s.done === o.done));
+  return [...order.flatMap((o, i) => (same[i].length ? same[i] : take(s => s.text === o.text))), ...left];
+}
+
+/** How likely a dream is, in its owner's eyes and for them alone: from 1, nearly done, to 5, a bit crazy. */
+export const ODDS = [1, 2, 3, 4, 5] as const;
+export type Level = (typeof ODDS)[number];
+/** The words that say it, chosen for each dream: the same scale in all of them. The first is the one used until another is chosen. */
+export const ODDS_THEMES = ['plain', 'dandelion', 'weather', 'needs'] as const;
+export type OddsTheme = (typeof ODDS_THEMES)[number];
+export const isOddsTheme = (x: unknown): x is OddsTheme => (ODDS_THEMES as readonly unknown[]).includes(x);
+/** One answer: both, or none. */
+export interface Odds {
+  level: Level;
+  theme: OddsTheme;
+}
+export function readOdds(x: unknown): Odds | null {
+  const { level, theme } = (x ?? {}) as Partial<Odds>;
+  return (ODDS as readonly unknown[]).includes(level) && isOddsTheme(theme) ? { level: level!, theme } : null;
+}
+
+// ---- One's priorities ----
+// Each dream carries its own place among those of its category, a text that is compared as it is: put between two others, it takes
+// one that falls between theirs, and only that dream is written. So nothing is lost when two devices do it, and one that came
+// true keeps its place for when it is to do again.
+
+/** What puts a dream at the end, from now on: anything placed later comes after it. */
+export const lastRank = (id: string, at: string): string => `${at} ${id}`;
+/** Its place; one never placed goes by when it was added. */
+export const rankOf = (d: { id: string; created: string; rank?: string | null }): string => d.rank || lastRank(d.id, d.created);
+export const compareRanks = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** The first and the last sign a place is written with, from the space to the one after « ~ ». */
+const LOW = 32;
+const HIGH = 127;
+/** A text that comes after `a` and before `b`, which comes after `a`. */
+function between(a: string, b: string): string {
+  let r = '',
+    under = true;
+  for (let i = 0; ; i++) {
+    const x = i < a.length ? a.charCodeAt(i) : LOW,
+      y = under ? b.charCodeAt(i) : HIGH;
+    if (y - x > 1) return r + String.fromCharCode((x + y) >> 1);
+    r += String.fromCharCode(x);
+    // Already before `b`, whatever follows.
+    if (x !== y) under = false;
+  }
+}
+/** The place of a dream put at `at` among the others, whose places are given in order. `now`: when that is. */
+export function rankAt(others: string[], at: number, id: string, now: string): string {
+  const a = others[at - 1] ?? '',
+    // Two at the very same place, from a backup say: after both.
+    b = others.slice(at).find(x => x > a),
+    // Two devices that put two dreams in the same gap do not give them the same place.
+    own = id.slice(0, 4);
+  if (b !== undefined) return between(a, b) + own;
+  const end = lastRank(id, now);
+  if (end > a) return end;
+  // After one placed by a clock that is ahead: just after, by that clock.
+  const ahead = Date.parse(a.slice(0, now.length));
+  return Number.isNaN(ahead) ? `${a}~${own}` : lastRank(id, new Date(ahead + 1).toISOString());
+}
+/** What a page asks for: right after this dream, or right before that one; the one it saw there. */
+export type PlaceInput = { after: string } | { before: string };
+/** The place asked for, among the other dreams of the category; null when the one beside is no longer there. */
+export function placeBeside(
+  others: { id: string; created: string; rank?: string | null }[],
+  where: PlaceInput,
+  id: string,
+  now: string,
+): string | null {
+  const all = others.map(d => ({ id: d.id, rank: rankOf(d) })).sort((a, b) => compareRanks(a.rank, b.rank)),
+    beside = 'after' in where ? where.after : where.before,
+    at = all.findIndex(d => d.id === beside);
+  return at < 0
+    ? null
+    : rankAt(
+        all.map(d => d.rank),
+        'after' in where ? at + 1 : at,
+        id,
+        now,
+      );
 }

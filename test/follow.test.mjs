@@ -69,9 +69,9 @@ test('off at first, and a new dream is private; turned on, it says who will see,
   assert.equal(await page(`return ${CHOSEN}`), 'private');
   await visit(site + '/#share', '#follow');
   const r = await page(`const c = q('#follow input'), was = c.checked, to = q('#follow [data-to]').textContent; c.click();
-    await until(() => q('#follow [role=status] button')); const kept = q('#follow [role=status]').textContent; q('#follow [role=status] button').click();
-    return { was, to, kept, open: q('#privates details').open, ticked: document.querySelectorAll('#privates :checked').length, focus: document.activeElement.tagName }`);
-  assert.deepEqual([r.was, r.open, r.ticked, r.focus], [false, true, 0, 'SUMMARY']);
+    await until(() => q('#follow [role=status] a')); const kept = q('#follow [role=status]').textContent; q('#follow [role=status] a').click();
+    await until(() => q('#ticks input')); return { was, to, kept, at: location.hash, kind: q('#kinds [aria-pressed=true]').dataset.kind, ticked: document.querySelectorAll('#ticks :checked').length }`);
+  assert.deepEqual([r.was, r.at, r.kind, r.ticked], [false, '#who', 'private', 0]);
   assert.equal(r.to, 'Ils seront vus par : Fanny');
   assert.match(r.kept, /n'ont pas changé.*Choisir ceux à rendre visibles/);
   assert.deepEqual([(await list()).own.follow, await audience('Déjà là')], [true, 'private']);
@@ -84,7 +84,7 @@ test('off at first, and a new dream is private; turned on, it says who will see,
   ]);
   assert.match(
     await page(`q('#with [data-id=m-fanny]').click(); await until(() => !/Fanny/.test(q('#follow [data-to]').textContent)); const t = q('#follow [data-to]').textContent;
-    q('#with [data-id=m-fanny]').click(); await until(() => /Fanny/.test(q('#follow [data-to]').textContent)); return t`),
+    pick('#with', 'Fanny'); await until(() => /Fanny/.test(q('#follow [data-to]').textContent)); return t`),
     /: toute personne qui a votre lien secret$/,
   );
   await page("q('#follow input').click(); await wait(100); await settled()");
@@ -96,7 +96,7 @@ test('refused by the server, the box says so', { skip }, async () => {
   await visit(site + '/#share', '#follow');
   assert.deepEqual(
     await page(`const real = window.fetch; window.fetch = async () => { throw new TypeError('no'); }; q('#follow input').click();
-      await until(() => !q('#follow input').checked && q('#toast').classList.contains('bad')); window.fetch = real; return !!q('#follow button')`),
+      await until(() => !q('#follow input').checked && q('#toast').classList.contains('bad')); window.fetch = real; return !!q('#follow a')`),
     false,
   );
   assert.equal((await list()).own.follow, false);
@@ -184,9 +184,7 @@ test('a locked category: never; what leaves it is private, saved or not', { skip
   const menu = v =>
     `{ const m = q('#category'); m.value = '${v}'; for (const e of ['input', 'change']) m.dispatchEvent(new Event(e, { bubbles: true })); } `;
   // The question before it is moved out is answered yes by the test's Chrome.
-  await page(
-    `q('a[href^="#edit"]').click(); await until(() => q('#dreamForm')); ${menu('joy')} q('#dreamForm .btn:not([type=button])').click()`,
-  );
+  await page(`await toForm(); await until(() => q('#dreamForm')); ${menu('joy')} q('#dreamForm .btn:not([type=button])').click()`);
   for (let i = 0; i < 100 && !(await audience('Secret')); i++) await page('await wait(50)');
   assert.equal(await audience('Secret'), 'private');
   // Begun there and not saved yet: out of it, private until I say otherwise; and what I say then counts.
@@ -205,7 +203,7 @@ test('in every language, all of it fits a phone', { skip }, async () => {
     await speak(lang);
     await visit(`${site}/?${lang}#share`, '#follow');
     const r =
-      await page(`q('#follow input').click(); await settled(); q('#follow input').click(); await until(() => q('#follow [role=status] button')); await settled();
+      await page(`q('#follow input').click(); await settled(); q('#follow input').click(); await until(() => q('#follow [role=status] a')); await settled();
       const wide = () => document.documentElement.scrollWidth, share = [q('#follow span').textContent, wide()];
       const cut = [...document.querySelectorAll('#follow *')].filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && e.clientWidth).length;
       ${process.env.SHOTS ? "q('#follow').scrollIntoView({ block: 'center' });" : ''} return [...share, cut]`);

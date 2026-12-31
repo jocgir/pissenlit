@@ -127,6 +127,21 @@ test('a page from before erases no age; this one takes it out when asked', async
     assert.equal((await ask('PUT', '/dreams/' + d.id, b)).status, 400);
 });
 
+test('changed where it is read: a year worked out again is nobody’s change, another age is', async () => {
+  await born(BORN);
+  const d = await make('Une aurore', { since: eight(null), dueOn: fifty(null) }),
+    put = b => ask('PUT', '/dreams/' + d.id, b);
+  bornElsewhere(AGAIN);
+  await find(d.id);
+  // The page still says the years from before.
+  const said = await put({ dueOn: { kind: 'age', at: null, age: 60 }, ages: true, was: { dueOn: fifty('2030') } });
+  assert.deepEqual([said.status, said.body.dueOn], [200, { kind: 'age', at: '2042', age: 60 }]);
+  assert.equal((await put({ dueOn: null, ages: true, was: { dueOn: fifty('2032') } })).status, 409);
+  // One from before the ages, whose panel has none to say: the words are saved, and the age stays.
+  const old = await put({ due: 'un été', dueOn: null, was: { due: null, dueOn: said.body.dueOn } });
+  assert.deepEqual([old.body.due, old.body.dueOn], ['un été', said.body.dueOn]);
+});
+
 const send = "q('#dreamForm .btn:not([type=button])').click()";
 const save = () => page(`${send}; await until(() => location.hash.startsWith('#d='))`);
 const choices = () =>
@@ -175,6 +190,28 @@ test('with one: typed, said, saved, and read again', { skip }, async () => {
   assert.deepEqual(await page("return [q('[name=since]:checked').id, q('#sAge').value, q('#wAge').value]"), ['s-age', '8', '110']);
   await save();
   assert.deepEqual((await find(d.id)).dueOn, { kind: 'age', at: null, age: 110 });
+});
+
+test('on the dream’s page, in place: both ages typed, said, then taken out', { skip }, async () => {
+  await born(BORN);
+  const d = await make('Une île'),
+    change = async (key, what) => {
+      await page(`q('[data-field=${key}] [data-edit]').click(); await until(() => q('.inplace [data-save]')); ${what}`);
+      await page("q('.inplace [data-save]').click(); await until(() => !q('.inplace'))");
+      return find(d.id);
+    };
+  await visit(app.base + '/#d=' + d.id, '[data-field=since] [data-edit]');
+  assert.deepEqual((await change('since', "q('#s-age').click(); type('#sAge', '8')")).since, eight('1988'));
+  assert.match(await page("return q('[data-field=since]').textContent"), /1988/);
+  // Nothing typed: said, and it stays open.
+  await page("q('[data-field=due] [data-edit]').click(); await until(() => q('#w-age')); q('#w-age').click()");
+  await page("q('.inplace [data-save]').click(); await wait(300)");
+  assert.ok(await page("return !!q('#wAge') && !!q('#wAge').validationMessage"));
+  await page("type('#wAge', '110'); q('.inplace [data-save]').click(); await until(() => !q('.inplace'))");
+  assert.deepEqual((await find(d.id)).dueOn, { kind: 'age', at: '2090', age: 110 });
+  assert.match(await page("return q('[data-field=due]').textContent"), /110.*2090/);
+  assert.equal((await change('due', "q('#w-unknown').click()")).dueOn, null);
+  assert.deepEqual((await find(d.id)).since, eight('1988'));
 });
 
 test('the sharing page says when the link tells the year of birth', { skip }, async () => {

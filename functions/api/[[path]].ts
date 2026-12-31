@@ -5,10 +5,12 @@
 import { pickLang, Refusal, type Lang } from 'descaps-common';
 import type { ErrorResponse } from '../../shared/api.ts';
 import { saveLang, sessionView } from '../../server/account.ts';
+import { saveAudience } from '../../server/audience.ts';
 import { accountRoute, authRoute, manageRoute } from '../../server/auth.ts';
 import * as categories from '../../server/categories.ts';
 import * as dreams from '../../server/dreams.ts';
 import * as garden from '../../server/garden.ts';
+import * as guests from '../../server/guests.ts';
 import { t } from '../../server/i18n.ts';
 import * as talk from '../../server/talk.ts';
 import type { Body, Env } from '../../server/types.ts';
@@ -35,6 +37,8 @@ for (const m of ['GET', 'POST'])
 
 on('GET', '/list', (env, req, b, p, lang) => dreams.listView(env, req, lang));
 on('PUT', '/list', (env, req, b) => dreams.saveList(env, req, b));
+on('PUT', '/list/audience', (env, req, b, p, lang) => saveAudience(env, req, b, lang));
+// For a page from before « Who sees what ».
 on('PUT', '/list/open', (env, req, b) => dreams.openDreams(env, req, b));
 on('PUT', '/list/link', (env, req, b) => dreams.saveLink(env, req, b));
 on('GET', '/list/as/:who', (env, req, b, { who }) => dreams.listAs(env, req, who));
@@ -44,7 +48,7 @@ on('POST', '/categories/:id/remove', (env, req, b, { id }) => categories.removeC
 on('GET', '/share-options', (env, req, b, p, lang) => dreams.options(env, req, lang));
 on('GET', '/partners', (env, req) => dreams.partners(env, req));
 on('GET', '/bin', (env, req) => dreams.binView(env, req));
-on('POST', '/read', (env, req, b) => dreams.readLink(env, req, b));
+on('POST', '/read', (env, req, b, p, lang) => dreams.readLink(env, req, b, lang));
 on('POST', '/photo', (env, req, b) => dreams.readPhoto(env, req, b));
 on('POST', '/dreams', (env, req, b, p, lang) => dreams.createDream(env, req, b, lang));
 on('PUT', '/dreams/:id', (env, req, b, { id }, lang) => dreams.updateDream(env, req, id, b, lang));
@@ -54,16 +58,26 @@ on('POST', '/dreams/:id/restore', (env, req, b, { id }, lang) => dreams.restoreD
 on('POST', '/dreams/:id/notes', (env, req, b, { id }, lang) => dreams.addNote(env, req, id, b, lang));
 on('PUT', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dreams.saveNote(env, req, id, note, b, lang));
 on('DELETE', '/dreams/:id/notes/:note', (env, req, b, { id, note }, lang) => dreams.deleteNote(env, req, id, note, lang));
+on('POST', '/dreams/:id/times', (env, req, b, { id }, lang) => dreams.addTime(env, req, id, b, lang));
+on('PUT', '/dreams/:id/times/:time', (env, req, b, { id, time }, lang) => dreams.saveTime(env, req, id, time, b, lang));
+on('DELETE', '/dreams/:id/times/:time', (env, req, b, { id, time }, lang) => dreams.removeTime(env, req, id, time, lang));
 on('GET', '/dreams/:id/talk', (env, req, b, { id }) => talk.readTalk(env, req, id));
 on('POST', '/dreams/:id/talk', (env, req, b, { id }) => talk.addMessage(env, req, id, b));
 on('PUT', '/dreams/:id/talk', (env, req, b, { id }) => talk.closeTalk(env, req, id, b));
 on('PUT', '/dreams/:id/talk/read', (env, req, b, { id }) => talk.markRead(env, req, id, b));
 on('DELETE', '/dreams/:id/talk/:message', (env, req, b, { id, message }) => talk.deleteMessage(env, req, id, message));
 on('PUT', '/dreams/:id/photo/:kind', (env, req, b, { id, kind }, lang) => dreams.putPhoto(env, req, id, kind, lang), true);
+on('PUT', '/dreams/:id/steps', (env, req, b, { id }, lang) => dreams.sortSteps(env, req, id, b, lang));
+on('PUT', '/dreams/:id/place', (env, req, b, { id }) => dreams.placeDream(env, req, id, b));
 on('PUT', '/dreams/:id/photos', (env, req, b, { id }, lang) => dreams.sortPhotos(env, req, id, b, lang));
 on('GET', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }) => dreams.getPhoto(env, req, id, photo));
 on('PUT', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }, lang) => dreams.putCredit(env, req, id, photo, b, lang));
 on('DELETE', '/dreams/:id/photos/:photo', (env, req, b, { id, photo }, lang) => dreams.deletePhoto(env, req, id, photo, lang));
+on('GET', '/guests', (env, req) => guests.guests(env, req));
+on('POST', '/guests', (env, req, b) => guests.inviteGuest(env, req, b));
+on('DELETE', '/guests/:id', (env, req, b, { id }) => guests.endGuest(env, req, id));
+on('GET', '/invitations', (env, req) => guests.invitations(env, req));
+on('POST', '/invitations/:id', (env, req, b, { id }) => guests.acceptInvitation(env, req, id));
 on('GET', '/shared', (env, req) => dreams.sharedLists(env, req));
 on('GET', '/shared/:id', (env, req, b, { id }) => dreams.sharedList(env, req, id));
 on('GET', '/link/:token', (env, req, b, { token }) => dreams.linkedList(env, token));

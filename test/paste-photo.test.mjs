@@ -1,5 +1,5 @@
 // « Paste a photo », in a Chrome without a window whose clipboard is made up: beside each button that adds photos, read on the
-// tap alone, a picture in any of the shapes a phone gives it, and what is said when there is none. No site is ever asked.
+// tap alone, a picture in any of the shapes a phone gives it, and what is said when there is none.
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, writeFileSync } from 'node:fs';
@@ -93,7 +93,9 @@ test('a page with the picture in it is a picture too', { skip }, async () => {
   assert.equal((await wire.call('GET', '/list')).dreams.find(d => d.title === 'Collé').photos.length, 2);
 });
 
-test('no picture, only its address, or refused: said, with what to do, and no site is asked', { skip }, async () => {
+test('no picture, only an address where there is none, or refused: said, with what to do; a site is asked only for an address', {
+  skip,
+}, async () => {
   await visit(`${site}/#d=${dream.id}`, '[data-paste]');
   for (const [copied, said] of [
     ['[]', /pas d'image à coller/],
@@ -105,11 +107,11 @@ test('no picture, only its address, or refused: said, with what to do, and no si
     ["'refused'", /pas pu être lue/],
   ]) {
     const r = await page(
-      `q('#toast').textContent = ''; ${tapPaste(copied)} await until(() => q('#toast').textContent); return [q('#toast').textContent, sites]`,
+      `sites.length = 0; q('#toast').textContent = ''; ${tapPaste(copied)} await until(() => q('#toast').textContent); return [q('#toast').textContent, sites]`,
     );
     assert.match(r[0], said, copied);
     assert.match(r[0], /choisissez-la/);
-    assert.deepEqual(r[1], []);
+    assert.deepEqual(r[1], copied.includes('https:') ? ['/api/photo'] : []);
   }
   assert.equal((await find(dream.id)).photos.length, 0);
 });

@@ -10,12 +10,15 @@ import { setBirth } from './birth.ts';
 import { app, esc } from './dom.ts';
 import { dropDrafts } from './drafts.ts';
 import { closeGarden, forgetDrafts } from './garden/open.ts';
+import { setLast } from './garden/passkey.ts';
 import { fatal } from './layout.ts';
 import { go } from './nav.ts';
 import { forgetList } from './store.ts';
 import { h, tx, lang, choose, useLang } from './lang.ts';
 
 let session: SessionView | null = null;
+/** Who was signed in last on this page: another account starts from nothing. */
+let last: string | null = null;
 /** Pissenlit's sign-in page, coming back to this page once signed in. */
 export const loginUrl = (_?: SessionView | null): string => {
   const here = location.hash.slice(1);
@@ -47,6 +50,9 @@ export async function getSession(): Promise<SessionView | 'down' | 'away'> {
   }
   // Signed in: without a lang cookie, the language chosen on the account (on another device) wins over the browser's.
   if (s.signedIn && choose(s.lang) !== lang()) await useLang(choose(s.lang));
+  // Signed out elsewhere, in another app or by the server, or someone else since.
+  if (!s.signedIn || (last !== null && last !== s.email)) setLast(null);
+  if (s.signedIn) last = s.email;
   session = s;
   setBirth(s.signedIn ? s.birthDate : undefined);
   // An old account without a confirmed address: first, add one (the account page says why).
@@ -71,6 +77,7 @@ export function signedOut(): void {
   forget();
   forgetDrafts();
   dropDrafts();
+  setLast(null);
   go('');
 }
 /** Tells the other tabs of this browser, whose garden could stay open for long. */

@@ -159,7 +159,7 @@ test('the whole page of a dream works: steps, journal, photos in order and credi
     if (q('#addNote textarea').value !== 'une note en cours') throw new Error('the note was lost');
     q('#addNote button').click(); await until(() => q('.note')); q('[data-step]').click(); await wait(300);
     ${choose('#photo')} await until(() => document.querySelectorAll('#arrange li').length === 2); q('#arrange').open = true;
-    const first = q('#arrange img').src; q('[data-do=main]').click(); await until(() => q('#arrange img').src !== first);
+    const first = q('#arrange img').src; q('[data-do=main]:enabled').click(); await until(() => q('#arrange img').src !== first);
     q('[data-do=credit]').click(); await until(() => q('#cAuthor')); q('#cAuthor').value = 'Ana'; q('dialog .btn').click(); await until(() => !q('dialog'));
     q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'Quel jour'); q('dialog .btn:not([type=button])').click(); await until(() => q('#undone'))`);
   const [{ content: c }] = await byTitle('Tout essayer');
@@ -184,7 +184,7 @@ test('closed while a photo is sent: the dream does not come back on screen', { s
   const r = await page(`
     await add('Envoyer', 'mot à cacher'); save(); await until(() => q('#photo')); hold('/photos/');
     ${choose('#photo', 2)} await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); q('#gPass').value = 'en train'; free('/photos/'); await wait(900);
-    if (q('#gPass').value !== 'en train') throw new Error('typed, and lost'); const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); hold('/photos/');
+    if (q('#gPass').value !== 'en train') throw new Error('typed, and lost'); const a = ${kept}; ${enter} await until(() => q('#done')); q('#done').click(); await until(() => q('#dMemory')); type('#dMemory', 'un mot'); await settled(); hold('/photos/');
     { ${choose('#dPhoto', 1)} } q('dialog .btn:not([type=button])').click(); await asked('/photos/'); q('[data-shut]').click(); await until(() => q('#gPass')); free('/photos/'); await wait(900); return [a, ${kept}]`);
   for (const s of r) assert.ok(!/Envoyer|mot à cacher|un mot|blob:/.test(s), s);
   assert.equal((await byTitle('Envoyer'))[0].content.memory, 'un mot');
@@ -276,8 +276,8 @@ test('its own name leaves the settings when it closes; signing out everywhere cl
 
 test('deleted, then taken back; from the bin of the settings too', { skip }, async () => {
   const r = await page(`
-    await add('Jeter', ''); save(); await tap('a[href^="#edit"]'); await tap('#delete'); await until(() => q('#toast button') && q('#gNotes')); const gone = !entry('Jeter');
-    q('#toast button').click(); await until(() => entry('Jeter')); entry('Jeter').click(); await tap('a[href^="#edit"]'); await tap('#delete'); await until(() => q('#gNotes'));
+    await add('Jeter', ''); save(); await toForm(); await tap('#delete'); await until(() => q('#toast button') && q('#gNotes')); const gone = !entry('Jeter');
+    q('#toast button').click(); await until(() => entry('Jeter')); entry('Jeter').click(); await toForm(); await tap('#delete'); await until(() => q('#gNotes'));
     await go('settings', '[data-restore]'); const row = [...document.querySelectorAll('.bin')].find(b => b.textContent.includes('Jeter')); row.querySelector('button').click();
     await until(() => ![...document.querySelectorAll('.bin')].some(b => b.textContent.includes('Jeter'))); return gone`);
   assert.equal(r, true);
@@ -294,7 +294,7 @@ test('changed on two devices: another field goes with mine; the same one is aske
   );
   [e] = await byTitle('Bêta');
   assert.deepEqual([e.content.due, e.content.dueOn, e.content.text], ['demain', { kind: 'year', at: '2031' }, 'le leur']);
-  await page(`await tap('a[href^="#edit"]'); await until(() => q('#why')); type('#why', 'le mien')`);
+  await page(`await toForm(); await until(() => q('#why')); type('#why', 'le mien')`);
   g = await now();
   await g.save(e.id, e.version, { ...e.content, text: 'encore le leur' }, []);
   await page(`save(); await until(() => q('[data-both]')); hold('/changes'); q('[data-both]').click(); await asked('/changes')`);
@@ -399,7 +399,7 @@ test('its name, its place and its tile, in the settings', { skip }, async () => 
 test('the time before it closes: told once, then chosen, until the app is closed too', { skip }, async () => {
   const r = await page(`
     const told = q('#gTold').textContent; q('[data-told]').click(); const after = !!q('#gTold'), kept = localStorage.getItem('pissenlit-garden-delay');
-    await go('garden', '#gDelay'); const names = [...q('#gDelay').options].map(o => o.textContent), usual = q('#gDelay').value, hint = q('#gHidden').textContent;
+    await go('garden&step=delay', '#gDelay'); const names = [...q('#gDelay').options].map(o => o.textContent), usual = q('#gDelay').value, hint = q('#gHidden').textContent;
     q('#gDelay').value = '0'; q('#gDelay').dispatchEvent(new Event('change', { bubbles: true }));
     return { told, after, kept, names, usual, changed: q('#gHidden').textContent !== hint, open: !!q('[data-shut]'), last: localStorage.getItem('pissenlit-garden-delay') }`);
   assert.match(r.told, /15/);
@@ -472,7 +472,7 @@ test('the person invited finds it beside the lists shared with them, to read onl
     await visit('shared');
     const r =
       await page(`(await until(() => q('a[href^="#g="]'))).click(); await until(() => q('#gPass')); q('#gPass').value = 'la rivière est douce en juin'; q('#gOpen .btn').click();
-      (await until(() => entry('Alpha'))).click(); await until(() => q('.dream')); const text = q('main').textContent, can = !!q('#done, #photo, a[href^="#edit"], #addNote'), title = document.title;
+      (await until(() => entry('Alpha'))).click(); await until(() => q('.dream')); const text = q('main').textContent, can = !!q('#done, #photo, .pen, #addNote'), title = document.title;
       q('[data-shut]').click(); await until(() => q('#gPass')); return { text, can, title, after: ${kept} }`);
     assert.ok(r.text.includes('premier texte') && !r.text.includes('pour moi seulement'));
     assert.deepEqual([r.can, r.title], [false, 'Pissenlit']);
@@ -507,9 +507,9 @@ const faceId = async (options = {}) => {
 const told = "document.querySelector('#toast').textContent";
 const turnOn = (then = "await until(() => q('[data-device]'))") => `
   q('#toast').textContent = '';
-  if (!q('#gDevice')) location.hash = 'garden';
-  await until(() => q('#gDevicePass')); q('#gDevicePass').value = ${JSON.stringify(PASS)}; q('#gDevice .btn').click();
-  await until(() => q('#gDeviceName')); const suggested = q('#gDeviceName').value; type('#gDeviceName', 'Mon appareil');
+  if (!q('#gPresent')) location.hash = 'garden&step=device-add';
+  await until(() => q('#gPresent')); q('#gNow').value = ${JSON.stringify(PASS)}; q('#gPresent .btn').click();
+  await until(() => q('#gDeviceName')); const suggested = q('#gDeviceName').value, notice = q('#gDevices').innerText; type('#gDeviceName', 'Mon appareil');
   q('#gDevice .btn').click(); ${then};`;
 const slots = async () => (await readGardens(wire)).mine.devices;
 
@@ -529,7 +529,7 @@ test('Face ID turned on, then it opens the garden; taken out, it no longer does'
     assert.ok(!on.kept.includes(slot.id) && !on.kept.includes(slot.wrap), 'nothing of it in the browser');
     // Closed, then opened without a word typed.
     const opened = await page(`q('[data-shut]').click(); await until(() => q('#gKey') && !q('#gKeyBox').hidden); const pass = !!q('#gPass');
-      q('#gKey').click(); await until(() => q('#gDelay')); location.hash = 'c=garden'; await until(() => q('.list')); const n = document.querySelectorAll('.list a').length; location.hash = 'garden'; await until(() => q('#gDevice')); return { pass, n }`);
+      q('#gKey').click(); await until(() => q('[data-device]')); location.hash = 'c=garden'; await until(() => q('.list')); const n = document.querySelectorAll('.list a').length; location.hash = 'garden'; await until(() => q('.choices')); return { pass, n }`);
     assert.equal(opened.pass, true, 'the passphrase is still asked for beside it');
     assert.equal(opened.n, (await now()).entries.size);
     // The same device twice: said, and nothing more is made.
@@ -576,9 +576,9 @@ test('the wrong passphrase, or a garden closed halfway, turns nothing on', { ski
   const face = await faceId();
   try {
     const r =
-      await page(`location.hash = 'garden'; await until(() => q('#gDevicePass')); q('#gDevicePass').value = 'une tout autre phrase'; q('#gDevice .btn').click();
+      await page(`location.hash = 'garden&step=device-add'; await until(() => q('#gPresent')); q('#gNow').value = 'une tout autre phrase'; q('#gPresent .btn').click();
       await until(() => ${told}); const said = ${told}, asked = !!q('#gDeviceName'); q('#toast').textContent = '';
-      q('#gDevicePass').value = ${JSON.stringify(PASS)}; q('#gDevice .btn').click(); await until(() => q('#gDeviceName'));
+      q('#gNow').value = ${JSON.stringify(PASS)}; q('#gPresent .btn').click(); await until(() => q('#gDeviceName'));
       q('[data-shut]').click(); await until(() => q('#gPass')); return { said, asked, button: !!q('#gKey') }`);
     assert.ok(r.said);
     assert.deepEqual([r.asked, r.button], [false, false]);
@@ -590,7 +590,7 @@ test('the wrong passphrase, or a garden closed halfway, turns nothing on', { ski
 
 test('without any such lock on the device, the page says so and the passphrase is enough', { skip }, async () => {
   const r = await page(
-    `location.hash = 'garden'; await until(() => q('#gDevices p:nth-of-type(2)')?.textContent !== '…'); return !!q('#gDevicePass')`,
+    `location.hash = 'garden&step=device'; await until(() => (q('#gDevices p:nth-of-type(2)')?.textContent ?? '…') !== '…'); return !!q('#gDeviceAdd')`,
   );
   assert.equal(r, false);
 });
@@ -631,8 +631,8 @@ test('a device turned on elsewhere since the page was drawn: known, and its pass
     // The page as it was before: its list is empty.
     const said = await page(`await go('c=garden', '#gNotes'); const real = window.fetch; let once = true;
       window.fetch = async (u, o) => { const r = await real(u, o); if (!once || !String(u).endsWith('/api/garden')) return r;
-        const v = await r.json(); v.mine.devices = []; if (q('#gDevicePass')) once = false; return new Response(JSON.stringify(v)); };
-      location.hash = 'garden'; await until(() => q('#gDevicePass')); once = false; const listed = document.querySelectorAll('[data-device]').length;
+        const v = await r.json(); v.mine.devices = []; if (q('#gDeviceAdd')) once = false; return new Response(JSON.stringify(v)); };
+      location.hash = 'garden&step=device'; await until(() => q('#gDeviceAdd')); once = false; const listed = document.querySelectorAll('[data-device]').length;
       ${turnOn(`await until(() => ${told})`)} return { listed, said: ${told} }`);
     assert.equal(said.listed, 0);
     assert.match(said.said, /passkey|clé d'accès/);
@@ -670,7 +670,7 @@ test('given up before the second answer: said, with what stays on the device', {
         navigator.credentials.get = async () => { throw new DOMException('no', 'NotAllowedError'); };
         { ${turnOn("await until(() => !q('#gDeviceName') && q('#gDeviceNo'))")} } q('#gDeviceNo').click(); await until(() => ${told}); const cancelled = ${told}; q('#toast').textContent = '';
         navigator.credentials.get = async () => ({ rawId: new ArrayBuffer(16), response: { authenticatorData: new Uint8Array(37).fill(4).buffer }, getClientExtensionResults: () => ({}) });
-        await until(() => q('#gDevicePass')); { ${turnOn(`await until(() => ${told})`)} } return [cancelled, ${told}]`);
+        await until(() => q('#gDeviceAdd')); { ${turnOn(`await until(() => ${told})`)} } return [cancelled, ${told}]`);
     for (const said of left) assert.match(said, /Pissenlit/);
     assert.deepEqual(await slots(), []);
   } finally {
@@ -702,9 +702,9 @@ test('the garden’s passkey is told from the account’s: said before it is mad
   try {
     const r = await page(`window.made = []; const real = navigator.credentials.create.bind(navigator.credentials);
       navigator.credentials.create = o => { made.push([o.publicKey.rp.name, o.publicKey.user.name, o.publicKey.user.displayName, o.publicKey.rp.id]); return real(o); };
-      location.hash = 'garden'; await until(() => q('#gDevicePass')); const before = q('#gDevices').innerText, link = q('#gDevices a').getAttribute('href');
-      ${turnOn()} return { before, link, made, suggested, help: q('#gKeyHelp').textContent, list: q('#gDevices').innerText }`);
-    assert.match(r.before, /“Pissenlit – Garden”.*new item.*DesCaps/s);
+      location.hash = 'garden&step=device'; await until(() => q('#gDeviceAdd')); const link = q('#gDevices .hint a').getAttribute('href');
+      ${turnOn()} return { notice, link, made, suggested, help: q('#gKeyHelp').textContent, list: q('#gDevices').innerText }`);
+    assert.match(r.notice, /“Pissenlit – Garden”.*new item.*DesCaps/s);
     assert.equal(r.link, '#account');
     assert.deepEqual(r.made, [['Pissenlit – Garden', 'Pissenlit – Garden', 'Pissenlit – Garden', 'localhost']]);
     assert.match(r.suggested, /^Made on /, 'where it was made, not the only place it is for');
